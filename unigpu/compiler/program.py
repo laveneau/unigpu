@@ -11,11 +11,9 @@ import numpy as np
 from . import types as T
 from .context import FunctionRole
 from .dialects.base import Dialect
-from .function import FunctionTranslator, TranslatedFunction
+from .function import FunctionSpec, FunctionTranslations, TranslatedFunction
 from .interface import KernelInterface, TranslatedProgram
-from .intrinsics import IntrinsicRegistry
 from .naming import c_identifier, UniqueNames
-from .translators import PassTranslators
 from .values import ArrayValue, Expr
 
 ParamType = Union[T.ScalarType, T.ArrayType]
@@ -56,15 +54,12 @@ class ProgramBuilder(Program):
     device functions (one per combination of types) and the uniqueness of C
     names.
 
-    :param registry: the primitives that the functions can call.
-    :param translators: translators of the body of a function, for each pass.
+    :param translations: translation of each function of the program.
     """
 
-    def __init__(self, dialect: Dialect, registry: IntrinsicRegistry,
-                 translators: PassTranslators):
+    def __init__(self, dialect: Dialect, translations: FunctionTranslations):
         self.dialect = dialect
-        self.registry = registry
-        self.translators = translators
+        self.translations = translations
         self._helpers: Dict[str, str] = {}
         self._constants: Dict[int, Tuple[np.ndarray, ArrayValue, str]] = {}
         self._specializations: Dict[Tuple[Any, ...], Optional[TranslatedFunction]] = {}
@@ -98,7 +93,8 @@ class ProgramBuilder(Program):
             return translated
         self._specializations[key] = None
         cname = self._names.unique(c_identifier(function.py_func.__name__))
-        translated = self._translate(function.py_func, param_types, FunctionRole.DEVICE, cname)
+        translated = self._translate(FunctionSpec(function.py_func, param_types,
+                                                  FunctionRole.DEVICE, cname))
         self._specializations[key] = translated
         return translated
 
@@ -107,15 +103,14 @@ class ProgramBuilder(Program):
                          argtypes: Sequence[ParamType]) -> TranslatedProgram:
         """Translate the kernel ``py_func`` and assemble the complete program."""
         cname = self._names.unique(c_identifier(py_func.__name__))
-        kernel = self._translate(py_func, tuple(argtypes), FunctionRole.KERNEL, cname)
+        kernel = self._translate(FunctionSpec(py_func, tuple(argtypes), FunctionRole.KERNEL,
+                                              cname))
         interface = self.dialect.kernel_interface(kernel.kernel_parameters())
         return TranslatedProgram(self._assemble(kernel, interface), cname, interface.slots,
                                  tuple(argtypes))
 
-    def _translate(self, py_func: Callable[..., Any], param_types: Tuple[ParamType, ...],
-                   role: FunctionRole, cname: str) -> TranslatedFunction:
-        return FunctionTranslator(self, py_func, param_types=param_types, role=role, cname=cname,
-                                  registry=self.registry).translate()
+    def _translate(self, spec: FunctionSpec) -> TranslatedFunction:
+        return self.translations(self, spec).translate()
 
     # -- assembly ------------------------------------------------------------------------
     def _assemble(self, kernel: TranslatedFunction, interface: KernelInterface) -> str:

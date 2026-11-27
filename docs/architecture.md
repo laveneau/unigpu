@@ -98,7 +98,15 @@ ProgramBuilder ──► specialized device functions, constants, helper functio
 * **Translators of a pass**: `StatementTranslator`, `ExpressionTranslator`
   and `OperatorLowering` realize `Statements`, `Expressions` and `Operators`
   (`compiler/translators.py`); `translators_of(ctx)` assembles them for each
-  pass, and `translate()` gives it to the `ProgramBuilder`.
+  pass.
+* **Translation of a function**: `ProgramBuilder` realizes `Program`, the
+  services that the functions being translated use (helper functions,
+  constant arrays, specialized device functions). It asks
+  `FunctionTranslations`, injected, for the translation of each function
+  (`FunctionSpec`: Python function, parameter types, role, C name).
+  `FunctionTranslatorFactory`, its realization, gives each `FunctionTranslator`
+  its `FunctionSource`, `Scope` and `FunctionContext`; `translate()`, the
+  composition root, gives it `translators_of`.
 * **Type inference**: a function is translated several times until no type
   changes (`s = 0` then `s += a[i]` gives a float). Literals are "weak":
   they take the type of the other operand.
@@ -269,9 +277,6 @@ code and its tests.
 The rules above are the target; the code does not follow them everywhere
 yet. What remains, in the order in which it is done:
 
-* Collaborators created where they are used: `FunctionTranslator` creates its
-  `FunctionSource`, `Scope` and `FunctionContext`, `ProgramBuilder` its
-  `FunctionTranslator`s, none of them behind an interface.
 * Most of `tests/unit` tests several real units together (the translator
   through `translate()`, the backends on the simulator): these tests move to
   `tests/integration`, and unit tests are written for each class.
@@ -281,8 +286,8 @@ yet. What remains, in the order in which it is done:
 * `check_clean_code.py` reports 53 classes without an interface (the value
   objects, the classes of the compiler, of the simulator, of the
   dispatcher...), 9 classes longer than 100 lines (`StatementTranslator`,
-  `Dialect`, `ExpressionTranslator`...), 84 functions longer than 10 lines
-  and 40 functions with more than 3 parameters.
+  `Dialect`, `ExpressionTranslator`...), 83 functions longer than 10 lines
+  and 38 functions with more than 3 parameters.
 
 ## Tests
 

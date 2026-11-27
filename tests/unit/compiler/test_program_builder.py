@@ -1,8 +1,20 @@
 """ProgramBuilder alone (unit: collaborators mocked)."""
 
 import inspect
+from types import SimpleNamespace
 
-from unigpu.compiler.program import Program, ProgramBuilder
+import numpy as np
+import pytest
+
+from unigpu.compiler import types as T
+from unigpu.compiler.context import FunctionRole
+from unigpu.compiler.dialects.base import Dialect
+from unigpu.compiler.function import FunctionSpec, FunctionTranslations, TranslatedFunction
+from unigpu.compiler.interface import KernelInterface
+from unigpu.compiler.program import Program, ProgramBuilder, RecursiveCallError
+from unigpu.compiler.values import Expr
+
+from ..mocks import function_of, mock_of
 
 
 def test_the_builder_realizes_the_services_of_the_program():
@@ -14,3 +26,112 @@ def test_a_specialization_is_asked_for_a_function_and_its_arguments_only():
     """The caller locates the errors: the program knows neither its nodes nor its context."""
     assert list(inspect.signature(Program.specialize).parameters) == ["self", "function",
                                                                        "arguments"]
+
+
+def a_function(a, n):
+    pass
+
+
+def translated(role=FunctionRole.DEVICE, cname="a_function", helpers=(), body=()):
+    return TranslatedFunction(role=role, cname=cname, param_names=("n",),
+                              param_types=(T.INT32,), return_type=T.INT32, body=list(body),
+                              declarations=[], local_variables=[], helpers=list(helpers))
+
+
+@pytest.fixture
+def dialect():
+    dialect = mock_of(Dialect)
+    dialect.kernel_interface.return_value = KernelInterface(("int n",), (), ())
+    dialect.kernel_signature.side_effect = lambda name, declarations: f"kernel {name}()"
+    dialect.device_signature.side_effect = lambda ty, name, declarations: f"{ty} {name}()"
+    dialect.device_geometry_parameters.return_value = []
+    dialect.ctype.return_value = "int"
+    dialect.header.return_value = "// header"
+    dialect.literal.side_effect = lambda value, ty: str(value)
+    dialect.constant_declaration.side_effect = lambda ctype, name, values: (
+        f"constant {ctype} {name}[] = {{{', '.join(values)}}};")
+    return dialect
+
+
+@pytest.fixture
+def translations():
+    """Translation of each function: by default, a kernel without body."""
+    translations = function_of(FunctionTranslations)
+    translations.return_value.translate.return_value = translated(FunctionRole.KERNEL)
+    return translations
+
+
+@pytest.fixture
+def builder(dialect, translations):
+    return ProgramBuilder(dialect, translations)
+
+
+def test_a_kernel_is_translated_then_assembled_after_the_header(builder, translations):
+    program = builder.translate_kernel(a_function, [T.INT32])
+    translations.assert_called_once_with(
+        builder, FunctionSpec(a_function, (T.INT32,), FunctionRole.KERNEL, "a_function"))
+    assert program.source == "// header\nkernel a_function() {\n}\n"
+    assert (program.kernel_name, program.argtypes) == ("a_function", (T.INT32,))
+
+
+def test_a_device_function_is_translated_once_per_combination_of_types(builder,
+                                                                         translations):
+    function = SimpleNamespace(py_func=a_function)
+    first = builder.specialize(function, [Expr("x", T.INT32)])
+    assert builder.specialize(function, [Expr("y", T.INT32)]) is first
+    builder.specialize(function, [Expr("z", T.FLOAT32)])
+    specs = [call.args[1] for call in translations.call_args_list]
+    assert [(s.param_types, s.role, s.cname) for s in specs] == [
+        ((T.INT32,), FunctionRole.DEVICE, "a_function"),
+        ((T.FLOAT32,), FunctionRole.DEVICE, "a_function_2")]
+
+
+def test_a_function_that_calls_itself_while_translated_is_refused(builder, translations):
+    function = SimpleNamespace(py_func=a_function)
+    translations.return_value.translate.side_effect = lambda: builder.specialize(
+        function, [Expr("n", T.INT32)])
+    with pytest.raises(RecursiveCallError, match="a_function"):
+        builder.specialize(function, [Expr("n", T.INT32)])
+
+
+def test_the_helpers_used_are_emitted_once_before_the_functions(builder, translations):
+    builder.add_helper("_ug_min", "int _ug_min();")
+    builder.add_helper("_ug_min", "ignored")
+    builder.add_helper("_ug_unused", "int _ug_unused();")
+    translations.return_value.translate.return_value = translated(
+        FunctionRole.KERNEL, helpers=["_ug_min"])
+    source = builder.translate_kernel(a_function, [T.INT32]).source
+    assert source == "// header\nint _ug_min();\n\nkernel a_function() {\n}\n"
+
+
+def test_the_constant_arrays_used_are_declared_once(builder, translations):
+    values = np.array([1, 2], np.int32)
+    array = builder.constant_array(values, "c")
+    assert builder.constant_array(values, "c") is array
+    builder.constant_array(np.zeros(3, np.int32), None)
+    assert array.ptr == "_ug_const_c" and array.aty.space is T.MemorySpace.CONSTANT
+    assert [e.const for e in array.shape] == [2]
+    translations.return_value.translate.return_value = translated(
+        FunctionRole.KERNEL, body=["    out[0] = _ug_const_c[0];"])
+    source = builder.translate_kernel(a_function, [T.INT32]).source
+    assert "constant int _ug_const_c[] = {1, 2};" in source and "_ug_const[" not in source
+
+
+def test_the_header_enables_the_types_that_the_program_uses(builder, dialect, translations):
+    translations.return_value.translate.return_value = translated(
+        FunctionRole.KERNEL, body=["    double x;"])
+    builder.translate_kernel(a_function, [T.INT32])
+    dialect.header.assert_called_once_with(frozenset({"float64"}))
+
+
+def test_the_called_functions_come_before_their_callers_once_each(builder, translations):
+    leaf = translated(cname="leaf")
+    middle = translated(cname="middle", body=["    leaf(n);"])
+    middle.callees = [leaf]
+    kernel = translated(FunctionRole.KERNEL, body=["    middle(n); leaf(n);"])
+    kernel.callees = [middle, leaf]
+    translations.return_value.translate.return_value = kernel
+    source = builder.translate_kernel(a_function, [T.INT32]).source
+    assert source.count("int leaf()") == 1
+    assert source.index("int leaf()") < source.index("int middle()") < \
+        source.index("kernel a_function()")

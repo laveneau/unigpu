@@ -62,6 +62,10 @@ class FunctionContext:
     role: FunctionRole
     scope: Scope
     state: PassState
+    #: C names never modified by the function (dimensions, parameters never reassigned).
+    invariant_names: FrozenSet[str]
+    #: Inferred return type (device functions); persists between passes.
+    return_type: Optional[ScalarType]
 
     def __init__(self, source: FunctionSource, dialect: Dialect, *, program: Program,
                  registry: IntrinsicRegistry, role: FunctionRole, scope: Scope):
@@ -72,10 +76,8 @@ class FunctionContext:
         self.role = role
         self.scope = scope
         self.state = PassState()
-        #: C names never modified by the function (dimensions, parameters never reassigned).
-        self.invariant_names: FrozenSet[str] = frozenset()
-        #: Inferred return type (device functions); persists between passes.
-        self.return_type: Optional[ScalarType] = None
+        self.invariant_names = frozenset()
+        self.return_type = None
         self._return_weak = False
 
     # -- passes --------------------------------------------------------------------

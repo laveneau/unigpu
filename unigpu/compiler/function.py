@@ -8,8 +8,9 @@ more (fixed point); only the last pass produces the code.
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Callable, List, Sequence, Tuple, Union
+from typing import TYPE_CHECKING, Any, Callable, List, Tuple, Union
 
 from ..errors import TranslationError
 from . import types as T
@@ -23,7 +24,8 @@ from .values import ArrayValue, Expr
 
 if TYPE_CHECKING:  # pragma: no cover
     from .intrinsics.registry import IntrinsicRegistry
-    from .program import ProgramBuilder
+    from .program import Program
+    from .translators import PassTranslators
 
 ParamType = Union[T.ScalarType, T.ArrayType]
 
@@ -103,39 +105,96 @@ class TranslatedFunction:
         return declarations + dialect.device_geometry_parameters()
 
 
-class FunctionTranslator:
-    """Translate a Python function for given parameter types."""
+@dataclass(frozen=True)
+class FunctionSpec:
+    """Function to translate: a Python function, for parameter types, in a role,
+    under a C name."""
 
-    def __init__(self, program: ProgramBuilder, py_func: Callable[..., Any], *,
-                 param_types: Sequence[ParamType], role: FunctionRole, cname: str,
-                 registry: IntrinsicRegistry):
-        self.source = FunctionSource(py_func)
-        if len(self.source.param_names) != len(param_types):
-            raise TranslationError(
-                f"{self.source.name}() expects {len(self.source.param_names)} argument(s), "
-                f"{len(param_types)} given")
-        self.param_types = tuple(param_types)
-        self.role = role
-        self.cname = cname
-        self.program = program
-        self.dialect = program.dialect
+    py_func: Callable[..., Any]
+    param_types: Tuple[ParamType, ...]
+    role: FunctionRole
+    cname: str
+
+
+class FunctionTranslation(ABC):
+    """Translation of a function of the program."""
+
+    @abstractmethod
+    def translate(self) -> TranslatedFunction:
+        """Translate the function.
+
+        :raises TranslationError: if it leaves the supported subset.
+        """
+
+
+class FunctionTranslations(ABC):
+    """Creation of the translation of each function of a program."""
+
+    @abstractmethod
+    def __call__(self, program: Program, spec: FunctionSpec) -> FunctionTranslation:
+        """Translation of the function ``spec`` for ``program``."""
+
+
+class FunctionTranslatorFactory(FunctionTranslations):
+    """Translator of each function, with its source, its scope and its context.
+
+    :param registry: the primitives that the functions can call.
+    :param translators: translators of the body of a function, for each pass.
+    """
+
+    def __init__(self, registry: IntrinsicRegistry, translators: PassTranslators):
+        self.registry = registry
+        self.translators = translators
+
+    def __call__(self, program: Program, spec: FunctionSpec) -> FunctionTranslation:
+        dialect = program.dialect
+        ctx = FunctionContext(FunctionSource(spec.py_func), dialect, program=program,
+                              registry=self.registry, role=spec.role,
+                              scope=Scope(dialect.default_float))
+        return FunctionTranslator(spec, ctx, self.translators)
+
+
+class FunctionTranslator(FunctionTranslation):
+    """Translate a Python function for given parameter types, by inference passes."""
+
+    def __init__(self, spec: FunctionSpec, ctx: FunctionContext, translators: PassTranslators):
+        self.spec = spec
+        self.ctx = ctx
+        self.translators = translators
+
+    def translate(self) -> TranslatedFunction:
+        """Translate the function (passes until the types reach a fixed point).
+
+        :raises TranslationError: if the arguments do not match the parameters, if a
+            variable is read before being defined or if the inference does not converge.
+        """
         self._check_parameter_types()
-        scope = Scope(self.dialect.default_float)
-        self.ctx = FunctionContext(self.source, self.dialect, program=program, registry=registry,
-                                   role=role, scope=scope)
-        self.ctx.invariant_names = self._declare_parameters(scope)
+        self.ctx.invariant_names = self._declare_parameters()
+        for _ in range(MAX_PASSES):
+            self._run_pass()
+            if not self.ctx.state.changed:
+                return self._result()
+        # Safeguard: types can only widen, so the loop always converges.
+        raise self.ctx.error("type inference does not converge",
+                             self.ctx.source.tree)  # pragma: no cover
 
     def _check_parameter_types(self) -> None:
-        for name, ty in zip(self.source.param_names, self.param_types):
+        source, dialect = self.ctx.source, self.ctx.dialect
+        if len(source.param_names) != len(self.spec.param_types):
+            raise TranslationError(
+                f"{source.name}() expects {len(source.param_names)} argument(s), "
+                f"{len(self.spec.param_types)} given")
+        for name, ty in zip(source.param_names, self.spec.param_types):
             scalar = ty.dtype if isinstance(ty, T.ArrayType) else ty
-            if scalar == T.FLOAT64 and not self.dialect.supports_float64:
-                raise self.source.error(
-                    f"argument '{name}' is float64, which the {self.dialect.name} backend "
-                    "does not support: convert it to float32", self.source.tree)
+            if scalar == T.FLOAT64 and not dialect.supports_float64:
+                raise source.error(
+                    f"argument '{name}' is float64, which the {dialect.name} backend "
+                    "does not support: convert it to float32", source.tree)
 
-    def _declare_parameters(self, scope: Scope) -> frozenset:
+    def _declare_parameters(self) -> frozenset:
         invariant = {DYNAMIC_SHARED_BYTES}
-        for name, ty in zip(self.source.param_names, self.param_types):
+        source, scope = self.ctx.source, self.ctx.scope
+        for name, ty in zip(source.param_names, self.spec.param_types):
             cname = c_identifier(name)
             if isinstance(ty, T.ArrayType):
                 extents = tuple(Expr(shape_name(cname, d), T.INT32) for d in range(ty.ndim))
@@ -143,34 +202,19 @@ class FunctionTranslator:
                 invariant.update(e.code for e in extents)
             else:
                 scope.declare_scalar_parameter(name, ty)
-                if name not in self.source.assigned_names:
+                if name not in source.assigned_names:
                     invariant.add(cname)
         return frozenset(invariant)
 
-    def translate(self) -> TranslatedFunction:
-        """Translate the function (passes until the types reach a fixed point).
-
-        :raises TranslationError: if a variable is read before being defined or if
-            the inference does not converge.
-        """
-        for _ in range(MAX_PASSES):
-            self._run_pass()
-            state = self.ctx.state
-            if not state.changed:
-                return self._result()
-        # Safeguard: types can only widen, so the loop always converges.
-        raise self.ctx.error("type inference does not converge",
-                             self.source.tree)  # pragma: no cover
-
     def _run_pass(self) -> None:
         self.ctx.start_pass()
-        self.program.translators(self.ctx).body(self.source.body)
+        self.translators(self.ctx).body(self.ctx.source.body)
 
     def _result(self) -> TranslatedFunction:
-        state = self.ctx.state
+        state, spec = self.ctx.state, self.spec
         return TranslatedFunction(
-            role=self.role, cname=self.cname, param_names=self.source.param_names,
-            param_types=self.param_types, return_type=self.ctx.return_type,
+            role=spec.role, cname=spec.cname, param_names=self.ctx.source.param_names,
+            param_types=spec.param_types, return_type=self.ctx.return_type,
             body=state.writer.lines, declarations=list(state.declarations),
             local_variables=[(n, v.ty) for n, v in self.ctx.scope.local_variables()],
             helpers=list(state.helpers), callees=list(state.callees),

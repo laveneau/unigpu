@@ -28,6 +28,7 @@ from typing import Any, Callable, Sequence
 from .dialects import DIALECTS, Dialect, MetalDialect, OpenCLDialect
 from .interface import ParamSlot, SlotKind, TranslatedProgram
 from .intrinsics import default_registry
+from .function import FunctionTranslatorFactory
 from .passes import translators_of
 from .program import ProgramBuilder
 from .signatures import Signature, SignatureError, parse_signature, parse_signatures
@@ -43,8 +44,8 @@ def translate(py_func: Callable[..., Any], argtypes: Sequence[Any],
     :param dialect: target language (:class:`OpenCLDialect`, :class:`MetalDialect`).
     :raises TranslationError: if the kernel leaves the supported subset.
     """
-    return ProgramBuilder(dialect, default_registry(), translators_of).translate_kernel(
-        py_func, argtypes)
+    translations = FunctionTranslatorFactory(default_registry(), translators_of)
+    return ProgramBuilder(dialect, translations).translate_kernel(py_func, argtypes)
 
 
 __all__ = ["DIALECTS", "Dialect", "MetalDialect", "OpenCLDialect", "ParamSlot",

@@ -23,13 +23,22 @@ class FunctionSource:
         signature uses unsupported parameters (``*args``, default values...).
     """
 
+    py_func: Callable[..., Any]
+    name: str
+    filename: str
+    firstline: int
+    tree: ast.FunctionDef
+    environment: Dict[str, Any]
+    param_names: Tuple[str, ...]
+    assigned_names: FrozenSet[str]
+
     def __init__(self, py_func: Callable[..., Any]):
         self.py_func = py_func
-        self.name: str = py_func.__name__
+        self.name = py_func.__name__
         self.filename, self.firstline, self.tree = self._parse(py_func)
-        self.environment: Dict[str, Any] = self._environment(py_func)
-        self.param_names: Tuple[str, ...] = self._parameters()
-        self.assigned_names: FrozenSet[str] = frozenset(
+        self.environment = self._environment(py_func)
+        self.param_names = self._parameters()
+        self.assigned_names = frozenset(
             node.id for node in ast.walk(self.tree)
             if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store))
 
