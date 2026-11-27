@@ -21,8 +21,9 @@ classifiers = [
 [project.optional-dependencies]
 # numba-cuda 0.30 uses np.row_stack, removed from NumPy 2.5
 cuda = ["numba-cuda[cu12]", "numpy<2.5"]
-# AMD GPUs, on a machine where ROCm is installed (numba-hip requires numba < 0.64)
-hip = ["numba-hip"]
+# AMD GPUs, on a machine where ROCm is installed (numba-hip requires numba < 0.64).
+# numba-hip only exists for Linux x86-64: elsewhere, PyPI only has an empty 0.0.2 package
+hip = ["numba-hip>=0.2; sys_platform == 'linux'"]
 opencl = ["pyopencl"]
 # OpenCL on the CPU (without a GPU), handy for lab rooms and laptops. pip only
 # distributes POCL for Linux x86-64: elsewhere, this option installs PyOpenCL alone.
