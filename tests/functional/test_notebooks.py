@@ -1,7 +1,7 @@
 """The notebooks are valid, stored without outputs, and the examples notebook runs.
 
-On Colab, they install unigpu with pip and fetch the examples from the
-documentation site.
+On Colab and on iPad, they install unigpu with pip and fetch the examples
+from the documentation site.
 
 The examples notebook is executed by nbclient in quick mode (one size per
 measurement), on the simulator and, when present, on OpenCL. These tests are
@@ -47,6 +47,13 @@ def test_colab_installs_unigpu_with_pip_and_the_examples_from_the_site(name):
     assert 'pip install -q "unigpu[cuda,opencl]"' in source
     assert 'SITE = "https://unigpu.pages.xlim.fr/unigpu/"' in source
     assert 'SITE + "examples.zip"' in source
+
+
+@pytest.mark.parametrize("name", ["ipad.ipynb", "examples.ipynb"])
+def test_the_ipad_installs_unigpu_with_pip(name):
+    source = "".join(cell.source for cell in nbformat.read(NOTEBOOKS / name, as_version=4).cells)
+    assert '%pip install "unigpu[metal-rubicon]"' in source
+    assert "repository folder" not in source
 
 
 @pytest.mark.parametrize("device", ["sim"] + (["opencl"] if devices_of("opencl") else []))
