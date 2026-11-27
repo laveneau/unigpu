@@ -166,7 +166,7 @@ default_registry().register(my_rsqrt_function, Rsqrt())
 | `tests/unit`        | One file per module: types, dialects, operators, statements, primitives, registry, session, memory, streams, simulator, OpenCL, Metal (fake PyObjC and rubicon-objc), numba (numba's simulator and fake modules), benchmarks. |
 | `tests/functional`  | The kernels of the course, run on **every** detected device; student-side errors; discovery; examples and their benchmarks; notebooks; `clang` check of the generated OpenCL C and Metal code. |
 | `tests/fakes`       | Test doubles: fake platforms, fake `Metal` module and its ctypes skin (rubicon-objc, objc_util), stand-in `<metal_stdlib>` header. |
-| `tests/tools`       | `check_cuda_ptx.py`: every kernel of the project (tests, self-test, examples, benchmarks) compiled to PTX by numba-cuda's real compiler, without a GPU. |
+| `tests/tools`       | `check_cuda_ptx.py`: every kernel of the project (tests, self-test, examples, benchmarks) compiled to PTX by numba-cuda's real compiler, without a GPU; `check_hip_codeobj.py`: the same kernels compiled to AMD GPU code objects by numba-hip and COMGR (Linux with ROCm, no GPU). |
 
 ```bash
 pytest --cov=unigpu        # 100 % of the lines covered

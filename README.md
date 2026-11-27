@@ -345,7 +345,10 @@ ruff check .
   `UNIGPU_TEST_CUDA=real pytest`.
 * Every kernel of the project (tests, self-test, examples, benchmarks) is
   compiled to PTX by numba-cuda's real compiler, without a GPU, when
-  numba-cuda is installed (`tests/tools/check_cuda_ptx.py`).
+  numba-cuda is installed (`tests/tools/check_cuda_ptx.py`). Likewise, they
+  are compiled to AMD GPU code objects by numba-hip and COMGR, without a GPU,
+  where ROCm and numba-hip are installed (`tests/tools/check_hip_codeobj.py`,
+  for gfx90a, gfx942, gfx1100 and gfx1201).
 * The generated OpenCL C code is compiled by `clang -cl-std=CL1.2 -target spir64 -Werror`.
   The generated Metal code is compiled by `clang++` against a stand-in
   `<metal_stdlib>` header, which checks syntax and types without a Mac.
