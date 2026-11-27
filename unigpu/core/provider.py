@@ -34,16 +34,18 @@ class PlatformProvider(ABC):
     def get_platforms(self) -> List[Platform]:
         """Platforms of this backend (empty list if the backend is unavailable)."""
         if self._platforms is None:
-            try:
-                platforms = self._discover_platforms()
-            except BackendUnavailableError as reason:
-                self.unavailable_reason = str(reason)
-                platforms = []
-            except Exception as error:
-                self.unavailable_reason = f"driver error: {_describe(error)}"
-                platforms = []
-            self._platforms = [p for p in platforms if self._devices_readable(p)]
+            self._platforms = [p for p in self._found_platforms() if self._devices_readable(p)]
         return list(self._platforms)
+
+    def _found_platforms(self) -> Sequence[Platform]:
+        """Platforms given by the driver; none, with the reason, if it fails."""
+        try:
+            return self._discover_platforms()
+        except BackendUnavailableError as reason:
+            self.unavailable_reason = str(reason)
+        except Exception as error:
+            self.unavailable_reason = f"driver error: {_describe(error)}"
+        return []
 
     def _devices_readable(self, platform: Platform) -> bool:
         """True if the driver can enumerate the devices of ``platform``."""
