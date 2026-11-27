@@ -15,7 +15,7 @@ from .expressions import binary_operator
 from .naming import c_identifier
 from .operators import Operators
 from .translators import Expressions, Statements
-from .values import ArrayValue, Expr, StaticValue, TupleValue, Value
+from .values import ArrayValue, CExpression, Expr, StaticValue, TupleValue, Value
 
 _COMPACT_OPERATORS = ("+", "-", "*", "/")
 
@@ -164,7 +164,7 @@ class StatementTranslator(Statements):
             raise self.ctx.error("range() expects 1 to 3 arguments", node)
         args = [self.expressions.integer(a, "an integer (bound of range)") for a in iterator.args]
         if len(args) == 1:
-            return Expr("0", T.INT32, weak=True, const=0), args[0], None
+            return CExpression("0", T.INT32, weak=True, const=0), args[0], None
         return args[0], args[1], (args[2] if len(args) == 3 else None)
 
     def _for_header(self, init: str, var: str, stop: str, *, step: Optional[Expr],
@@ -218,7 +218,7 @@ class StatementTranslator(Statements):
             if isinstance(target, ast.Name) and self.ctx.scope.assign(target.id, result.ty,
                                                                       result.weak):
                 self.ctx.mark_changed()
-            self._store(target, Expr(self.ctx.coerce(operand, current.ty), current.ty), op)
+            self._store(target, CExpression(self.ctx.coerce(operand, current.ty), current.ty), op)
             return
         self._store(target, result)
 
@@ -267,7 +267,7 @@ class StatementTranslator(Statements):
             temporary = self.ctx.temporary()
             self.writer.line(f"{self.ctx.dialect.ctype(item.ty)} {temporary} = "
                              f"{strip_parens(item.code)};")
-            protected.append(Expr(temporary, item.ty, item.weak))
+            protected.append(CExpression(temporary, item.ty, item.weak))
         return protected
 
     def _store(self, target: ast.expr, value: Expr, augmented: str = "") -> None:

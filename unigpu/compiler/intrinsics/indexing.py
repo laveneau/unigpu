@@ -8,7 +8,7 @@ from typing import Any, Callable
 
 from ... import lang
 from .. import types as T
-from ..values import Expr, TupleValue, Value
+from ..values import CExpression, ScalarTuple, Value
 from .registry import AttributeIntrinsic, CallSite, Intrinsic, IntrinsicRegistry
 
 _AXES = {"x": 0, "y": 1, "z": 2}
@@ -20,7 +20,7 @@ class GeometryAttribute(AttributeIntrinsic):
     def lower_attribute(self, obj: Any, attr: str, ctx, node: ast.AST) -> Value:
         if attr not in _AXES:
             raise ctx.error(f"{obj!r} only has the components x, y and z", node)
-        return Expr(ctx.dialect.geometry(obj.kind, _AXES[attr]), T.INT32)
+        return CExpression(ctx.dialect.geometry(obj.kind, _AXES[attr]), T.INT32)
 
 
 class GridFunction(Intrinsic):
@@ -34,9 +34,9 @@ class GridFunction(Intrinsic):
         ndim = site.const_int(0, "the number of dimensions (1, 2 or 3)")
         if ndim not in (1, 2, 3):
             raise site.error(f"{site.name}(): the number of dimensions must be 1, 2 or 3")
-        items = tuple(Expr(self._axis_code(site.ctx.dialect, axis), T.INT32)
+        items = tuple(CExpression(self._axis_code(site.ctx.dialect, axis), T.INT32)
                       for axis in range(ndim))
-        return items[0] if ndim == 1 else TupleValue(items)
+        return items[0] if ndim == 1 else ScalarTuple(items)
 
 
 def register(registry: IntrinsicRegistry) -> None:

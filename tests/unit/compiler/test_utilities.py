@@ -8,7 +8,7 @@ from unigpu.compiler.text import is_identifier, parenthesize, strip_parens
 from unigpu.compiler.dialects import OpenCLDialect
 from unigpu.compiler.naming import UniqueNames, c_identifier
 from unigpu.compiler.scope import Scope, SymbolTable, TypedVariable, Variable
-from unigpu.compiler.values import ArrayValue, Expr
+from unigpu.compiler.values import CExpression, PointerArray
 from unigpu.compiler.writer import CodeWriter
 from unigpu.errors import TranslationError
 
@@ -59,16 +59,10 @@ def test_parenthesize_and_identifiers():
 
 def test_coerce_rewrites_constants_and_casts_expressions():
     dialect = OpenCLDialect()
-    assert coerce(Expr("2", T.INT32, const=2), T.FLOAT32, dialect) == "2.0f"
-    assert coerce(Expr("x", T.FLOAT32), T.FLOAT32, dialect) == "x"
-    assert coerce(Expr("x", T.INT32), T.FLOAT32, dialect) == "((float)(x))"
+    assert coerce(CExpression("2", T.INT32, const=2), T.FLOAT32, dialect) == "2.0f"
+    assert coerce(CExpression("x", T.FLOAT32), T.FLOAT32, dialect) == "x"
+    assert coerce(CExpression("x", T.INT32), T.FLOAT32, dialect) == "((float)(x))"
     assert python_value(1, T.BOOL) is True and python_value(2.7, T.INT32) == 2
-
-
-def test_expr_helpers():
-    void = Expr.void("barrier()")
-    assert void.is_void and not void.is_const
-    assert Expr("1", T.INT32, const=1).is_const
 
 
 class TestScope:
@@ -101,13 +95,13 @@ class TestScope:
 
     def test_arrays(self):
         scope = SymbolTable(T.FLOAT64)
-        array = ArrayValue("a", T.ArrayType(T.FLOAT32, 1), (Expr("n", T.INT32),))
+        array = PointerArray("a", T.ArrayType(T.FLOAT32, 1), (CExpression("n", T.INT32),))
         scope.declare_array_parameter("a", array)
         scope.start_pass()
         assert scope.array("a") is array
         scope.bind_array("b", array)
         scope.bind_array("b", array)
-        other = ArrayValue("c", T.ArrayType(T.INT32, 1), (Expr("4", T.INT32, const=4),))
+        other = PointerArray("c", T.ArrayType(T.INT32, 1), (CExpression("4", T.INT32, const=4),))
         with pytest.raises(TranslationError, match="another array"):
             scope.bind_array("b", other)
         with pytest.raises(TranslationError, match="array"):

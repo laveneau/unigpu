@@ -21,7 +21,7 @@ from .interface import KernelInterface, KernelParameter, SlotKind
 from .naming import c_identifier
 from .scope import SymbolTable
 from .source import ParsedSource
-from .values import ArrayValue, Expr
+from .values import CExpression, PointerArray
 
 if TYPE_CHECKING:  # pragma: no cover
     from .program import Program
@@ -197,8 +197,8 @@ class FunctionTranslator(FunctionTranslation):
         for name, ty in zip(source.param_names, self.spec.param_types):
             cname = c_identifier(name)
             if isinstance(ty, T.ArrayType):
-                extents = tuple(Expr(shape_name(cname, d), T.INT32) for d in range(ty.ndim))
-                scope.declare_array_parameter(name, ArrayValue(cname, ty, extents))
+                extents = tuple(CExpression(shape_name(cname, d), T.INT32) for d in range(ty.ndim))
+                scope.declare_array_parameter(name, PointerArray(cname, ty, extents))
                 invariant.update(e.code for e in extents)
             else:
                 scope.declare_scalar_parameter(name, ty)

@@ -9,7 +9,7 @@ import numpy as np
 
 from .. import types as T
 from ..text import strip_parens
-from ..values import ArrayValue, Expr, StaticValue, TupleValue, Value
+from ..values import ArrayValue, CExpression, Expr, StaticValue, TupleValue, Value
 from .registry import CallSite, Intrinsic, IntrinsicRegistry
 
 
@@ -30,7 +30,7 @@ class MinMax(Intrinsic):
         code = site.ctx.coerce(args[0], ty)
         for arg in args[1:]:
             code = f"{cfunction}({code}, {site.ctx.coerce(arg, ty)})"
-        return Expr(code, ty, weak)
+        return CExpression(code, ty, weak)
 
 
 class Absolute(Intrinsic):
@@ -40,11 +40,11 @@ class Absolute(Intrinsic):
         site.expect_arity(1)
         (arg,) = site.scalars()
         if arg.ty.is_float:
-            return Expr(f"fabs({arg.code})", arg.ty, arg.weak)
+            return CExpression(f"fabs({arg.code})", arg.ty, arg.weak)
         if arg.ty.is_unsigned:
             return arg
         ty = T.INT32 if arg.ty.is_bool else arg.ty
-        return Expr(site.ctx.dialect.cast(f"abs({arg.code})", ty), ty, arg.weak)
+        return CExpression(site.ctx.dialect.cast(f"abs({arg.code})", ty), ty, arg.weak)
 
 
 class Length(Intrinsic):
@@ -57,7 +57,7 @@ class Length(Intrinsic):
             return value.shape[0]
         if isinstance(value, TupleValue):
             n = len(value.items)
-            return Expr(str(n), T.INT64, const=n)
+            return CExpression(str(n), T.INT64, const=n)
         raise site.error("len() expects an array")
 
 
@@ -75,11 +75,11 @@ class Conversion(Intrinsic):
         ty = self._target(site.ctx)
         (arg,) = site.scalars()
         if ty.is_bool:
-            return arg if arg.ty.is_bool else Expr(f"({arg.code} != 0)", T.BOOL)
+            return arg if arg.ty.is_bool else CExpression(f"({arg.code} != 0)", T.BOOL)
         if arg.is_const:
             value = ty.np_dtype.type(arg.const).item()
-            return Expr(site.ctx.dialect.literal(value, ty), ty, const=value)
-        return Expr(site.ctx.coerce(arg, ty), ty)
+            return CExpression(site.ctx.dialect.literal(value, ty), ty, const=value)
+        return CExpression(site.ctx.coerce(arg, ty), ty)
 
 
 class RangeOutsideLoop(Intrinsic):
@@ -119,7 +119,7 @@ class Print(Intrinsic):
             else:
                 raise site.error("print() only accepts scalars and strings")
         fmt = '"' + sep.join(formats) + end + '"'
-        return Expr.void(dialect.printf(fmt, arguments))
+        return CExpression.void(dialect.printf(fmt, arguments))
 
     @staticmethod
     def _is_text(value: Value) -> bool:

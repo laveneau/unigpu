@@ -13,7 +13,7 @@ from typing import Mapping
 from ... import lang
 from .. import types as T
 from ..dialects.base import ATOMIC_TYPES
-from ..values import ArrayValue, Expr, Value
+from ..values import ArrayValue, CExpression, Value
 from .registry import CallSite, Intrinsic, IntrinsicRegistry
 
 #: New value as a function of the old one (``old``) and of the operand (``v``).
@@ -79,11 +79,11 @@ class AtomicOperation(Intrinsic):
         value = ctx.coerce(site.scalar(2), array.dtype)
         native = dialect.atomic_native(op, array.space, array.dtype, address, value)
         if native is not None:
-            return Expr(native, array.dtype)
+            return CExpression(native, array.dtype)
         name = _helper_name(op, array)
         ctx.require_helper(name, dialect.atomic_update_helper(
             name, UPDATE_EXPRESSIONS[op], array.space, array.dtype))
-        return Expr(f"{name}({address}, {value})", array.dtype)
+        return CExpression(f"{name}({address}, {value})", array.dtype)
 
 
 class AtomicCompareAndSwap(Intrinsic):
@@ -98,7 +98,7 @@ class AtomicCompareAndSwap(Intrinsic):
         value = ctx.coerce(site.scalar(3), array.dtype)
         name = _helper_name("cas", array)
         ctx.require_helper(name, ctx.dialect.atomic_cas_helper(name, array.space, array.dtype))
-        return Expr(f"{name}({address}, {expected}, {value})", array.dtype)
+        return CExpression(f"{name}({address}, {expected}, {value})", array.dtype)
 
 
 def register(registry: IntrinsicRegistry) -> None:

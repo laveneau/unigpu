@@ -11,7 +11,7 @@ from ... import lang
 from .. import types as T
 from ..dialects.base import DYNAMIC_SHARED_BYTES
 from ..naming import c_identifier
-from ..values import ArrayValue, Expr, StaticValue, Value
+from ..values import ArrayValue, CExpression, PointerArray, StaticValue, Value
 from .registry import CallSite, Intrinsic, IntrinsicRegistry
 
 
@@ -70,17 +70,17 @@ class ArrayDeclaration(Intrinsic):
                    else ctx.dialect.local_declaration)
         described = shape[0] if len(shape) == 1 else shape
         ctx.declare(f"{declare(cty, name, size)}  // {self.space.value}.array({described})")
-        extents = tuple(Expr(str(s), T.INT32, const=s) for s in shape)
-        return ArrayValue(name, T.ArrayType(dtype, len(shape), self.space), extents)
+        extents = tuple(CExpression(str(s), T.INT32, const=s) for s in shape)
+        return PointerArray(name, T.ArrayType(dtype, len(shape), self.space), extents)
 
     @staticmethod
     def _dynamic(site: CallSite, dtype: T.ScalarType) -> ArrayValue:
         ctx = site.ctx
         ctx.state.uses_dynamic_shared = True
         cty = ctx.dialect.storage_ctype(dtype)
-        length = Expr(f"({DYNAMIC_SHARED_BYTES} / {dtype.bits // 8})", T.INT32)
-        return ArrayValue(ctx.dialect.dynamic_shared_view(cty),
-                          T.ArrayType(dtype, 1, T.MemorySpace.SHARED), (length,))
+        length = CExpression(f"({DYNAMIC_SHARED_BYTES} / {dtype.bits // 8})", T.INT32)
+        return PointerArray(ctx.dialect.dynamic_shared_view(cty),
+                            T.ArrayType(dtype, 1, T.MemorySpace.SHARED), (length,))
 
 
 class ConstantArray(Intrinsic):

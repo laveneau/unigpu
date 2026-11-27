@@ -16,7 +16,8 @@ from .naming import c_identifier
 from .operators import Operators
 from .program import RecursiveCallError
 from .translators import Expressions
-from .values import ArrayValue, Expr, StaticValue, TupleValue, Value
+from .values import (ArrayValue, CExpression, CompileTimeObject, Expr, ScalarTuple, StaticValue,
+                     TupleValue, Value)
 
 _BINARY = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Div: "/", ast.FloorDiv: "//",
            ast.Mod: "%", ast.Pow: "**", ast.BitAnd: "&", ast.BitOr: "|", ast.BitXor: "^",
@@ -102,8 +103,8 @@ class ExpressionTranslator(Expressions):
             raise self.ctx.error(f"this array has {array.ndim} dimension(s): it needs "
                                  f"{array.ndim} index(es), {len(indices)} given", node)
         codes = [self.integer(i, "an integer index").code for i in indices]
-        return Expr(f"{array.ptr}[{self._linear_offset(array, codes)}]", array.dtype,
-                    lvalue=not array.aty.read_only)
+        return CExpression(f"{array.ptr}[{self._linear_offset(array, codes)}]", array.dtype,
+                           lvalue=not array.aty.read_only)
 
     @staticmethod
     def _linear_offset(array: ArrayValue, codes: Sequence[str]) -> str:
@@ -124,15 +125,15 @@ class ExpressionTranslator(Expressions):
             return self._literal(obj, self.ctx.default_float, weak=True)
         if isinstance(obj, np.generic):
             return self._literal(obj.item(), T.scalar_from_dtype(obj.dtype), weak=False)
-        return StaticValue(obj)
+        return CompileTimeObject(obj)
 
     def _literal(self, value: Any, ty: T.ScalarType, weak: bool) -> Expr:
-        return Expr(self.ctx.dialect.literal(value, ty), ty, weak, const=value)
+        return CExpression(self.ctx.dialect.literal(value, ty), ty, weak, const=value)
 
     # -- visitors ---------------------------------------------------------------------
     def visit_Constant(self, node: ast.Constant) -> Value:
         if isinstance(node.value, str):
-            return StaticValue(node.value)
+            return CompileTimeObject(node.value)
         if node.value is None or isinstance(node.value, (complex, bytes)):
             raise self.ctx.error(f"constant not supported in a kernel: {node.value!r}", node)
         return self.classify(node.value)
@@ -145,12 +146,12 @@ class ExpressionTranslator(Expressions):
         variable = scope.variable(name)
         if variable is not None:
             self.ctx.check_defined(name, node)
-            return Expr(c_identifier(name), variable.ty, variable.weak and not variable.fixed,
-                        lvalue=True)
+            return CExpression(c_identifier(name), variable.ty,
+                               variable.weak and not variable.fixed, lvalue=True)
         if name in self.ctx.source.assigned_names:
             # Local variable not typed yet: it will be at the next pass.
             self.ctx.note_untyped_read()
-            return Expr(c_identifier(name), T.INT32, weak=True)
+            return CExpression(c_identifier(name), T.INT32, weak=True)
         obj = self.ctx.source.lookup(name)
         if self.ctx.source.is_missing(obj):
             raise self.ctx.error(f"unknown name: '{name}'", node)
@@ -173,16 +174,16 @@ class ExpressionTranslator(Expressions):
     def _array_attribute(self, array: ArrayValue, node: ast.Attribute) -> Value:
         attr = node.attr
         if attr == "shape":
-            return TupleValue(array.shape)
+            return ScalarTuple(array.shape)
         if attr == "ndim":
-            return Expr(str(array.ndim), T.INT32, const=array.ndim)
+            return CExpression(str(array.ndim), T.INT32, const=array.ndim)
         if attr == "size":
             if all(extent.is_const for extent in array.shape):
                 size = int(np.prod([extent.const for extent in array.shape]))
-                return Expr(str(size), T.INT32, const=size)
+                return CExpression(str(size), T.INT32, const=size)
             if array.ndim == 1:
                 return array.shape[0]
-            return Expr("(" + " * ".join(e.code for e in array.shape) + ")", T.INT32)
+            return CExpression("(" + " * ".join(e.code for e in array.shape) + ")", T.INT32)
         raise self.ctx.error(f"unsupported array attribute: .{attr} (available: "
                              f"{', '.join(_ARRAY_ATTRIBUTES)})", node)
 
@@ -198,7 +199,7 @@ class ExpressionTranslator(Expressions):
         return self.element(base, node.slice, node)
 
     def visit_Tuple(self, node: ast.Tuple) -> Value:
-        return TupleValue(tuple(self.scalar(e) for e in node.elts))
+        return ScalarTuple(tuple(self.scalar(e) for e in node.elts))
 
     def visit_UnaryOp(self, node: ast.UnaryOp) -> Value:
         operand = self.scalar(node.operand)
@@ -278,5 +279,5 @@ class ExpressionTranslator(Expressions):
             else:
                 codes.append(self.ctx.coerce(value, ty))
         codes.extend(self.ctx.dialect.device_geometry_arguments())
-        return Expr(f"{callee.cname}({', '.join(codes)})", callee.return_type)
+        return CExpression(f"{callee.cname}({', '.join(codes)})", callee.return_type)
 

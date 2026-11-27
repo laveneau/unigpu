@@ -13,7 +13,7 @@ from unigpu.compiler.function import FunctionSpec, FunctionTranslations, Transla
 from unigpu.compiler.interface import KernelInterface
 from unigpu.compiler.intrinsics import IntrinsicRegistry
 from unigpu.compiler.program import Program, ProgramBuilder, RecursiveCallError
-from unigpu.compiler.values import Expr
+from unigpu.compiler.values import CExpression
 
 from ..mocks import function_of, mock_of
 
@@ -85,9 +85,9 @@ def test_a_kernel_is_translated_then_assembled_after_the_header(builder, transla
 def test_a_device_function_is_translated_once_per_combination_of_types(builder,
                                                                          translations):
     function = SimpleNamespace(py_func=a_function)
-    first = builder.specialize(function, [Expr("x", T.INT32)])
-    assert builder.specialize(function, [Expr("y", T.INT32)]) is first
-    builder.specialize(function, [Expr("z", T.FLOAT32)])
+    first = builder.specialize(function, [CExpression("x", T.INT32)])
+    assert builder.specialize(function, [CExpression("y", T.INT32)]) is first
+    builder.specialize(function, [CExpression("z", T.FLOAT32)])
     specs = [call.args[1] for call in translations.call_args_list]
     assert [(s.param_types, s.role, s.cname) for s in specs] == [
         ((T.INT32,), FunctionRole.DEVICE, "a_function"),
@@ -97,9 +97,9 @@ def test_a_device_function_is_translated_once_per_combination_of_types(builder,
 def test_a_function_that_calls_itself_while_translated_is_refused(builder, translations):
     function = SimpleNamespace(py_func=a_function)
     translations.return_value.translate.side_effect = lambda: builder.specialize(
-        function, [Expr("n", T.INT32)])
+        function, [CExpression("n", T.INT32)])
     with pytest.raises(RecursiveCallError, match="a_function"):
-        builder.specialize(function, [Expr("n", T.INT32)])
+        builder.specialize(function, [CExpression("n", T.INT32)])
 
 
 def test_the_helpers_used_are_emitted_once_before_the_functions(builder, translations):

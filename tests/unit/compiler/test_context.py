@@ -12,7 +12,7 @@ from unigpu.compiler.intrinsics import IntrinsicRegistry
 from unigpu.compiler.program import Program
 from unigpu.compiler.scope import Scope
 from unigpu.compiler.source import FunctionSource
-from unigpu.compiler.values import Expr
+from unigpu.compiler.values import CExpression
 from unigpu.errors import TranslationError
 
 from ..mocks import mock_of, realizes
@@ -74,12 +74,12 @@ def test_a_variable_is_read_after_being_assigned_except_in_a_loop(program):
 def test_the_return_type_widens_and_asks_for_one_more_pass(program):
     ctx = context(program, DeviceFunctionContext)
     assert ctx.return_type is None
-    assert ctx.merge_return(Expr("1", T.INT32, weak=True)) is T.INT32 and ctx.state.changed
+    assert ctx.merge_return(CExpression("1", T.INT32, weak=True)) is T.INT32 and ctx.state.changed
     ctx.state = PassState()
-    assert ctx.merge_return(Expr("x", T.INT32)) is T.INT32 and ctx.state.changed
+    assert ctx.merge_return(CExpression("x", T.INT32)) is T.INT32 and ctx.state.changed
     ctx.state = PassState()
-    assert ctx.merge_return(Expr("y", T.INT32)) is T.INT32 and not ctx.state.changed
-    assert ctx.merge_return(Expr("z", T.FLOAT32)) is T.FLOAT32 and ctx.state.changed
+    assert ctx.merge_return(CExpression("y", T.INT32)) is T.INT32 and not ctx.state.changed
+    assert ctx.merge_return(CExpression("z", T.FLOAT32)) is T.FLOAT32 and ctx.state.changed
 
 
 def test_reading_an_untyped_variable_asks_for_one_more_pass(program):
@@ -102,7 +102,7 @@ def test_declarations_temporaries_and_conversions(program):
     assert ctx.state.declarations == ["local float x[4];"]
     assert ctx.temporary() != ctx.temporary()
     program.dialect.cast.side_effect = lambda code, ty: f"({ty.name})({code})"
-    assert ctx.coerce(Expr("x", T.INT32), T.FLOAT32) == "(float32)(x)"
+    assert ctx.coerce(CExpression("x", T.INT32), T.FLOAT32) == "(float32)(x)"
     assert ctx.writer is ctx.state.writer
 
 

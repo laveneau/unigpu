@@ -8,7 +8,7 @@ from typing import Callable, Mapping, Sequence, Tuple
 import numpy as np
 
 from .. import types as T
-from ..values import Expr, Value
+from ..values import CExpression, Value
 from .registry import CallSite, Intrinsic, IntrinsicRegistry
 
 #: C name → (arity, matching Python functions).
@@ -60,7 +60,7 @@ class MathFunction(Intrinsic):
         if not any(a.ty.is_float for a in args):
             weak = False
         code = site.ctx.dialect.math_call(self.cname, [site.ctx.coerce(a, ty) for a in args])
-        return Expr(code, ty, weak)
+        return CExpression(code, ty, weak)
 
 
 class IntegerRounding(Intrinsic):
@@ -74,7 +74,7 @@ class IntegerRounding(Intrinsic):
         (arg,) = site.scalars()
         if not arg.ty.is_float:
             return arg
-        return Expr(site.ctx.dialect.cast(f"{self.cname}({arg.code})", T.INT64), T.INT64)
+        return CExpression(site.ctx.dialect.cast(f"{self.cname}({arg.code})", T.INT64), T.INT64)
 
 
 class FloatPredicate(Intrinsic):
@@ -88,8 +88,8 @@ class FloatPredicate(Intrinsic):
         (arg,) = site.scalars()
         if not arg.ty.is_float:
             value = self.cname == "isfinite"
-            return Expr(site.ctx.dialect.literal(value, T.BOOL), T.BOOL, const=value)
-        return Expr(f"((bool){self.cname}({arg.code}))", T.BOOL)
+            return CExpression(site.ctx.dialect.literal(value, T.BOOL), T.BOOL, const=value)
+        return CExpression(f"((bool){self.cname}({arg.code}))", T.BOOL)
 
 
 def register(registry: IntrinsicRegistry) -> None:

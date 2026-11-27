@@ -10,7 +10,7 @@ from unigpu.compiler.context import FunctionContext
 from unigpu.compiler.dialects.base import Dialect
 from unigpu.compiler.expressions import ExpressionTranslator
 from unigpu.compiler.operators import OperatorLowering, Operators
-from unigpu.compiler.values import Expr
+from unigpu.compiler.values import CExpression
 
 from ..mocks import mock_of
 
@@ -32,7 +32,7 @@ def expression(text):
 
 
 def literal(value):
-    return Expr(str(value), T.INT32, True, const=value)
+    return CExpression(str(value), T.INT32, True, const=value)
 
 
 def test_the_operator_lowering_realizes_the_operators():

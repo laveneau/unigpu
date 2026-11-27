@@ -15,7 +15,7 @@ from .function import FunctionSpec, FunctionTranslations, TranslatedFunction
 from .interface import KernelInterface, TranslatedProgram
 from .intrinsics import IntrinsicRegistry
 from .naming import c_identifier, UniqueNames
-from .values import ArrayValue, Expr
+from .values import ArrayValue, CExpression, Expr, PointerArray
 
 ParamType = Union[T.ScalarType, T.ArrayType]
 Argument = Union[Expr, ArrayValue]
@@ -84,8 +84,8 @@ class ProgramBuilder(Program):
         name = self._names.unique(base)
         values = [self.dialect.literal(v, dtype) for v in np.asarray(array).ravel().tolist()]
         declaration = self.dialect.constant_declaration(self.dialect.ctype(dtype), name, values)
-        extents = tuple(Expr(str(n), T.INT32, const=n) for n in array.shape)
-        value = ArrayValue(name, T.ArrayType(dtype, array.ndim, T.MemorySpace.CONSTANT), extents)
+        extents = tuple(CExpression(str(n), T.INT32, const=n) for n in array.shape)
+        value = PointerArray(name, T.ArrayType(dtype, array.ndim, T.MemorySpace.CONSTANT), extents)
         self._constants[id(array)] = (array, value, declaration)
         return value
 
