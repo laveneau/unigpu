@@ -34,7 +34,7 @@ class FakePlatform(Platform):
     """Fake platform exposing devices of the requested types."""
 
     def __init__(self, backend: str, index: int, types: Sequence[DeviceType]):
-        super().__init__(backend, index, f"{backend}-platform-{index}", "Test", "1.0")
+        super().__init__(backend, index, (f"{backend}-platform-{index}", "Test", "1.0"))
         self._types = list(types)
         self.discoveries = 0
 

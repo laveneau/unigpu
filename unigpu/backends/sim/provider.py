@@ -44,7 +44,7 @@ class SimPlatform(Platform):
     """Platform of the simulator (a single device)."""
 
     def __init__(self):
-        super().__init__("sim", 0, "unigpu simulator", "unigpu", "Python")
+        super().__init__("sim", 0, ("unigpu simulator", "unigpu", "Python"))
 
     def _discover_devices(self) -> List[SimDevice]:
         info = DeviceSpecs(

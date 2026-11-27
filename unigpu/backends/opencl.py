@@ -87,8 +87,8 @@ class OpenCLPlatform(Platform):
     """OpenCL platform (an ICD driver)."""
 
     def __init__(self, cl, index: int, cl_platform: Any):
-        super().__init__("opencl", index, cl_platform.name.strip(), cl_platform.vendor.strip(),
-                         cl_platform.version.strip())
+        super().__init__("opencl", index, (cl_platform.name.strip(), cl_platform.vendor.strip(),
+                                           cl_platform.version.strip()))
         self.cl = cl
         self.cl_platform = cl_platform
 

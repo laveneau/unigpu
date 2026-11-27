@@ -18,6 +18,7 @@ from unigpu import shared as block_memory
 from unigpu import syncthreads, threadIdx
 from unigpu.backends import numba_backend as nb
 from unigpu.backends.numba_backend import discovery, imports
+from unigpu.backends.numba_backend.discovery import NumbaPackage, PackageDescription
 from unigpu.backends.numba_backend.limitations import Limitations, PackageLimitations
 from unigpu.backends.numba_backend.rebinding import NamespaceRewriter
 from unigpu.backends.numba_backend.simulator import (CallableScalarType, KernelContextProxy,
@@ -50,12 +51,12 @@ def test_unavailable_gpu():
 
 def test_device_info_defaults():
     raw = SimpleNamespace(id=0)
-    info = nb.device_info(SimpleNamespace(), raw, "hip")
+    info = nb.device_info(SimpleNamespace(), raw, "AMD")
     assert info.vendor == "AMD" and info.max_threads_per_block == nb.DEFAULT_MAX_THREADS
     assert info.global_memory == 0 and info.compute_capability is None
     raw = SimpleNamespace(id=0, name=b"Tesla", compute_capability=(8, 0),
                           MAX_THREADS_PER_BLOCK=512, get_memory_info=lambda: (1, 2048))
-    info = nb.device_info(SimpleNamespace(), raw, "cuda")
+    info = nb.device_info(SimpleNamespace(), raw, "NVIDIA")
     assert (info.name, info.max_threads_per_block, info.global_memory,
             info.compute_capability) == ("Tesla", 512, 2048, (8, 0))
 
@@ -70,7 +71,7 @@ class RefusingDevice:
 
 
 def test_device_info_survives_attributes_refused_by_the_driver():
-    info = nb.device_info(SimpleNamespace(), RefusingDevice(), "hip")
+    info = nb.device_info(SimpleNamespace(), RefusingDevice(), "AMD")
     assert info.name == "GPU 0" and info.compute_units == 0
     assert info.max_threads_per_block == nb.DEFAULT_MAX_THREADS
 
@@ -399,6 +400,7 @@ def test_numpy_incompatibility_is_explained():
 
 @pytest.mark.parametrize("realization, interface", [
     (NamespaceRewriter, TreeRewriter), (PackageLimitations, Limitations),
+    (PackageDescription, NumbaPackage),
     (CallableScalarType, SimulatorScalarType), (KernelContextProxy, SimulatorPrimitive)])
 def test_the_realizations_of_the_numba_backend(realization, interface):
     assert realizes(realization, interface)

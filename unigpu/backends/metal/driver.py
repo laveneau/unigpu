@@ -105,7 +105,7 @@ class MetalPlatform(Platform):
     """Apple Metal platform."""
 
     def __init__(self, bridge: ObjCBridge):
-        super().__init__("metal", 0, "Apple Metal", "Apple", f"via {bridge.name}")
+        super().__init__("metal", 0, ("Apple Metal", "Apple", f"via {bridge.name}"))
         self.bridge = bridge
 
     def _discover_devices(self) -> List[MetalDevice]:

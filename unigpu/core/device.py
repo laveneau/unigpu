@@ -97,14 +97,13 @@ class Platform(ABC):
 
     :param backend: backend name (``"opencl"``, ``"cuda"``...).
     :param index: rank of the platform within its backend.
+    :param description: name, vendor and version of the platform.
     """
 
-    def __init__(self, backend: str, index: int, name: str, vendor: str, version: str):
+    def __init__(self, backend: str, index: int, description: Tuple[str, str, str]):
         self.backend = backend
         self.index = index
-        self.name = name
-        self.vendor = vendor
-        self.version = version
+        self.name, self.vendor, self.version = description
         self._devices: Optional[List[Device[Any]]] = None
 
     def get_devices(self, device_type: DeviceType = DeviceType.ALL) -> List[Device[Any]]:

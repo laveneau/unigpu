@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable, List
+import functools
+from abc import ABC
+from dataclasses import dataclass
+from typing import Any, Callable, List, Optional, Tuple
 
 from ...core.device import Device, DeviceInfo, DeviceSpecs, DeviceType, Platform
 from ...core.dims import Extent3
@@ -23,27 +26,35 @@ def _text(value: Any) -> str:
     return value.decode() if isinstance(value, bytes) else str(value)
 
 
-def device_info(module: Any, raw: Any, backend: str) -> DeviceInfo:
+def device_info(module: Any, raw: Any, vendor: str) -> DeviceInfo:
     """Characteristics of a numba device (missing attributes → default values)."""
-    def attribute(name: str, default: Any) -> Any:
-        try:
-            return getattr(raw, name)
-        except Exception:  # unknown to the binding (AttributeError) or refused by the driver
-            return default
-
-    dims = tuple(attribute(f"MAX_BLOCK_DIM_{axis}", default)
-                 for axis, default in zip("XYZ", DEFAULT_BLOCK_DIMS))
-    capability = attribute("compute_capability", None)
+    read = functools.partial(_attribute, raw)
     return DeviceSpecs(
-        name=_text(attribute("name", f"GPU {attribute('id', 0)}")),
-        vendor="NVIDIA" if backend == "cuda" else "AMD",
-        device_type=DeviceType.GPU, compute_units=int(attribute("MULTIPROCESSOR_COUNT", 0)),
-        max_threads_per_block=int(attribute("MAX_THREADS_PER_BLOCK", DEFAULT_MAX_THREADS)),
-        max_block_dims=Extent3(*(int(d) for d in dims)),
-        shared_memory_per_block=int(attribute("MAX_SHARED_MEMORY_PER_BLOCK",
-                                              DEFAULT_SHARED_MEMORY)),
+        name=_text(read("name", f"GPU {read('id', 0)}")), vendor=vendor,
+        device_type=DeviceType.GPU, compute_units=int(read("MULTIPROCESSOR_COUNT", 0)),
+        max_threads_per_block=int(read("MAX_THREADS_PER_BLOCK", DEFAULT_MAX_THREADS)),
+        max_block_dims=_block_dims(read),
+        shared_memory_per_block=int(read("MAX_SHARED_MEMORY_PER_BLOCK", DEFAULT_SHARED_MEMORY)),
         global_memory=_total_memory(module, raw), supports_float64=True,
-        compute_capability=tuple(capability) if capability else None)
+        compute_capability=_compute_capability(read))
+
+
+def _attribute(raw: Any, name: str, default: Any) -> Any:
+    """Attribute ``name`` of the device, ``default`` if the binding cannot give it."""
+    try:
+        return getattr(raw, name)
+    except Exception:  # unknown to the binding (AttributeError) or refused by the driver
+        return default
+
+
+def _block_dims(read: Callable[[str, Any], Any]) -> Extent3:
+    return Extent3(*(int(read(f"MAX_BLOCK_DIM_{axis}", default))
+                     for axis, default in zip("XYZ", DEFAULT_BLOCK_DIMS)))
+
+
+def _compute_capability(read: Callable[[str, Any], Any]) -> Optional[Tuple[int, int]]:
+    capability = read("compute_capability", None)
+    return (int(capability[0]), int(capability[1])) if capability else None
 
 
 def _total_memory(module: Any, raw: Any) -> int:
@@ -61,21 +72,54 @@ class NumbaDevice(Device["NumbaPlatform"]):
     """GPU driven by numba."""
 
     def __init__(self, platform_: NumbaPlatform, index: int, raw: Any):
-        super().__init__(platform_, index, device_info(platform_.module, raw, platform_.backend))
+        super().__init__(platform_, index, device_info(platform_.module, raw, platform_.vendor))
         self.raw = raw
 
     def create_driver(self) -> NumbaDriver:
         return NumbaDriver(self, self.platform.module, self.platform.limitations)
 
 
-class NumbaPlatform(Platform):
-    """CUDA or ROCm platform."""
+class NumbaPackage(ABC):
+    """A numba package that reaches GPUs (numba-cuda, numba-hip)."""
 
-    def __init__(self, backend: str, name: str, vendor: str, module: Any,
-                 limitations: Limitations = NO_LIMITATIONS):
-        super().__init__(backend, 0, name, vendor, _runtime_version(module))
+    backend: str
+    label: str
+    platform_name: str
+    vendor: str
+    limitations: Limitations
+
+
+@dataclass(frozen=True)
+class PackageDescription(NumbaPackage):
+    """What unigpu knows of a numba package."""
+
+    backend: str
+    label: str
+    platform_name: str
+    vendor: str
+    limitations: Limitations = NO_LIMITATIONS
+
+
+#: numba-cuda, for the NVIDIA GPUs.
+CUDA_PACKAGE = PackageDescription("cuda", "NVIDIA CUDA (numba-cuda)", "NVIDIA CUDA", "NVIDIA")
+
+#: numba-hip, for the AMD GPUs.
+HIP_PACKAGE = PackageDescription("hip", "AMD ROCm/HIP (numba-hip)", "AMD ROCm (HIP)", "AMD",
+                                 HIP_LIMITATIONS)
+
+
+class NumbaPlatform(Platform):
+    """CUDA or ROCm platform.
+
+    :param package: the numba package.
+    :param module: its module (``numba.cuda``, ``numba.hip``).
+    """
+
+    def __init__(self, package: NumbaPackage, module: Any):
+        super().__init__(package.backend, 0, (package.platform_name, package.vendor,
+                                              _runtime_version(module)))
         self.module = module
-        self.limitations = limitations
+        self.limitations = package.limitations
 
     def _discover_devices(self) -> List[NumbaDevice]:
         return [NumbaDevice(self, i, d) for i, d in enumerate(self.module.list_devices())]
@@ -91,17 +135,15 @@ def _runtime_version(module: Any) -> str:
 class NumbaProvider(PlatformProvider):
     """Provider of the numba platforms (CUDA or HIP).
 
-    :param loader: function importing the numba module (``numba.cuda`` or ``numba.hip``).
-    :param limitations: features that this numba package does not provide.
+    :param package: the numba package.
+    :param loader: function importing its module (``numba.cuda`` or ``numba.hip``).
     """
 
-    def __init__(self, backend: str, label: str, platform_name: str, vendor: str,
-                 loader: Callable[[], Any], *, limitations: Limitations = NO_LIMITATIONS):
+    def __init__(self, package: NumbaPackage, loader: Callable[[], Any]):
         super().__init__()
-        self.backend, self.label = backend, label
-        self._platform_name, self._vendor = platform_name, vendor
+        self.backend, self.label = package.backend, package.label
+        self._package = package
         self._loader = loader
-        self._limitations = limitations
 
     def _discover_platforms(self) -> List[NumbaPlatform]:
         module = self._loader()
@@ -109,16 +151,14 @@ class NumbaProvider(PlatformProvider):
             raise BackendUnavailableError("no GPU detected by the driver")
         if is_cuda_simulator(module):
             patch_cuda_simulator(module)
-        return [NumbaPlatform(self.backend, self._platform_name, self._vendor, module,
-                              self._limitations)]
+        return [NumbaPlatform(self._package, module)]
 
 
 def cuda_provider(loader: Callable[[], Any] = import_numba_cuda) -> NumbaProvider:
     """Provider of the NVIDIA CUDA platform."""
-    return NumbaProvider("cuda", "NVIDIA CUDA (numba-cuda)", "NVIDIA CUDA", "NVIDIA", loader)
+    return NumbaProvider(CUDA_PACKAGE, loader)
 
 
 def hip_provider(loader: Callable[[], Any] = import_numba_hip) -> NumbaProvider:
     """Provider of the AMD ROCm (HIP) platform."""
-    return NumbaProvider("hip", "AMD ROCm/HIP (numba-hip)", "AMD ROCm (HIP)", "AMD", loader,
-                         limitations=HIP_LIMITATIONS)
+    return NumbaProvider(HIP_PACKAGE, loader)
