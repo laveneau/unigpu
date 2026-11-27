@@ -330,7 +330,8 @@ handy on iPad.
 * [`docs/api.md`](docs/api.md): API reference, generated from the docstrings
   (`python docs/generate_api.py`);
 * [`docs/architecture.md`](docs/architecture.md): organization of the code,
-  SOLID/DRY principles, how to add a backend or a primitive.
+  SOLID/DRY principles, the rules every change follows (interfaces, unit
+  tests, TDD), how to add a backend or a primitive.
 
 ## Tests and quality
 
@@ -339,6 +340,12 @@ pip install -e ".[dev,opencl-cpu]"
 pytest --cov=unigpu            # unit + functional tests, on each detected device
 ruff check .
 ```
+
+Every change follows the rules of
+[`docs/architecture.md`](docs/architecture.md#software-engineering-rules):
+every class with a behaviour behind an interface, its collaborators injected,
+unit tests of each class with its collaborators mocked, test-driven
+development. The same page says where the code stands.
 
 * The functional tests run each kernel on every detected device. The CUDA
   backend is tested by default with numba's simulator

@@ -1,8 +1,9 @@
 # Architecture of unigpu
 
 This document describes the organization of the code, the path of a kernel
-launch, and how the SOLID and DRY principles are applied. It is also a guide
-to **extend** unigpu: add a backend or a primitive.
+launch, how the SOLID and DRY principles are applied, and the rules every
+change follows (interfaces, unit tests, TDD). It is also a guide to
+**extend** unigpu: add a backend or a primitive.
 
 ## Overview
 
@@ -108,7 +109,7 @@ ProgramBuilder ──► specialized device functions, constants, helper functio
 | **S**ingle responsibility | One module = one responsibility: `source.py` (reading the code), `scope.py` (symbols), `operators.py` (operators), `statements.py`, `expressions.py`, `program.py` (assembly), `report.py` (output of `detect()`), `arguments.py` (automatic transfers)... |
 | **O**pen/closed | Primitives are `Intrinsic` objects registered in an `IntrinsicRegistry`: new ones are added without modifying the translator. Backends are `PlatformProvider`s added to a list (`backends/__init__.py`). The execution strategies of the simulator (`SequentialBlock`, `ThreadedBlock`) are interchangeable. |
 | **L**iskov substitution | Every driver honours the `Driver` contract: the functional tests run exactly the same code on the simulator, OpenCL and CUDA. `OpenCLDialect` and `MetalDialect` can replace each other wherever a `Dialect` is expected. |
-| **I**nterface segregation | The driver is made of `MemoryManager`, `StreamManager` and `KernelExecutor`; `DeviceArray` only depends on `Buffer`; the compiler only sees `py_func` of a kernel (`KernelSpec` protocol). |
+| **I**nterface segregation | The driver is made of `MemoryManager`, `StreamManager` and `KernelExecutor`; the compiler only sees `py_func` of a kernel (`KernelSpec` protocol). |
 | **D**ependency inversion | The primitives (`lang`) depend on the `KernelRuntime` abstraction, not on the simulator. The session receives its `PlatformRegistry`; the providers receive their import function (`loader`), which makes it possible to test Metal without a Mac and HIP without an AMD GPU (`tests/fakes`). |
 
 ## DRY: what is written only once
@@ -159,15 +160,95 @@ default_registry().register(my_rsqrt_function, Rsqrt())
 4. The functional tests (`tests/functional`) automatically run on the new
    device.
 
+## Software engineering rules
+
+Every change follows these rules; a review checks them and the CI checks
+what can be checked automatically.
+
+### Everything behind an interface
+
+* Every class that has a behaviour (a service, a collaborator: driver,
+  translator, cache, executor, session...) realizes an **interface**: an
+  abstract class (`ABC`) or a `Protocol`. Its clients depend on the interface,
+  never on the realization.
+* A client depends only on the methods it calls: an interface is split rather
+  than extended (`MemoryManager`, `StreamManager`, `KernelExecutor`).
+* Collaborators are **injected** (parameters of the constructor), never
+  created by the class that uses them. Realizations are chosen and assembled
+  in a few places only, the *composition roots*: `backends.default_providers()`,
+  `Device.create_driver()`, `compiler.translate()` and `get_session()` (the
+  global session that numba's API requires: `cuda.to_device(...)` takes no
+  context).
+* Value objects (immutable data without collaborators: `Dim3`, `LaunchConfig`,
+  `JitOptions`, the types and values of the compiler, the errors) and pure
+  functions are used directly: they have no behaviour to replace.
+
+### Three kinds of tests
+
+| Kind | What is tested | Collaborators |
+|------|----------------|---------------|
+| **Unit** (`tests/unit`) | One class, against the contract of its interface (or one pure function): its results and what it delegates (to whom, with which arguments). | All replaced by mocks built from their interface (`create_autospec(Interface, instance=True)`), whose answers the test sets. Value objects are real. No other unit, no I/O, no GPU. |
+| **Contract** (`tests/contracts`) | One interface: an abstract test suite that every realization passes (Liskov substitution). | Those of each realization, mocked as in a unit test. |
+| **Integration and functional** (`tests/integration`, `tests/functional`) | Several real units together: the translator through `translate()`, the drivers on the simulator and on POCL, the kernels of the course on every detected device, the examples, the notebooks, the generated code (clang), PTX and AMD code objects. | Real. |
+
+A mock built from the interface refuses a method or a signature that the
+contract does not declare: a unit test cannot pass against a collaborator
+that does not exist.
+
+### Test-driven development
+
+1. **Red**: write the test of the next behaviour; it fails, for the
+   expected reason.
+2. **Green**: write the least code that makes it pass.
+3. **Refactor**: clean up the code and the tests, which stay green.
+
+A bug fix starts with a test that reproduces the bug. A commit contains the
+code and its tests.
+
+### Checked by the CI
+
+| Check | Command | Target |
+|-------|---------|--------|
+| Style and errors | `ruff check .` | no error (reached) |
+| Types | `mypy unigpu` | no error |
+| Unit tests alone | `pytest tests/unit --cov=unigpu --cov-branch` | 100 % of the lines and branches |
+| Whole suite | `pytest` | every test passes (reached) |
+
+### Where the code stands
+
+The rules above are the target; the code does not follow them everywhere
+yet. What remains, in the order in which it is done:
+
+* `DeviceArray`, `Stream`, `Event` and `prepare_arguments` receive the whole
+  `Driver` instead of the interface they use (`MemoryManager`, `StreamManager`).
+* The OpenCL and Metal drivers read attributes of their own buffers, streams
+  and platforms through the abstract types (`stream.queue`, `buffer.handle`):
+  the interfaces need type parameters.
+* Collaborators created where they are used: `FunctionTranslator` creates its
+  `Scope`, `StatementTranslator` and `ExpressionTranslator` (which creates
+  its `OperatorLowering`), none of them behind an interface;
+  `TranslatingDriver` calls `translate` and creates its `CompilationCache`;
+  `SimDriver` creates its `GridExecutor`; `Device` (as a context manager)
+  fetches the global session.
+* `backends/numba_backend.py` holds five responsibilities (limitations of
+  numba-hip, import of numba, discovery, rewriting of the kernels, driver),
+  and `benchmark.py` three (measurements, tables, charts).
+* Most of `tests/unit` tests several real units together (the translator
+  through `translate()`, the backends on the simulator): these tests move to
+  `tests/integration`, and unit tests are written for each class.
+* `mypy unigpu` reports 123 errors; the unit tests alone cover 95 % of the
+  code (the whole suite: 99 % of the lines and branches).
+
 ## Tests
 
 | Folder              | Contents |
 |---------------------|----------|
-| `tests/unit`        | One file per module: types, dialects, operators, statements, primitives, registry, session, memory, streams, simulator, OpenCL, Metal (fake PyObjC and rubicon-objc), numba (numba's simulator and fake modules), benchmarks. |
+| `tests/unit`        | Tests of the types, dialects, operators, statements, primitives, registry, session, memory, streams, simulator, OpenCL, Metal (fake PyObjC and rubicon-objc), numba (numba's simulator and fake modules), benchmarks. |
 | `tests/functional`  | The kernels of the course, run on **every** detected device; student-side errors; discovery; examples and their benchmarks; notebooks; `clang` check of the generated OpenCL C and Metal code. |
 | `tests/fakes`       | Test doubles: fake platforms, fake `Metal` module and its ctypes skin (rubicon-objc, objc_util), stand-in `<metal_stdlib>` header. |
 | `tests/tools`       | `check_cuda_ptx.py`: every kernel of the project (tests, self-test, examples, benchmarks) compiled to PTX by numba-cuda's real compiler, without a GPU; `check_hip_codeobj.py`: the same kernels compiled to AMD GPU code objects by numba-hip and COMGR (Linux with ROCm, no GPU). |
 
 ```bash
-pytest --cov=unigpu        # 100 % of the lines covered
+pytest --cov=unigpu --cov-branch      # whole suite
+pytest tests/unit --cov=unigpu --cov-branch   # unit tests alone
 ```
