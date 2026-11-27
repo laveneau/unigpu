@@ -10,6 +10,9 @@ import unigpu as gpu
 from unigpu.core.dims import Extent3
 from unigpu.errors import KernelContextError
 from unigpu.lang import ATOMIC_UPDATES, Geometry, KernelRuntime, activated, current_runtime
+from unigpu.lang.stubs import GeometryStub, Namespace, PrimitiveGroup, RuntimeGeometry
+
+from ..mocks import realizes
 
 
 class RecordingRuntime(KernelRuntime):
@@ -147,3 +150,8 @@ def test_atomic_table_matches_namespace():
     names = {name for name, _ in gpu.atomic}
     assert names == set(ATOMIC_UPDATES) | {"cas"}
     assert gpu.atomic.add.__qualname__ == "atomic.add" and "atomic" in gpu.atomic.add.__doc__
+
+
+def test_the_geometry_and_the_groups_of_primitives_realize_their_interfaces():
+    assert realizes(RuntimeGeometry, GeometryStub) and realizes(PrimitiveGroup, Namespace)
+    assert dict(PrimitiveGroup("group", array=len)) == {"array": len}

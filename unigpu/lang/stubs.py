@@ -25,9 +25,10 @@ recognize it by its identity.
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 import math
 import sys
-from typing import Any, Callable, Dict, Tuple, Union
+from typing import Any, Callable, Dict, Iterator, Tuple, Union
 
 import numpy as np
 
@@ -40,8 +41,29 @@ ShapeLike = Union[int, Tuple[int, ...]]
 # ---------------------------------------------------------------------------
 # Thread position
 # ---------------------------------------------------------------------------
-class GeometryStub:
+class GeometryStub(ABC):
     """``threadIdx``, ``blockIdx``, ``blockDim`` or ``gridDim`` (components x, y, z)."""
+
+    kind: Geometry
+
+    @property
+    @abstractmethod
+    def x(self) -> int:
+        """Component x."""
+
+    @property
+    @abstractmethod
+    def y(self) -> int:
+        """Component y."""
+
+    @property
+    @abstractmethod
+    def z(self) -> int:
+        """Component z."""
+
+
+class RuntimeGeometry(GeometryStub):
+    """Geometry read from the runtime of the current thread."""
 
     def __init__(self, kind: Geometry):
         self.kind = kind
@@ -54,24 +76,21 @@ class GeometryStub:
 
     @property
     def x(self) -> int:
-        """Component x."""
         return self._value().x
 
     @property
     def y(self) -> int:
-        """Component y."""
         return self._value().y
 
     @property
     def z(self) -> int:
-        """Component z."""
         return self._value().z
 
 
-threadIdx = GeometryStub(Geometry.THREAD_IDX)
-blockIdx = GeometryStub(Geometry.BLOCK_IDX)
-blockDim = GeometryStub(Geometry.BLOCK_DIM)
-gridDim = GeometryStub(Geometry.GRID_DIM)
+threadIdx = RuntimeGeometry(Geometry.THREAD_IDX)
+blockIdx = RuntimeGeometry(Geometry.BLOCK_IDX)
+blockDim = RuntimeGeometry(Geometry.BLOCK_DIM)
+gridDim = RuntimeGeometry(Geometry.GRID_DIM)
 
 
 def _per_axis(ndim: int, combine: Callable[[int], int]) -> Union[int, Tuple[int, ...]]:
@@ -151,12 +170,20 @@ def syncthreads_or(predicate: int) -> int:
 # ---------------------------------------------------------------------------
 # Memory spaces
 # ---------------------------------------------------------------------------
-class Namespace:
+class Namespace(ABC):
     """Group primitives under a name (``shared.array``, ``atomic.add``...).
 
     The attributes are ordinary functions: their identity is stable, which
     lets the compiler recognize them.
     """
+
+    @abstractmethod
+    def __iter__(self) -> Iterator[Tuple[str, Callable[..., Any]]]:
+        """``(name, function)`` of each primitive of the group."""
+
+
+class PrimitiveGroup(Namespace):
+    """Primitives set as attributes of the group."""
 
     def __init__(self, name: str, **functions: Callable[..., Any]):
         self._name = name
@@ -167,7 +194,7 @@ class Namespace:
     def __repr__(self) -> str:
         return f"unigpu.{self._name}"
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[Tuple[str, Callable[..., Any]]]:
         return iter(self._functions.items())
 
 
@@ -210,9 +237,9 @@ def const_array_like(ndarray: np.ndarray) -> np.ndarray:
     return frozen
 
 
-shared = Namespace("shared", array=shared_array)
-local = Namespace("local", array=local_array)
-const = Namespace("const", array_like=const_array_like)
+shared = PrimitiveGroup("shared", array=shared_array)
+local = PrimitiveGroup("local", array=local_array)
+const = PrimitiveGroup("const", array_like=const_array_like)
 
 
 # ---------------------------------------------------------------------------
@@ -278,5 +305,5 @@ def atomic_cas(ary: np.ndarray, idx: Any, old: Any, val: Any) -> Any:
     return current_runtime().atomic_update(ary, idx, lambda cur: val if cur == old else cur)
 
 
-atomic = Namespace("atomic", cas=atomic_cas,
+atomic = PrimitiveGroup("atomic", cas=atomic_cas,
                    **{name: _make_atomic(name, fn) for name, fn in ATOMIC_UPDATES.items()})
