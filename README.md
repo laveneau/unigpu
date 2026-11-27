@@ -89,8 +89,9 @@ AMD's equivalent of numba-cuda, developed in
 already be installed. pip takes the HIP Python bindings of the latest ROCm
 release: with an older ROCm, see the installation guide of HIP Python.
 numba-hip requires numba < 0.64. It does not provide atomics on arrays,
-`print()` in a kernel nor `float16`: unigpu says so before compiling. The
-`opencl` backend, with ROCm's OpenCL runtime, supports them on the same GPU.
+dynamic shared memory, `print()` in a kernel nor `float16`: unigpu says so
+before compiling. The `opencl` backend, with ROCm's OpenCL runtime, supports
+them on the same GPU.
 
 > **Tip**: Google Colab provides an NVIDIA GPU for free (*Runtime → Change
 > runtime type → GPU*). Installing unigpu with the `cuda` backend is then
@@ -363,7 +364,7 @@ ruff check .
 | `sim`    | Fully tested. |
 | `opencl` | Fully tested on POCL (CPU). Not tried on a GPU yet; the known differences between drivers are handled (limits of a kernel read before its arguments are set, events without marker timestamps, largest buffer). |
 | `cuda`   | Tested with numba's simulator; every kernel of the project is compiled to PTX by the real numba-cuda compiler. Everything is delegated to numba-cuda, but it remains to be tried on a real NVIDIA GPU. |
-| `hip`    | Same code as `cuda`, with numba-hip, minus what numba-hip does not provide (atomics on arrays, `print()`, `float16`). Checked against the sources of numba-hip; not tried on an AMD GPU yet. |
+| `hip`    | Same code as `cuda`, with numba-hip, minus what numba-hip does not provide (atomics on arrays, dynamic shared memory, `print()`, `float16`). Every kernel of the project is compiled to AMD GPU code objects by numba-hip, without a GPU; not tried on an AMD GPU yet. |
 | `metal`  | Works on an iPad (M4) in Carnets and in Code App, through rubicon-objc. Driver logic tested with fake PyObjC and rubicon-objc/objc_util; PyObjC calls checked against its metadata; Metal code syntax checked by clang++. Not tried on a Mac (PyObjC) yet. |
 
 Test reports on real hardware are welcome.

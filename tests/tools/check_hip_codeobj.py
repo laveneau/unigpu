@@ -13,7 +13,7 @@ real launch, then, for each target architecture:
 2. COMGR compiles this bitcode to a code object (LLVM's AMDGPU backend).
 
 Kernels using a feature that numba-hip lacks (``HIP_LIMITATIONS``: atomics
-on arrays, ``print()``, ``float16``) are refused by unigpu before
+on arrays, dynamic shared memory, ``print()``, ``float16``) are refused by unigpu before
 compilation, as on a real GPU: they are reported under ``refused``. Writes a
 JSON report on standard output::
 

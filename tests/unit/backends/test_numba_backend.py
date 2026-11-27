@@ -94,6 +94,31 @@ def kernel_with_an_imported_barrier(out):
     syncthreads()
 
 
+def kernel_with_dynamic_shared(out):
+    buffer = gpu.shared.array(0, gpu.float32)
+    out[0] = buffer[0]
+
+
+def kernel_with_imported_dynamic_shared(out):
+    buffer = block_memory.array(shape=0, dtype=gpu.float32)
+    out[0] = buffer[0]
+
+
+def kernel_with_static_shared(out):
+    buffer = gpu.shared.array(4, gpu.float32)
+    out[0] = buffer[0]
+
+
+@gpu.jit(device=True)
+def dynamic_first(out):
+    buffer = gpu.shared.array(0, gpu.float32)
+    return buffer[0]
+
+
+def kernel_calling_dynamic_shared(out):
+    out[0] = dynamic_first(out)
+
+
 def fake_numba(thread=0):
     """Real (not simulated) numba module: the namespaces are only its attributes."""
     return SimpleNamespace(
@@ -212,6 +237,20 @@ class TestKernelRebinder:
             rebinder.replacement(self_reference)
 
 
+@pytest.mark.parametrize("kernel, expected", [
+    (kernel_with_dynamic_shared, True), (kernel_with_imported_dynamic_shared, True),
+    (kernel_calling_dynamic_shared, True), (kernel_with_static_shared, False),
+    (kernel_with_an_imported_barrier, False)])
+def test_dynamic_shared_memory_is_detected(kernel, expected):
+    assert nb.uses_dynamic_shared(kernel) is expected
+
+
+def test_dynamic_shared_memory_without_source_is_left_to_numba():
+    namespace = {"gpu": gpu}
+    exec("def kernel(out):\n    out[0] = gpu.shared.array(0, gpu.float32)[0]\n", namespace)
+    assert nb.uses_dynamic_shared(namespace["kernel"]) is False
+
+
 def test_missing_numba_types_are_added():
     numba = pytest.importorskip("numba")
     module = SimpleNamespace(float32="numba-float32")
@@ -276,6 +315,16 @@ class TestWithTheCudaSimulator:
         message = r"count\(\): numba-hip does not support atomic .*, print\(\) .*\"opencl\""
         with pytest.raises(CompilationError, match=message):
             driver.launch(count, LaunchConfig.create(1, 1), args)
+
+    def test_hip_refuses_dynamic_shared_memory(self):
+        device = nb.hip_provider(cuda_module).get_platforms()[0].get_devices()[0]
+        driver = device.create_driver()
+        kernel = gpu.jit(kernel_calling_dynamic_shared)
+        args = [driver.to_device(np.zeros(1, np.float32))]
+        message = (r"kernel_calling_dynamic_shared\(\): numba-hip does not support "
+                   r"dynamic shared memory")
+        with pytest.raises(CompilationError, match=message):
+            driver.launch(kernel, LaunchConfig.create(1, 1, sharedmem=4), args)
 
     def test_cuda_supports_the_whole_language(self):
         device = nb.cuda_provider(cuda_module).get_platforms()[0].get_devices()[0]

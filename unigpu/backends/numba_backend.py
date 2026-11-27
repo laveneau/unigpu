@@ -15,7 +15,8 @@ import copy
 import types
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Any, Callable, ContextManager, Dict, Iterator, List, Mapping, Sequence, Set
+from typing import (Any, Callable, ContextManager, Dict, Iterator, List, Mapping, Optional,
+                    Sequence, Set)
 
 import numpy as np
 
@@ -62,11 +63,15 @@ class Limitations:
     library: str = ""
     features: Mapping[str, str] = field(default_factory=dict)
     advice: str = ""
+    #: description of dynamic shared memory, if the package does not provide it
+    dynamic_shared: str = ""
 
     def check(self, kernel: KernelSpec) -> None:
         """:raises CompilationError: if ``kernel`` (or a device function) uses one of them."""
         used = names_with_callees(kernel.py_func)
         missing = [text for name, text in self.features.items() if name in used]
+        if self.dynamic_shared and uses_dynamic_shared(kernel.py_func):
+            missing.append(self.dynamic_shared)
         if missing:
             raise CompilationError(f"{kernel.py_func.__name__}(): {self.library} does not "
                                    f"support {', '.join(missing)}. {self.advice}")
@@ -80,8 +85,50 @@ HIP_LIMITATIONS = Limitations(
     library="numba-hip",
     features={"atomic": "atomic operations on arrays (gpu.atomic...)",
               "print": "print() in a kernel", "float16": "float16 (half precision)"},
+    dynamic_shared="dynamic shared memory (shared.array(0, ...))",
     advice="On an AMD GPU, the OpenCL backend (ROCm's OpenCL) supports them: "
            "gpu.select_device(\"opencl\").")
+
+
+def uses_dynamic_shared(function: Callable[..., Any], seen: Optional[Set[int]] = None) -> bool:
+    """True if ``function``, or a device function it calls, declares dynamic shared
+    memory (``shared.array(0, dtype)``). A function without source code counts as not."""
+    seen = set() if seen is None else seen
+    if id(function) in seen:
+        return False
+    seen.add(id(function))
+    try:
+        source = FunctionSource(function)
+    except UnigpuError:
+        pass
+    else:
+        if any(_is_dynamic_shared(node, source) for node in ast.walk(source.tree)):
+            return True
+    names = code_names(function) | set(function.__code__.co_freevars)
+    callees = (referenced(function, name) for name in names)
+    return any(uses_dynamic_shared(callee.py_func, seen) for callee in callees
+               if getattr(callee, "__unigpu_device__", False))
+
+
+def _is_dynamic_shared(node: ast.AST, source: FunctionSource) -> bool:
+    """``node`` is ``shared.array(0, ...)`` (or ``gpu.shared.array(shape=0, ...)``)."""
+    if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+            and node.func.attr == "array" and _value(node.func.value, source) is lang.shared):
+        return False
+    shape = node.args[0] if node.args else next(
+        (keyword.value for keyword in node.keywords if keyword.arg == "shape"), None)
+    return isinstance(shape, ast.Constant) and shape.value == 0
+
+
+def _value(node: ast.AST, source: FunctionSource) -> Any:
+    """Value of a global name or of an attribute of one (``gpu.shared``), else ``None``."""
+    if isinstance(node, ast.Name):
+        value = source.lookup(node.id)
+        return None if source.is_missing(value) else value
+    if isinstance(node, ast.Attribute):
+        base = _value(node.value, source)
+        return None if base is None else getattr(base, node.attr, None)
+    return None
 
 
 def import_numba_cuda():

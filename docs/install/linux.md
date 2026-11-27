@@ -98,8 +98,8 @@ pip install -e ".[opencl]"
 
    numba-hip requires numba < 0.64: give it its own virtual environment if
    another one uses the `cuda` option. It does not provide atomics on arrays,
-   `print()` in a kernel nor `float16`; unigpu says so.
-3. OpenCL on the same GPU, which also supports these three features: install
+   dynamic shared memory, `print()` in a kernel nor `float16`; unigpu says so.
+3. OpenCL on the same GPU, which also supports these features: install
    ROCm's OpenCL runtime (`amdgpu-install --usecase=opencl`), then:
 
    ```bash
