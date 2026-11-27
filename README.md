@@ -339,6 +339,7 @@ handy on iPad.
 pip install -e ".[dev,opencl-cpu]"
 pytest --cov=unigpu            # unit + functional tests, on each detected device
 ruff check .
+mypy unigpu                    # not at zero errors yet
 ```
 
 Every change follows the rules of

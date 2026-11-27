@@ -21,6 +21,26 @@ cache:
   paths:
     - .cache/pip
 
+# Style and errors (ruff.toml).
+lint:
+  stage: test
+  image: python:3.12
+  before_script:
+    - pip install -q ruff
+  script:
+    - ruff check .
+
+# Types (pyproject.toml, [tool.mypy]). Allowed to fail until mypy reports no
+# error: see "Where the code stands" in docs/architecture.md.
+typing:
+  stage: test
+  image: python:3.12
+  allow_failure: true
+  before_script:
+    - pip install -q -e . mypy
+  script:
+    - mypy unigpu
+
 # Whole test suite: simulator, OpenCL on the CPU (POCL), CUDA through numba's
 # simulator, generated OpenCL C and Metal code checked by clang.
 tests:

@@ -36,13 +36,17 @@ metal-rubicon = ["rubicon-objc"]
 notebooks = ["matplotlib", "jupyterlab"]
 # nbclient and ipykernel: the tests run the notebook of the examples
 test = ["pytest", "pytest-cov", "matplotlib", "nbclient", "ipykernel"]
-dev = ["pytest", "pytest-cov", "matplotlib", "nbclient", "ipykernel", "ruff"]
+dev = ["pytest", "pytest-cov", "matplotlib", "nbclient", "ipykernel", "ruff", "mypy"]
 
 [tool.setuptools.packages.find]
 include = ["unigpu*"]
 
 [tool.setuptools.dynamic]
 version = { attr = "unigpu._version.__version__" }
+
+[tool.mypy]
+# pyopencl, numba, PyObjC... have no type information
+ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
