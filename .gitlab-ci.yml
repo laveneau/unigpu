@@ -2,9 +2,10 @@
 # and the CUDA wheels only exist there). No GPU needed.
 #
 # Publication on PyPI, when a tag vX.Y.Z is pushed (X.Y.Z: the version of
-# unigpu/_version.py). CI/CD variables to define in the project, masked and
-# protected (and the v* tags protected):
-#   TEST_PYPI_TOKEN  API token of test.pypi.org (manual job, to try first)
+# unigpu/_version.py): first on test.pypi.org (manual job, to try the package),
+# then, once it succeeded, on pypi.org. CI/CD variables to define in the
+# project, masked and protected (and the v* tags protected):
+#   TEST_PYPI_TOKEN  API token of test.pypi.org
 #   PYPI_TOKEN       API token of pypi.org
 
 stages:
@@ -137,17 +138,20 @@ package:
     - test "$CI_COMMIT_TAG" = "v$VERSION" ||
       { echo "tag $CI_COMMIT_TAG does not match the version $VERSION"; exit 1; }
 
+# Manual, and blocking: the pipeline of the tag waits for it.
 publish-testpypi:
   extends: .publish
   rules:
     - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/
       when: manual
-      allow_failure: true
+      allow_failure: false
   script:
     - TWINE_PASSWORD="$TEST_PYPI_TOKEN" twine upload --repository testpypi dist/*
 
+# Only once the package has been published on test.pypi.org.
 publish-pypi:
   extends: .publish
+  needs: [package, publish-testpypi]
   rules:
     - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/
   script:
