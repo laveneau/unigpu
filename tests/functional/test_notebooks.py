@@ -44,7 +44,7 @@ def test_colab_installs_unigpu_with_pip_and_the_examples_from_the_site(name):
     """The code of the repository is private: Colab gets nothing from it."""
     source = "".join(cell.source for cell in nbformat.read(NOTEBOOKS / name, as_version=4).cells)
     assert "git clone" not in source and "TOKEN" not in source
-    assert 'pip install -q "unigpu[cuda,opencl]"' in source
+    assert 'pip install -q "unigpu[cuda13,opencl]"' in source
     assert 'SITE = "https://unigpu.pages.xlim.fr/unigpu/"' in source
     assert 'SITE + "examples.zip"' in source
 

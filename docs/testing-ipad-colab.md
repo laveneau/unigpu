@@ -182,8 +182,11 @@ It installs unigpu and fetches the examples itself. It runs each example,
 then measures it for growing sizes, with tables and charts. Finally, it
 compares CUDA, OpenCL and the simulator on the same GPU.
 
-Good to know: numba-cuda 0.30 does not work with NumPy ≥ 2.5. The `[cuda]`
-installation option therefore requires `numpy<2.5`.
+Good to know: Colab ships CUDA 13 (PyTorch, RAPIDS). The notebooks
+therefore install the `cuda13` option, whose CUDA libraries are those
+already there: the `cuda` option, CUDA 12, would replace them and break
+PyTorch for the session. Both options require `numpy<2.5`, since
+numba-cuda 0.30 does not work with NumPy ≥ 2.5.
 
 ## 7. What to send back
 
