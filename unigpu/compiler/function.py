@@ -18,7 +18,7 @@ from .context import FunctionContext, FunctionRole
 from .dialects.base import DYNAMIC_SHARED, DYNAMIC_SHARED_BYTES, Dialect
 from .interface import KernelInterface, KernelParameter, SlotKind
 from .naming import c_identifier
-from .scope import Scope
+from .scope import SymbolTable
 from .source import ParsedSource
 from .values import ArrayValue, Expr
 
@@ -150,7 +150,7 @@ class FunctionTranslatorFactory(FunctionTranslations):
         dialect = program.dialect
         ctx = FunctionContext(ParsedSource(spec.py_func), dialect, program=program,
                               registry=self.registry, role=spec.role,
-                              scope=Scope(dialect.default_float))
+                              scope=SymbolTable(dialect.default_float))
         return FunctionTranslator(spec, ctx, self.translators)
 
 

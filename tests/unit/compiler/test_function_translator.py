@@ -14,7 +14,7 @@ from unigpu.compiler.function import (FunctionSpec, FunctionTranslation, Functio
                                       FunctionTranslator, FunctionTranslatorFactory)
 from unigpu.compiler.intrinsics import IntrinsicRegistry
 from unigpu.compiler.program import Program
-from unigpu.compiler.scope import Scope
+from unigpu.compiler.scope import Scope, SymbolTable
 from unigpu.compiler.source import FunctionSource, ParsedSource
 from unigpu.compiler.translators import PassTranslators
 from unigpu.compiler.values import ArrayValue
@@ -102,7 +102,7 @@ def test_float64_is_refused_where_the_dialect_does_not_support_it(translators):
 def constructors(monkeypatch):
     """The classes that the factory instantiates, replaced by mocks."""
     mocks = {}
-    for cls in (ParsedSource, Scope, FunctionContext, FunctionTranslator):
+    for cls in (ParsedSource, SymbolTable, FunctionContext, FunctionTranslator):
         mocks[cls.__name__] = create_autospec(cls)
         monkeypatch.setattr(module, cls.__name__, mocks[cls.__name__])
     return SimpleNamespace(**mocks)
@@ -115,10 +115,10 @@ def test_the_factory_gives_each_function_its_source_scope_and_context(constructo
     wanted = spec(T.INT32, T.INT32, role=FunctionRole.KERNEL)
     translation = FunctionTranslatorFactory(registry, translators)(program, wanted)
     constructors.ParsedSource.assert_called_once_with(a_function)
-    constructors.Scope.assert_called_once_with(T.FLOAT32)
+    constructors.SymbolTable.assert_called_once_with(T.FLOAT32)
     constructors.FunctionContext.assert_called_once_with(
         constructors.ParsedSource.return_value, program.dialect, program=program,
-        registry=registry, role=FunctionRole.KERNEL, scope=constructors.Scope.return_value)
+        registry=registry, role=FunctionRole.KERNEL, scope=constructors.SymbolTable.return_value)
     constructors.FunctionTranslator.assert_called_once_with(
         wanted, constructors.FunctionContext.return_value, translators)
     assert translation is constructors.FunctionTranslator.return_value

@@ -11,6 +11,11 @@ import inspect
 from unittest.mock import create_autospec
 
 
+def realizes(cls, interface):
+    """Is ``cls`` derived from ``interface`` (an abstract class or a ``Protocol``)?"""
+    return interface in cls.__mro__
+
+
 def declared(interface, name):
     """Is ``name`` a method, a property or an annotated attribute of ``interface``?"""
     return hasattr(interface, name) or any(

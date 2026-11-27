@@ -7,10 +7,12 @@ from unigpu.compiler.coerce import coerce, python_value
 from unigpu.compiler.text import is_identifier, parenthesize, strip_parens
 from unigpu.compiler.dialects import OpenCLDialect
 from unigpu.compiler.naming import UniqueNames, c_identifier
-from unigpu.compiler.scope import Scope
+from unigpu.compiler.scope import Scope, SymbolTable, TypedVariable, Variable
 from unigpu.compiler.values import ArrayValue, Expr
 from unigpu.compiler.writer import CodeWriter
 from unigpu.errors import TranslationError
+
+from ..mocks import realizes
 
 
 def test_c_identifier_renames_reserved_words():
@@ -70,15 +72,18 @@ def test_expr_helpers():
 
 
 class TestScope:
+    def test_the_symbol_table_realizes_the_scope_of_a_function(self):
+        assert realizes(SymbolTable, Scope) and realizes(TypedVariable, Variable)
+
     def test_assignment_unifies_types(self):
-        scope = Scope(T.FLOAT64)
+        scope = SymbolTable(T.FLOAT64)
         assert scope.assign("s", T.INT32, True)
         assert scope.assign("s", T.FLOAT32, False)
         assert scope.variable("s").ty is T.FLOAT32
         assert not scope.assign("s", T.INT32, True)
 
     def test_parameters_and_annotations_are_fixed(self):
-        scope = Scope(T.FLOAT64)
+        scope = SymbolTable(T.FLOAT64)
         scope.declare_scalar_parameter("n", T.INT64)
         assert not scope.assign("n", T.FLOAT32, False)
         assert scope.annotate("acc", T.FLOAT32)
@@ -89,13 +94,13 @@ class TestScope:
         assert [name for name, _ in scope.local_variables()] == ["acc"]
 
     def test_booleans_stay_booleans(self):
-        scope = Scope(T.FLOAT64)
+        scope = SymbolTable(T.FLOAT64)
         scope.assign("flag", T.BOOL, False)
         assert not scope.assign("flag", T.BOOL, True)
         assert scope.variable("flag").ty is T.BOOL
 
     def test_arrays(self):
-        scope = Scope(T.FLOAT64)
+        scope = SymbolTable(T.FLOAT64)
         array = ArrayValue("a", T.ArrayType(T.FLOAT32, 1), (Expr("n", T.INT32),))
         scope.declare_array_parameter("a", array)
         scope.start_pass()
