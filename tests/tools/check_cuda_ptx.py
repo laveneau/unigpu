@@ -12,9 +12,12 @@ exactly as during a real launch, then compiled for its declared signatures
 or, without them, for the types of the arguments of the launch. Writes a
 JSON report on standard output: ``{"compiled": [...], "failed": {name: error}}``.
 
-    NUMBA_ENABLE_CUDASIM=0 python tests/tools/check_cuda_ptx.py
+    NUMBA_ENABLE_CUDASIM=0 python tests/tools/check_cuda_ptx.py [--strict]
+
+``--strict`` (CI): exit code 1 if numba-cuda is unavailable or a kernel fails.
 """
 
+import argparse
 import contextlib
 import inspect
 import io
@@ -113,15 +116,37 @@ def compile_options(kernel, compile_ptx):
     return {k: v for k, v in kernel.options.changed().items() if k in accepted}
 
 
-def main() -> int:
+def strict_status(report) -> int:
+    """With ``--strict`` (CI): summary on standard error, 1 if unavailable or a failure."""
+    if "unavailable" in report:
+        print(f"compiler unavailable: {report['unavailable']}", file=sys.stderr)
+        return 1
+    refused = f", {len(report['refused'])} refused" if "refused" in report else ""
+    print(f"{len(report['compiled'])} kernels compiled{refused}, "
+          f"{len(report['failed'])} failures", file=sys.stderr)
+    for name, error in report["failed"].items():
+        print(f"FAILED {name}: {error}", file=sys.stderr)
+    return 1 if report["failed"] else 0
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--strict", action="store_true",
+                        help="exit code 1 if numba-cuda is unavailable or a kernel fails")
+    report = check()
+    print(json.dumps(report))
+    return strict_status(report) if parser.parse_args(argv).strict else 0
+
+
+def check():
+    """Report of the compilation of every kernel to PTX."""
     try:
         from numba import cuda
         from numba.cuda import dispatcher
 
         cuda.compile_ptx(_trivial, "void(float32[:])", cc=COMPUTE_CAPABILITY)
     except Exception as error:
-        print(json.dumps({"unavailable": f"{type(error).__name__}: {error}"}))
-        return 0
+        return {"unavailable": f"{type(error).__name__}: {error}"}
     # Device functions are compiled for the current GPU: without one, for the target.
     dispatcher.get_current_device = lambda: SimpleNamespace(
         compute_capability=COMPUTE_CAPABILITY)
@@ -141,8 +166,7 @@ def main() -> int:
         except Exception as error:
             lines = traceback.format_exception_only(type(error), error)
             report["failed"][name] = " ".join(line.strip() for line in lines)[:800]
-    print(json.dumps(report))
-    return 0
+    return report
 
 
 if __name__ == "__main__":
