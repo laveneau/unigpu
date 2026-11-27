@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import os
 import threading
+from abc import ABC, abstractmethod
 from typing import Callable, Dict, List, Mapping, Optional
 
 from ..errors import DeviceNotFoundError
@@ -28,8 +29,41 @@ from .registry import DeviceSpec, PlatformRegistry, ProviderRegistry
 DEVICE_ENVIRONMENT_VARIABLE = "UNIGPU_DEVICE"
 
 
-class Session:
-    """Current device and cache of drivers.
+class Session(ABC):
+    """Current device and cache of drivers."""
+
+    registry: PlatformRegistry
+
+    @abstractmethod
+    def current_device(self) -> Device:
+        """Current device (chosen automatically on first use).
+
+        :raises DeviceNotFoundError: if no device is available.
+        """
+
+    @abstractmethod
+    def select_device(self, spec: DeviceSpec) -> Device:
+        """Choose the current device (see :meth:`PlatformRegistry.find`)."""
+
+    @abstractmethod
+    def push(self, device: Device) -> None:
+        """Make ``device`` current until the matching :meth:`pop`."""
+
+    @abstractmethod
+    def pop(self) -> Device:
+        """Undo the last :meth:`push`."""
+
+    @abstractmethod
+    def driver(self, device: Optional[Device] = None) -> Driver:
+        """Driver of the device (the current one by default), created on first use."""
+
+    @abstractmethod
+    def close(self) -> None:
+        """Close every driver and forget the chosen device (``cuda.close()``)."""
+
+
+class CachingSession(Session):
+    """Session that creates each driver once, with a stack of devices per thread.
 
     :param registry: platform registry.
     :param environ: environment read for ``UNIGPU_DEVICE``.
@@ -54,10 +88,6 @@ class Session:
         return stack
 
     def current_device(self) -> Device:
-        """Current device (chosen automatically on first use).
-
-        :raises DeviceNotFoundError: if no device is available.
-        """
         stack = self._stack()
         if stack:
             return stack[-1]
@@ -66,16 +96,13 @@ class Session:
         return self._selected
 
     def select_device(self, spec: DeviceSpec) -> Device:
-        """Choose the current device (see :meth:`PlatformRegistry.find`)."""
         self._selected = self.registry.find(spec)
         return self._selected
 
     def push(self, device: Device) -> None:
-        """Make ``device`` current until the matching :meth:`pop`."""
         self._stack().append(device)
 
     def pop(self) -> Device:
-        """Undo the last :meth:`push`."""
         return self._stack().pop()
 
     def _default_device(self) -> Device:
@@ -89,7 +116,6 @@ class Session:
 
     # -- drivers ----------------------------------------------------------------------
     def driver(self, device: Optional[Device] = None) -> Driver:
-        """Driver of the device (the current one by default), created on first use."""
         device = device or self.current_device()
         with self._lock:
             driver = self._drivers.get(id(device))
@@ -98,7 +124,6 @@ class Session:
         return driver
 
     def close(self) -> None:
-        """Close every driver and forget the chosen device (``cuda.close()``)."""
         with self._lock:
             for driver in self._drivers.values():
                 driver.synchronize()
@@ -120,7 +145,7 @@ def get_session(factory: Callable[[], PlatformRegistry] = _default_registry) -> 
     global _session
     with _session_lock:
         if _session is None:
-            _session = Session(factory())
+            _session = CachingSession(factory())
         return _session
 
 

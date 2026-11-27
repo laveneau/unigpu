@@ -7,7 +7,8 @@ from unigpu.core.device import DeviceType
 from unigpu.core.registry import PlatformRegistry, ProviderRegistry
 from unigpu.core.report import describe
 from unigpu.core.scope import DeviceScope
-from unigpu.core.session import DEVICE_ENVIRONMENT_VARIABLE, Session, get_session
+from unigpu.core.session import (DEVICE_ENVIRONMENT_VARIABLE, CachingSession, Session,
+                                 get_session)
 from unigpu.errors import DeviceNotFoundError
 
 from fakes.platforms import BrokenProvider, FakeDevice, FakePlatform, FakeProvider
@@ -151,21 +152,24 @@ def test_report_mentions_everything():
 
 
 class TestSession:
+    def test_the_caching_session_realizes_the_session(self):
+        assert realizes(CachingSession, Session)
+
     def test_default_device_is_the_preferred_one(self):
-        session = Session(make_registry(), environ={})
+        session = CachingSession(make_registry(), environ={})
         assert session.current_device().key == "opencl:0:1"
 
     def test_environment_variable(self):
-        session = Session(make_registry(), environ={DEVICE_ENVIRONMENT_VARIABLE: "sim"})
+        session = CachingSession(make_registry(), environ={DEVICE_ENVIRONMENT_VARIABLE: "sim"})
         assert session.current_device().key == "sim:0:0"
 
     def test_no_device_at_all(self):
-        session = Session(ProviderRegistry([FakeProvider("sim", [])]), environ={})
+        session = CachingSession(ProviderRegistry([FakeProvider("sim", [])]), environ={})
         with pytest.raises(DeviceNotFoundError, match="no compute device"):
             session.current_device()
 
     def test_selection_and_stack(self):
-        session = Session(make_registry(), environ={})
+        session = CachingSession(make_registry(), environ={})
         sim = session.select_device("sim")
         other = session.registry.find(0)
         session.push(other)
@@ -173,7 +177,7 @@ class TestSession:
         assert session.pop() is other and session.current_device() is sim
 
     def test_drivers_are_created_once_per_device(self):
-        session = Session(make_registry(), environ={})
+        session = CachingSession(make_registry(), environ={})
         before = FakeDevice.drivers_created
         driver = session.driver()
         assert session.driver() is driver and FakeDevice.drivers_created == before + 1
@@ -182,7 +186,7 @@ class TestSession:
         assert session.driver() is not driver
 
     def test_the_session_is_the_stack_of_the_current_devices(self):
-        session = Session(make_registry(), environ={})
+        session = CachingSession(make_registry(), environ={})
         device = session.registry.find("sim")
         with DeviceScope(device, session) as entered:
             assert entered is device and session.current_device() is device
