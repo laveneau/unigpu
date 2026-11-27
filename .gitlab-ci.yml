@@ -1,0 +1,73 @@
+# Continuous integration on GitLab: Docker runners, Linux x86-64 (ROCm, POCL
+# and the CUDA wheels only exist there). No GPU needed.
+
+stages:
+  - test
+
+variables:
+  PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+cache:
+  key: pip-$CI_JOB_NAME
+  paths:
+    - .cache/pip
+
+# Whole test suite: simulator, OpenCL on the CPU (POCL), CUDA through numba's
+# simulator, generated OpenCL C and Metal code checked by clang.
+tests:
+  stage: test
+  image: python:3.12
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends clang
+    - pip install -q -e ".[test,opencl-cpu]"
+  script:
+    - python -m unigpu.selftest sim
+    - pytest -q
+
+# Every kernel of the project compiled to PTX by numba-cuda's real compiler
+# (NVVM, shipped in the pip wheels), for a T4 (sm_75), without a GPU
+# (tests/tools/check_cuda_ptx.py).
+cuda-ptx:
+  stage: test
+  image: python:3.12
+  before_script:
+    - pip install -q -e ".[cuda]"
+    - pip list 2>/dev/null | grep -i -E "numba|nvidia"
+  script:
+    - python tests/tools/check_cuda_ptx.py --strict > cuda-report.json
+  artifacts:
+    when: always
+    paths:
+      - cuda-report.json
+
+# Every kernel of the project compiled to AMD GPU code objects by numba-hip
+# and COMGR, for several architectures, without a GPU
+# (tests/tools/check_hip_codeobj.py). ROCm is installed in a plain Ubuntu
+# (ci/install-rocm.sh). The ROCm bindings installed by pip must match its
+# version: numba-hip 0.2.1 requires rocm-bindings >= 7.2.3, i.e. 10.0.0 on PyPI.
+hip-codeobj:
+  stage: test
+  image: ubuntu:24.04
+  variables:
+    ROCM_VERSION: "10.0"
+    ROCM_BINDINGS: "10.0.0"
+    ROCM_PATH: /opt/rocm
+    LD_LIBRARY_PATH: /opt/rocm/lib
+    HIP_ARCHITECTURES: "gfx90a gfx942 gfx1100 gfx1201"
+  before_script:
+    - sh ci/install-rocm.sh "$ROCM_VERSION"
+    - apt-get install -y -qq --no-install-recommends python3 python3-venv
+    - python3 -m venv /opt/venv && . /opt/venv/bin/activate
+    - pip install -q -e ".[hip]"
+      "rocm-bindings-hip~=${ROCM_BINDINGS}.0"
+      "rocm-bindings-compiler~=${ROCM_BINDINGS}.0"
+      "hip-python-interop~=${ROCM_BINDINGS}.0"
+    - pip list 2>/dev/null | grep -i -E "numba|rocm|hip"
+  script:
+    - python tests/tools/check_hip_codeobj.py --strict $HIP_ARCHITECTURES > hip-report.json
+  artifacts:
+    when: always
+    paths:
+      - hip-report.json
+

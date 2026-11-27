@@ -348,7 +348,8 @@ ruff check .
   numba-cuda is installed (`tests/tools/check_cuda_ptx.py`). Likewise, they
   are compiled to AMD GPU code objects by numba-hip and COMGR, without a GPU,
   where ROCm and numba-hip are installed (`tests/tools/check_hip_codeobj.py`,
-  for gfx90a, gfx942, gfx1100 and gfx1201).
+  for gfx90a, gfx942, gfx1100 and gfx1201). The GitLab CI (`.gitlab-ci.yml`)
+  runs both checks, with `--strict`: a missing compiler is then a failure.
 * The generated OpenCL C code is compiled by `clang -cl-std=CL1.2 -target spir64 -Werror`.
   The generated Metal code is compiled by `clang++` against a stand-in
   `<metal_stdlib>` header, which checks syntax and types without a Mac.
