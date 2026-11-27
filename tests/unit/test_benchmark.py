@@ -9,8 +9,11 @@ import pytest
 
 import unigpu as gpu
 from unigpu import benchmark
-from unigpu.benchmark import BenchmarkWarning, Case, Measurement, measures, tables
+from unigpu.benchmark import BenchmarkWarning, Case, measures, tables
+from unigpu.benchmark.cases import CaseTiming, Experiment, Measurement
 from unigpu.core.device import DeviceType
+
+from .mocks import realizes
 
 
 @gpu.jit
@@ -45,7 +48,7 @@ def measurement(**changes):
     values = {"case": "cas", "device": "GPU", "size": 1024, "label": "1,024",
               "kernel_ms": 2.0, "transfer_ms": 6.0, "numpy_ms": 4.0, "correct": True}
     values.update(changes)
-    return Measurement(**values)
+    return CaseTiming(**values)
 
 
 def test_default_helpers():
@@ -220,3 +223,7 @@ class TestPlot:
         monkeypatch.setattr(Figure, "legend", old_legend)
         figure = benchmark.plot(self.rows())
         assert figure.axes[0].get_legend() is not None
+
+
+def test_a_case_and_its_timings_realize_their_interfaces():
+    assert realizes(Case, Experiment) and realizes(CaseTiming, Measurement)

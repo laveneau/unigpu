@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any, Callable, List, Optional, Sequence, Tuple
 
@@ -25,8 +26,29 @@ def format_count(size: int) -> str:
     return f"{size:,}"
 
 
+class Experiment(ABC):
+    """An experiment to measure (its attributes are described with :class:`Case`)."""
+
+    name: str
+    arrays: Callable[[int], Sequence[np.ndarray]]
+    launch: Callable[..., None]
+    reference: Callable[..., Any]
+    sizes: Sequence[int]
+    simulator_sizes: Sequence[int]
+    fetch: Callable[..., Any]
+    check: Callable[[Any, Any], bool]
+    size_label: Callable[[int], str]
+    size_name: str
+    bytes_moved: Optional[Callable[[int], float]]
+    flops: Optional[Callable[[int], float]]
+
+    @abstractmethod
+    def sizes_for(self, device: Device, limit: Optional[int] = None) -> List[int]:
+        """Sizes suited to ``device`` (the first ``limit`` ones, if given)."""
+
+
 @dataclass(frozen=True)
-class Case:
+class Case(Experiment):
     """An experiment to measure.
 
     :param name: displayed name.
@@ -59,14 +81,49 @@ class Case:
     flops: Optional[Callable[[int], float]] = None
 
     def sizes_for(self, device: Device, limit: Optional[int] = None) -> List[int]:
-        """Sizes suited to ``device`` (the first ``limit`` ones, if given)."""
         sizes = self.simulator_sizes if device.device_type == DeviceType.SIMULATOR else self.sizes
         return list(sizes)[:limit]
 
 
-@dataclass(frozen=True)
-class Measurement:
+class Measurement(ABC):
     """Measurements of a case, for one size, on one device (durations in ms)."""
+
+    case: str
+    device: str
+    size: int
+    label: str
+    kernel_ms: float
+    transfer_ms: float
+    numpy_ms: float
+    correct: bool
+    bytes_moved: Optional[float]
+    flops: Optional[float]
+    size_name: str
+
+    @property
+    @abstractmethod
+    def total_ms(self) -> float:
+        """Kernel and transfers."""
+
+    @property
+    @abstractmethod
+    def speedup(self) -> float:
+        """Speedup of the kernel over NumPy (above 1: the device wins)."""
+
+    @property
+    @abstractmethod
+    def speedup_with_transfers(self) -> float:
+        """Speedup when the transfers are counted too."""
+
+    @property
+    @abstractmethod
+    def rate(self) -> Optional[Tuple[float, str]]:
+        """Throughput of the kernel: ``(value, "GB/s")``, ``(value, "GFLOP/s")`` or ``None``."""
+
+
+@dataclass(frozen=True)
+class CaseTiming(Measurement):
+    """Timings of a case, measured by :func:`run`."""
 
     case: str
     device: str
@@ -82,22 +139,18 @@ class Measurement:
 
     @property
     def total_ms(self) -> float:
-        """Kernel and transfers."""
         return self.kernel_ms + self.transfer_ms
 
     @property
     def speedup(self) -> float:
-        """Speedup of the kernel over NumPy (above 1: the device wins)."""
         return self.numpy_ms / positive(self.kernel_ms)
 
     @property
     def speedup_with_transfers(self) -> float:
-        """Speedup when the transfers are counted too."""
         return self.numpy_ms / positive(self.total_ms)
 
     @property
     def rate(self) -> Optional[Tuple[float, str]]:
-        """Throughput of the kernel: ``(value, "GB/s")``, ``(value, "GFLOP/s")`` or ``None``."""
         if self.flops is not None:
             return self.flops / positive(self.kernel_ms) / 1e6, "GFLOP/s"
         if self.bytes_moved is not None:

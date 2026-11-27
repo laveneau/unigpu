@@ -19,6 +19,7 @@ import platform
 import sys
 import time
 import traceback
+from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Callable, List, Optional, Sequence
 
@@ -238,9 +239,22 @@ CHECKS: Sequence[Callable[[], None]] = (
 )
 
 
-@dataclass(frozen=True)
-class CheckResult:
+class CheckResult(ABC):
     """Result of a check."""
+
+    name: str
+    error: Optional[str]
+    seconds: float
+
+    @property
+    @abstractmethod
+    def ok(self) -> bool:
+        """Did the check pass?"""
+
+
+@dataclass(frozen=True)
+class TimedCheck(CheckResult):
+    """Result of a check, with the time it took."""
 
     name: str
     error: Optional[str]
@@ -260,25 +274,30 @@ def run_checks(device: Device, checks: Sequence[Callable[[], None]] = CHECKS,
                out: Callable[[str], None] = print) -> List[CheckResult]:
     """Run ``checks`` on ``device`` and print one line per check."""
     out(f"Self-test of {device.name} [{device.key}]")
-    results = []
     with api.device_scope(device):
-        for check in checks:
-            title = (check.__doc__ or check.__name__).strip().splitlines()[0].replace("``", "")
-            begin = time.perf_counter()
-            try:
-                check()
-                error = None
-            except Exception as failure:
-                error = _describe_failure(failure)
-            result = CheckResult(title, error, time.perf_counter() - begin)
-            results.append(result)
-            status = "OK  " if result.ok else "FAIL"
-            out(f"  [{status}] {title} ({result.seconds:.2f} s)")
-            if not result.ok:
-                out("          " + error.replace("\n", "\n          "))
+        results = [_run_check(check, out) for check in checks]
     passed = sum(r.ok for r in results)
     out(f"{passed}/{len(results)} checks passed on {device.name}")
     return results
+
+
+def _run_check(check: Callable[[], None], out: Callable[[str], None]) -> CheckResult:
+    title = (check.__doc__ or check.__name__).strip().splitlines()[0].replace("``", "")
+    result = _timed(check, title)
+    out(f"  [{'OK  ' if result.ok else 'FAIL'}] {title} ({result.seconds:.2f} s)")
+    if result.error is not None:
+        out("          " + result.error.replace("\n", "\n          "))
+    return result
+
+
+def _timed(check: Callable[[], None], title: str) -> CheckResult:
+    begin = time.perf_counter()
+    try:
+        check()
+        error = None
+    except Exception as failure:
+        error = _describe_failure(failure)
+    return TimedCheck(title, error, time.perf_counter() - begin)
 
 
 def describe_environment() -> str:

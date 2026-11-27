@@ -11,14 +11,14 @@ import numpy as np
 
 from .. import api
 from ..core.device import Device
-from .cases import Case, Measurement
+from .cases import CaseTiming, Experiment, Measurement
 
 
 class BenchmarkWarning(UserWarning):
     """A device could not run a benchmark (the others go on)."""
 
 
-def run(case: Case, sizes: Optional[Sequence[int]] = None, *, device: Optional[Device] = None,
+def run(case: Experiment, sizes: Optional[Sequence[int]] = None, *, device: Optional[Device] = None,
         limit: Optional[int] = None, repeats: int = 3,
         budget_ms: float = 1000.0) -> List[Measurement]:
     """Measure ``case`` for each size, on ``device`` (the current device by default).
@@ -34,7 +34,7 @@ def run(case: Case, sizes: Optional[Sequence[int]] = None, *, device: Optional[D
         return [_measure(case, size, device, repeats, budget_ms) for size in chosen]
 
 
-def compare(case: Case, devices: Optional[Sequence[Device]] = None, *,
+def compare(case: Experiment, devices: Optional[Sequence[Device]] = None, *,
             limit: Optional[int] = None, repeats: int = 3,
             budget_ms: float = 1000.0) -> List[Measurement]:
     """Measure ``case`` on each device (every detected one by default).
@@ -53,7 +53,7 @@ def compare(case: Case, devices: Optional[Sequence[Device]] = None, *,
     return measurements
 
 
-def _measure(case: Case, size: int, device: Device, repeats: int,
+def _measure(case: Experiment, size: int, device: Device, repeats: int,
              budget_ms: float) -> Measurement:
     host = list(case.arrays(size))
     arrays = _upload(host)
@@ -67,7 +67,7 @@ def _measure(case: Case, size: int, device: Device, repeats: int,
     api.synchronize()
     result, download_ms = _timed(lambda: case.fetch(*arrays))
     expected, numpy_ms = _timed_median(lambda: case.reference(*host), repeats, budget_ms)
-    return Measurement(
+    return CaseTiming(
         case=case.name, device=device.name, size=size, label=case.size_label(size),
         kernel_ms=kernel_ms, transfer_ms=upload_ms + download_ms, numpy_ms=numpy_ms,
         correct=bool(case.check(result, expected)),
@@ -81,7 +81,7 @@ def _upload(host: Sequence[np.ndarray]) -> list:
     return arrays
 
 
-def _kernel_ms(case: Case, arrays: Sequence[Any]) -> float:
+def _kernel_ms(case: Experiment, arrays: Sequence[Any]) -> float:
     """Duration of the launches, measured with device events.
 
     The events of numba-cuda's simulator do not time (they return -1);
