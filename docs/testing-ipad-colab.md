@@ -98,40 +98,33 @@ python -c "import numpy; print(numpy.__version__)"
 If NumPy is missing, unigpu cannot run in Code App. Use a-Shell, Pyto or
 Pythonista instead (sections 2 and 3), or Colab.
 
-**Get the code**, either:
-
-* **with git, in the app** (the `git` command does not exist in Code App's
-  terminal, the interface is used instead):
-  1. *Private repository* only: *Settings → Version Control →
-     Authentication*, your gitlab.xlim.fr user name and, as the password, a
-     personal access token. The one created for Colab is fine (the
-     `read_repository` scope is enough to clone).
-  2. *Source Control* icon of the side bar → *Clone repository* →
-     `https://gitlab.xlim.fr/unigpu/unigpu.git`.
-  3. Open the cloned folder as the workspace folder. The default branch is
-     checked out directly. To change branch or to update the code, use the
-     branch icon at the bottom left.
-* **without git**: download the ZIP as in section 1. Then, in Code App's
-  explorer, tap the open-folder icon and choose the unzipped folder. Put it
-  in *On My iPad* or in iCloud Drive: Code App only opens the other storage
-  services file by file.
-
-**Run**: open `autotest.py` and tap ▶ (at the top right), or type in the
-terminal, which opens in the workspace folder:
+**Install unigpu** in the terminal: it is pure Python, so pip installs it,
+choosing the version compatible with Python 3.9. With rubicon-objc, also
+pure Python, for Metal:
 
 ```bash
-python autotest.py                         # detection + self-test
-python -m unigpu.selftest sim              # self-test of the simulator only
-python examples/03_matrix_multiplication.py sim
+pip install "unigpu[metal-rubicon]"
 ```
 
-**Metal (the iPad's GPU)**: rubicon-objc is pure Python, hence installable
-with `pip install rubicon-objc` (pip chooses the version compatible with
-Python 3.9). It needs the `ctypes` module, present in Code App as in
-Carnets. Then run `python autotest.py` again: if a `metal:0` platform
-appears, Metal works. Otherwise, the `metal` line of "Unavailable backends"
-gives the reason (see the end of section 3). The simulator works in any
-case.
+**Get the examples**: in Safari, download
+[`examples.zip`](https://unigpu.pages.xlim.fr/unigpu/examples.zip) from the documentation site, then tap
+it in the **Files** app to unzip it. In Code App's explorer, tap the
+open-folder icon and choose the `examples` folder. Put it in *On My iPad* or
+in iCloud Drive: Code App only opens the other storage services file by
+file.
+
+**Run**, in the terminal, which opens in the workspace folder:
+
+```bash
+python -c "import unigpu; unigpu.detect()"   # detection
+python -m unigpu.selftest all                # self-test on every device
+python 03_matrix_multiplication.py sim        # an example, on the simulator
+```
+
+**Metal (the iPad's GPU)**: rubicon-objc needs the `ctypes` module, present
+in Code App as in Carnets. If a `metal:0` platform appears in the detection,
+Metal works. Otherwise, the `metal` line of "Unavailable backends" gives the
+reason (see the end of section 3). The simulator works in any case.
 
 Code App cannot start subprocesses: the `pytest` suite is not meant for the
 iPad. The self-test is its embedded version.
@@ -149,35 +142,29 @@ gpu.select_device("sim")
 ## 6. Google Colab: NVIDIA GPU (also works from Safari on an iPad)
 
 The [`notebooks/colab_gpu.ipynb`](../notebooks/colab_gpu.ipynb) notebook does
-everything. It installs the code, detects the hardware, launches a first
-CUDA kernel, enables OpenCL on the NVIDIA GPU, runs the **whole test suite on
-the real GPU**, then the examples.
+everything. It installs unigpu with pip, detects the hardware, launches a
+first CUDA kernel, enables OpenCL on the NVIDIA GPU, runs the self-test on
+every device, then the examples, which it fetches from the documentation
+site.
 
-1. *Private repository* only, **GitLab token**: gitlab.xlim.fr → *Edit
-   profile → Access tokens → Add new token*, with the `read_repository`
-   scope only and an expiration date.
-2. **Open the notebook in Colab**: download `notebooks/colab_gpu.ipynb`
-   (from the project, or from the documentation site), then, in Colab,
-   *File → Upload notebook*. Colab only opens GitHub repositories directly.
-3. *Private repository* only, **secret**: 🔑 icon on the left, add
-   `GITLAB_TOKEN` (the value of the token) and allow the notebook to access
-   it. Without this secret, the notebook clones the repository without a
-   token.
-4. **GPU**: *Runtime → Change runtime type → GPU T4*.
-5. *Runtime → Run all*. If Colab offers to restart the session after the
+1. **Open the notebook in Colab**: download
+   [`colab_gpu.ipynb`](../notebooks/colab_gpu.ipynb) from the documentation
+   site, then, in Colab, *File → Upload notebook*.
+2. **GPU**: *Runtime → Change runtime type → GPU T4*.
+3. *Runtime → Run all*. If Colab offers to restart the session after the
    installation, accept, then resume at the cell after the installation.
 
 Expected results:
 * `gpu.detect()` shows the `cuda:0` platform (Tesla T4). If the NVIDIA ICD
   could be enabled, the T4 also appears in an "NVIDIA CUDA" OpenCL platform.
-* The test suite ends with `... passed`. The tests then run on the CUDA GPU
-  and, if it is visible, on the OpenCL GPU.
+* The self-test ends, for each device, with a line such as
+  `11/11 checks passed on Tesla T4`.
 
 **Every example and performance measurements**: open
-`notebooks/examples.ipynb` the same way, with the same secret and a T4 GPU.
-It installs what it needs itself. It runs each example, then measures it for
-growing sizes, with tables and charts. Finally, it compares CUDA, OpenCL and
-the simulator on the same GPU.
+[`examples.ipynb`](../notebooks/examples.ipynb) the same way, with a T4 GPU.
+It installs unigpu and fetches the examples itself. It runs each example,
+then measures it for growing sizes, with tables and charts. Finally, it
+compares CUDA, OpenCL and the simulator on the same GPU.
 
 Good to know: numba-cuda 0.30 does not work with NumPy ≥ 2.5. The `[cuda]`
 installation option therefore requires `numpy<2.5`.
@@ -185,8 +172,9 @@ installation option therefore requires `numpy<2.5`.
 ## 7. What to send back
 
 * **iPad**: everything `autotest.py` prints (or the `ipad.ipynb` notebook).
-  With Code App, add the result of the NumPy check (section 4).
-* **Colab**: the output of `gpu.detect()` and the last 25 lines of `pytest`.
+  With Code App, the detection and the self-test, and the result of the
+  NumPy check (section 4).
+* **Colab**: the output of `gpu.detect()` and of the self-test.
 
 On failure, the self-test prints the error message of each check. For
 Metal, the compiler's error comes with the generated code, line by line:

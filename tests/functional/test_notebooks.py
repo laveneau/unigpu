@@ -1,5 +1,8 @@
 """The notebooks are valid, stored without outputs, and the examples notebook runs.
 
+On Colab, they install unigpu with pip and fetch the examples from the
+documentation site.
+
 The examples notebook is executed by nbclient in quick mode (one size per
 measurement), on the simulator and, when present, on OpenCL. These tests are
 skipped if nbclient or ipykernel are missing (``pip install -e ".[dev]"``).
@@ -34,6 +37,16 @@ def test_the_examples_notebook_shows_every_example():
                                                            as_version=4).cells)
     examples = sorted(p.stem for p in (NOTEBOOKS.parent / "examples").glob("[0-9]*.py"))
     assert all(f'example("{name}")' in source for name in examples)
+
+
+@pytest.mark.parametrize("name", ["colab_gpu.ipynb", "examples.ipynb"])
+def test_colab_installs_unigpu_with_pip_and_the_examples_from_the_site(name):
+    """The code of the repository is private: Colab gets nothing from it."""
+    source = "".join(cell.source for cell in nbformat.read(NOTEBOOKS / name, as_version=4).cells)
+    assert "git clone" not in source and "TOKEN" not in source
+    assert 'pip install -q "unigpu[cuda,opencl]"' in source
+    assert 'SITE = "https://unigpu.pages.xlim.fr/unigpu/"' in source
+    assert 'SITE + "examples.zip"' in source
 
 
 @pytest.mark.parametrize("device", ["sim"] + (["opencl"] if devices_of("opencl") else []))
