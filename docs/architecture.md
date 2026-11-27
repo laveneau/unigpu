@@ -174,6 +174,11 @@ what can be checked automatically.
   the interface, never on the realization.
 * A client depends only on the methods it calls: an interface is split rather
   than extended (`MemoryManager`, `StreamManager`, `KernelExecutor`).
+* A realization receives the types of its own family, never the abstract ones
+  (Liskov substitution, checked by mypy): the interfaces of the driver are
+  generic over the buffers, streams, events and platforms of a backend
+  (`unigpu/core/families.py`), so that `OpenCLBuffer(Buffer[OpenCLStream])`
+  reads `stream.queue` without a cast.
 * Collaborators are **injected** (parameters of the constructor), never
   created by the class that uses them. Realizations are chosen and assembled
   in a few places only, the *composition roots*: `backends.default_providers()`,
@@ -257,9 +262,6 @@ code and its tests.
 The rules above are the target; the code does not follow them everywhere
 yet. What remains, in the order in which it is done:
 
-* The OpenCL and Metal drivers read attributes of their own buffers, streams
-  and platforms through the abstract types (`stream.queue`, `buffer.handle`):
-  the interfaces need type parameters.
 * Collaborators created where they are used: `FunctionTranslator` creates its
   `Scope`, `StatementTranslator` and `ExpressionTranslator` (which creates
   its `OperatorLowering`), none of them behind an interface;

@@ -10,7 +10,7 @@ from __future__ import annotations
 import weakref
 from abc import abstractmethod
 from dataclasses import dataclass
-from typing import Any, List, Sequence
+from typing import TYPE_CHECKING, Any, List, Sequence
 
 import numpy as np
 
@@ -19,9 +19,12 @@ from ..compiler.dialects.base import Dialect
 from ..compiler.interface import ParamSlot, SlotKind, TranslatedProgram
 from ..core.cache import CompilationCache
 from ..core.driver import Driver, KernelSpec
+from ..core.families import BufferT, EventT, StreamT
 from ..core.launch import LaunchConfig
 from ..core.options import JitOptions
-from ..core.streams import Stream
+
+if TYPE_CHECKING:  # pragma: no cover
+    from ..core.device import Device
 
 
 @dataclass(frozen=True)
@@ -64,16 +67,16 @@ class CompiledProgram:
     handle: Any
 
 
-class TranslatingDriver(Driver):
+class TranslatingDriver(Driver[BufferT, StreamT, EventT]):
     """Driver of a translated backend; subclasses provide compilation and submission."""
 
     #: Dialect (set by the subclass according to the device's capabilities).
     dialect: Dialect
 
-    def __init__(self, device):
+    def __init__(self, device: Device[Any]):
         super().__init__(device)
         self._programs = CompilationCache()
-        self._streams: weakref.WeakSet[Stream] = weakref.WeakSet()
+        self._streams: weakref.WeakSet[StreamT] = weakref.WeakSet()
 
     # -- template method of the launch ------------------------------------------------------
     def launch(self, kernel: KernelSpec, config: LaunchConfig, args: Sequence[Any]) -> None:
@@ -101,17 +104,17 @@ class TranslatingDriver(Driver):
         """
 
     @abstractmethod
-    def _enqueue(self, compiled: CompiledProgram, config: LaunchConfig, stream: Stream,
+    def _enqueue(self, compiled: CompiledProgram, config: LaunchConfig, stream: StreamT,
                  arguments: List[BoundArgument]) -> None:
         """Submit the kernel to ``stream``."""
 
     # -- semantics of the default stream (CUDA's "legacy default stream") ---------------------
-    def register_stream(self, stream: Stream) -> Stream:
+    def register_stream(self, stream: StreamT) -> StreamT:
         """Remember a stream created by the user."""
         self._streams.add(stream)
         return stream
 
-    def order_with_default_stream(self, stream: Stream) -> None:
+    def order_with_default_stream(self, stream: StreamT) -> None:
         """Order the streams as CUDA does: the default stream waits for the other
         streams, and the other streams wait for the default stream."""
         if stream is self.default_stream:

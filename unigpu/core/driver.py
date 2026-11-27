@@ -9,20 +9,22 @@ The driver is split into three interfaces (interface segregation):
 The first two share :class:`DeviceContext` (the device, and the stream that a
 value designates): device arrays depend on a :class:`MemoryManager`, streams
 and events on a :class:`StreamManager`. Each backend provides a
-:class:`Driver` class that implements all of them.
+:class:`Driver` class that implements all of them, for its family of types
+(its buffers, streams and events: :mod:`unigpu.core.families`).
 """
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, Any, Callable, Protocol, Sequence, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Generic, Protocol, Sequence, Tuple, cast
 
 import numpy as np
 
 from ..errors import UnigpuError
-from .memory import MIN_ALLOCATION, Buffer, ContiguousDeviceArray, DeviceArray
+from .families import BufferT, EventT, StreamT
+from .memory import MIN_ALLOCATION, ContiguousDeviceArray, DeviceArray
 from .options import JitOptions
-from .streams import Event, Stream
+from .streams import Stream
 
 if TYPE_CHECKING:  # pragma: no cover
     from .device import Device
@@ -41,45 +43,45 @@ class KernelSpec(Protocol):
         """Argument types (declared signature or inferred types)."""
 
 
-class DeviceContext(ABC):
+class DeviceContext(ABC, Generic[StreamT]):
     """What the memory and the streams of a driver share: the device, and the
     stream that a value designates."""
 
     @property
     @abstractmethod
-    def device(self) -> Device:
+    def device(self) -> Device[Any]:
         """Device of the driver."""
 
     @abstractmethod
-    def resolve_stream(self, stream: Any) -> Stream:
+    def resolve_stream(self, stream: Any) -> StreamT:
         """Stream designated by ``stream`` (``0`` or ``None``: default stream)."""
 
 
-class MemoryManager(DeviceContext):
+class MemoryManager(DeviceContext[StreamT], Generic[BufferT, StreamT]):
     """Memory allocation and transfers."""
 
     @abstractmethod
-    def allocate(self, nbytes: int) -> Buffer:
+    def allocate(self, nbytes: int) -> BufferT:
         """Allocate a buffer of at least ``nbytes`` bytes."""
 
-    def own(self, array: DeviceArray) -> DeviceArray:
-        """Check that ``array`` was allocated by this manager.
+    def own(self, array: DeviceArray[Any, Any]) -> DeviceArray[BufferT, StreamT]:
+        """``array``, if this manager allocated it (its buffer is then one of ours).
 
         :raises UnigpuError: otherwise.
         """
         if array.driver is not self:
             raise UnigpuError(f"this array was allocated on {array.driver.device.key}, not on "
                               f"{self.device.key}")
-        return array
+        return cast("DeviceArray[BufferT, StreamT]", array)
 
-    def device_array(self, shape: Any, dtype: Any = np.float64) -> DeviceArray:
+    def device_array(self, shape: Any, dtype: Any = np.float64) -> DeviceArray[BufferT, StreamT]:
         """Uninitialized array (``cuda.device_array``)."""
         dtype = np.dtype(dtype)
         size = int(np.prod(shape, dtype=np.int64))
         buffer = self.allocate(max(size * dtype.itemsize, MIN_ALLOCATION))
         return ContiguousDeviceArray(self, buffer, shape, dtype)
 
-    def to_device(self, ary: Any, stream: Any = 0) -> DeviceArray:
+    def to_device(self, ary: Any, stream: Any = 0) -> DeviceArray[BufferT, StreamT]:
         """Allocate an array and copy ``ary`` into it (``cuda.to_device``)."""
         host = np.ascontiguousarray(ary)
         array = self.device_array(host.shape, host.dtype)
@@ -87,20 +89,20 @@ class MemoryManager(DeviceContext):
         return array
 
 
-class StreamManager(DeviceContext):
+class StreamManager(DeviceContext[StreamT], Generic[StreamT, EventT]):
     """Streams, events and synchronization."""
 
     @property
     @abstractmethod
-    def default_stream(self) -> Stream:
+    def default_stream(self) -> StreamT:
         """Default stream."""
 
     @abstractmethod
-    def create_stream(self) -> Stream:
+    def create_stream(self) -> StreamT:
         """New stream."""
 
     @abstractmethod
-    def create_event(self, timing: bool = True) -> Event:
+    def create_event(self, timing: bool = True) -> EventT:
         """New event."""
 
     def synchronize(self) -> None:
@@ -120,23 +122,23 @@ class KernelExecutor(ABC):
         """Code generated for these arguments (OpenCL C, Metal, PTX, Python source...)."""
 
 
-class Driver(MemoryManager, StreamManager, KernelExecutor):
+class Driver(MemoryManager[BufferT, StreamT], StreamManager[StreamT, EventT], KernelExecutor):
     """Complete driver of a device."""
 
-    def __init__(self, device: Device):
+    def __init__(self, device: Device[Any]):
         self._device = device
 
     @property
-    def device(self) -> Device:
+    def device(self) -> Device[Any]:
         return self._device
 
-    def resolve_stream(self, stream: Any) -> Stream:
+    def resolve_stream(self, stream: Any) -> StreamT:
         if stream is None or (isinstance(stream, int) and stream == 0):
             return self.default_stream
         if not isinstance(stream, Stream) or stream.driver is not self:
             raise UnigpuError("this stream does not belong to device "
                               f"{self.device.key} (create it with unigpu.stream())")
-        return stream
+        return cast(StreamT, stream)  # created by this driver: one of its streams
 
     def __repr__(self) -> str:
         return f"<{type(self).__name__} {self.device.key}>"

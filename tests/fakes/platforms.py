@@ -19,7 +19,7 @@ def make_info(name: str = "Fake", device_type: DeviceType = DeviceType.GPU, *,
                       supports_float64=fp64)
 
 
-class FakeDevice(Device):
+class FakeDevice(Device["FakePlatform"]):
     """Fake device whose driver is the simulator."""
 
     drivers_created = 0
@@ -37,7 +37,7 @@ class FakePlatform(Platform):
         self._types = list(types)
         self.discoveries = 0
 
-    def _discover_devices(self) -> List[Device]:
+    def _discover_devices(self) -> List[FakeDevice]:
         self.discoveries += 1
         return [FakeDevice(self, i, make_info(f"{self.backend}{self.index}-{i}", t))
                 for i, t in enumerate(self._types)]
@@ -54,7 +54,7 @@ class FakeProvider(PlatformProvider):
         self._unavailable = unavailable
         self.discoveries = 0
 
-    def _discover_platforms(self) -> List[Platform]:
+    def _discover_platforms(self) -> List[FakePlatform]:
         self.discoveries += 1
         if self._unavailable:
             raise BackendUnavailableError(self._unavailable)

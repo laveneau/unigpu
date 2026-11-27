@@ -292,7 +292,7 @@ def _total_memory(module: Any, raw: Any) -> int:
         return 0
 
 
-class NumbaDevice(Device):
+class NumbaDevice(Device["NumbaPlatform"]):
     """GPU driven by numba."""
 
     def __init__(self, platform_: NumbaPlatform, index: int, raw: Any):
@@ -312,7 +312,7 @@ class NumbaPlatform(Platform):
         self.module = module
         self.limitations = limitations
 
-    def _discover_devices(self) -> List[Device]:
+    def _discover_devices(self) -> List[NumbaDevice]:
         return [NumbaDevice(self, i, d) for i, d in enumerate(self.module.list_devices())]
 
 
@@ -338,7 +338,7 @@ class NumbaProvider(PlatformProvider):
         self._loader = loader
         self._limitations = limitations
 
-    def _discover_platforms(self) -> List[Platform]:
+    def _discover_platforms(self) -> List[NumbaPlatform]:
         module = self._loader()
         if not module.is_available():
             raise BackendUnavailableError("no GPU detected by the driver")
@@ -488,7 +488,7 @@ def _with_metadata(rebound: Callable[..., Any], py_func: Callable[..., Any]
 # Each operation runs in the context of its GPU (``with cuda.gpus[i]``): otherwise,
 # numba would use the current context, that of GPU 0 by default.
 
-class NumbaStream(Stream):
+class NumbaStream(Stream["NumbaDriver"]):
     """numba stream."""
 
     def __init__(self, driver: NumbaDriver, raw: Any):
@@ -500,14 +500,14 @@ class NumbaStream(Stream):
             self.raw.synchronize()
 
 
-class NumbaEvent(Event):
+class NumbaEvent(Event["NumbaDriver", NumbaStream]):
     """numba event."""
 
     def __init__(self, driver: NumbaDriver, raw: Any, timing: bool):
         super().__init__(driver, timing)
         self.raw = raw
 
-    def _record(self, stream: Stream) -> None:
+    def _record(self, stream: NumbaStream) -> None:
         with self.driver.activated():
             self.raw.record(stream.raw)
 
@@ -526,12 +526,12 @@ class NumbaEvent(Event):
         with self.driver.activated():
             self.raw.wait(self.driver.resolve_stream(stream).raw)
 
-    def _elapsed_ms(self, end: Event) -> float:
+    def _elapsed_ms(self, end: NumbaEvent) -> float:
         with self.driver.activated():
             return float(self.raw.elapsed_time(end.raw))
 
 
-class NumbaBuffer(Buffer):
+class NumbaBuffer(Buffer[NumbaStream]):
     """Buffer = numba array of bytes (``uint8``).
 
     :param activated: makes the GPU of the buffer current (:meth:`NumbaDriver.activated`).
@@ -542,25 +542,25 @@ class NumbaBuffer(Buffer):
         self.raw = raw
         self._activated = activated
 
-    def write(self, data: np.ndarray, stream: Stream) -> None:
+    def write(self, data: np.ndarray, stream: NumbaStream) -> None:
         with self._activated():
             self.raw[:data.size].copy_to_device(data, stream=stream.raw)
 
-    def read(self, out: np.ndarray, stream: Stream) -> None:
+    def read(self, out: np.ndarray, stream: NumbaStream) -> None:
         with self._activated():
             self.raw[:out.size].copy_to_host(out, stream=stream.raw)
 
-    def copy_from(self, other: Buffer, stream: Stream) -> None:
+    def copy_from(self, other: NumbaBuffer, stream: NumbaStream) -> None:
         with self._activated():
             self.raw[:other.nbytes].copy_to_device(other.raw, stream=stream.raw)
 
-    def typed(self, array: DeviceArray) -> Any:
+    def typed(self, array: DeviceArray[Any, Any]) -> Any:
         """Typed numba view matching ``array``."""
         raw = self.raw if array.nbytes == self.nbytes else self.raw[:array.nbytes]
         return raw.view(array.dtype).reshape(array.shape)
 
 
-class NumbaDriver(Driver):
+class NumbaDriver(Driver[NumbaBuffer, NumbaStream, NumbaEvent]):
     """CUDA/HIP driver: each operation is delegated to numba."""
 
     def __init__(self, device: NumbaDevice, module: Any,
@@ -583,20 +583,20 @@ class NumbaDriver(Driver):
         with gpus[self.device.index]:
             yield
 
-    def allocate(self, nbytes: int) -> Buffer:
+    def allocate(self, nbytes: int) -> NumbaBuffer:
         with self.activated():
             return NumbaBuffer(self.module.device_array(nbytes, dtype=np.uint8),
                                self.activated)
 
     @property
-    def default_stream(self) -> Stream:
+    def default_stream(self) -> NumbaStream:
         return self._default
 
-    def create_stream(self) -> Stream:
+    def create_stream(self) -> NumbaStream:
         with self.activated():
             return NumbaStream(self, self.module.stream())
 
-    def create_event(self, timing: bool = True) -> Event:
+    def create_event(self, timing: bool = True) -> NumbaEvent:
         with self.activated():
             try:
                 raw = self.module.event(timing=timing)
@@ -636,9 +636,8 @@ class NumbaDriver(Driver):
             return f"(PTX code unavailable: {error})"
         return assembly if isinstance(assembly, str) else "\n".join(assembly.values())
 
-    @staticmethod
-    def _raw(arg: Any) -> Any:
-        return arg.buffer.typed(arg) if isinstance(arg, DeviceArray) else arg
+    def _raw(self, arg: Any) -> Any:
+        return self.own(arg).buffer.typed(arg) if isinstance(arg, DeviceArray) else arg
 
 
 def cuda_provider(loader: Callable[[], Any] = import_numba_cuda) -> NumbaProvider:

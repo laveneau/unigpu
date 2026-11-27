@@ -15,10 +15,11 @@ from __future__ import annotations
 import enum
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Generic, List, Optional, Sequence, Tuple
 
 from ..errors import DeviceMemoryError
 from .dims import Dim3
+from .families import PlatformT
 
 if TYPE_CHECKING:  # pragma: no cover
     from .driver import Driver
@@ -87,30 +88,30 @@ class Platform(ABC):
         self.name = name
         self.vendor = vendor
         self.version = version
-        self._devices: Optional[List[Device]] = None
+        self._devices: Optional[List[Device[Any]]] = None
 
-    def get_devices(self, device_type: DeviceType = DeviceType.ALL) -> List[Device]:
+    def get_devices(self, device_type: DeviceType = DeviceType.ALL) -> List[Device[Any]]:
         """Devices of the platform, filtered by type (like ``clGetDeviceIDs``)."""
         if self._devices is None:
-            self._devices = self._discover_devices()
+            self._devices = list(self._discover_devices())
         return [d for d in self._devices if d.device_type & device_type]
 
     @abstractmethod
-    def _discover_devices(self) -> List[Device]:
+    def _discover_devices(self) -> Sequence[Device[Any]]:
         """Ask the driver for the list of devices."""
 
     def __repr__(self) -> str:
         return f"<Platform {self.backend}:{self.index} {self.name!r} ({self.version})>"
 
 
-class Device(ABC):
+class Device(ABC, Generic[PlatformT]):
     """Compute device.
 
     Usable as a context manager to make it the current device temporarily
     (like ``with numba.cuda.gpus[1]:``).
     """
 
-    def __init__(self, platform: Platform, index: int, info: DeviceInfo):
+    def __init__(self, platform: PlatformT, index: int, info: DeviceInfo):
         self.platform = platform
         self.index = index
         self.info = info
@@ -138,7 +139,7 @@ class Device(ABC):
         return f"{self.backend}:{self.platform.index}:{self.index}"
 
     @abstractmethod
-    def create_driver(self) -> Driver:
+    def create_driver(self) -> Driver[Any, Any, Any]:
         """Create the driver (execution context) of this device."""
 
     def check_allocation(self, nbytes: int) -> None:
@@ -153,7 +154,7 @@ class Device(ABC):
                 f"cannot allocate {format_bytes(nbytes)} on {self.name}: its driver allows "
                 f"at most {format_bytes(limit)} per array")
 
-    def __enter__(self) -> Device:
+    def __enter__(self) -> Device[PlatformT]:
         from .session import get_session
         get_session().push(self)
         return self

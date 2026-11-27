@@ -23,7 +23,7 @@ def _physical_memory() -> int:
         return 0
 
 
-class SimDevice(Device):
+class SimDevice(Device["SimPlatform"]):
     """The CPU, seen as a simulated GPU."""
 
     def create_driver(self) -> SimDriver:
@@ -36,7 +36,7 @@ class SimPlatform(Platform):
     def __init__(self):
         super().__init__("sim", 0, "unigpu simulator", "unigpu", "Python")
 
-    def _discover_devices(self) -> List[Device]:
+    def _discover_devices(self) -> List[SimDevice]:
         info = DeviceInfo(
             name="CPU simulator (Python)", vendor="unigpu",
             device_type=DeviceType.SIMULATOR, compute_units=os.cpu_count() or 1,
@@ -52,5 +52,5 @@ class SimProvider(PlatformProvider):
     backend = "sim"
     label = "CPU simulator (pure Python, no dependency)"
 
-    def _discover_platforms(self) -> List[Platform]:
+    def _discover_platforms(self) -> List[SimPlatform]:
         return [SimPlatform()]

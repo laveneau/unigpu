@@ -11,25 +11,26 @@ from __future__ import annotations
 import time
 from abc import ABC, abstractmethod
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Any, Iterator, Optional
+from typing import Any, Generic, Iterator, Optional, TypeVar
 
 from ..errors import UnigpuError
+from .families import EventT, StreamManagerT, StreamT
 
-if TYPE_CHECKING:  # pragma: no cover
-    from .driver import StreamManager
+#: A timestamped event (its own type, for :meth:`TimestampEvent._elapsed_ms`).
+_Timestamped = TypeVar("_Timestamped", bound="TimestampEvent[Any, Any]")
 
 NANOSECONDS_PER_MILLISECOND = 1e6
 
 
-class Stream(ABC):
+class Stream(ABC, Generic[StreamManagerT]):
     """Command queue of a device.
 
     :param driver: stream manager that created it.
     """
 
-    driver: StreamManager
+    driver: StreamManagerT
 
-    def __init__(self, driver: StreamManager):
+    def __init__(self, driver: StreamManagerT):
         self.driver = driver
 
     @abstractmethod
@@ -48,19 +49,19 @@ class Stream(ABC):
         return f"<{type(self).__name__} on {self.driver.device.key}>"
 
 
-class Event(ABC):
+class Event(ABC, Generic[StreamManagerT, StreamT]):
     """Marker in a stream.
 
     :param driver: stream manager that created it.
     :param timing: is the event used to measure durations?
     """
 
-    driver: StreamManager
+    driver: StreamManagerT
     timing: bool
     #: has :meth:`record` been called?
     recorded: bool
 
-    def __init__(self, driver: StreamManager, timing: bool = True):
+    def __init__(self, driver: StreamManagerT, timing: bool = True):
         self.driver = driver
         self.timing = timing
         self.recorded = False
@@ -70,7 +71,7 @@ class Event(ABC):
         self._record(self.driver.resolve_stream(stream))
         self.recorded = True
 
-    def elapsed_time(self, end: Event) -> float:
+    def elapsed_time(self: EventT, end: EventT) -> float:
         """Duration in milliseconds between this event and ``end`` (waits for ``end``).
 
         :raises UnigpuError: if the events are not recorded, cannot time, or
@@ -86,7 +87,7 @@ class Event(ABC):
         return self._elapsed_ms(end)
 
     @abstractmethod
-    def _record(self, stream: Stream) -> None:
+    def _record(self, stream: StreamT) -> None:
         """Record the event in the stream."""
 
     @abstractmethod
@@ -102,33 +103,33 @@ class Event(ABC):
         """Make ``stream`` wait until the event is reached."""
 
     @abstractmethod
-    def _elapsed_ms(self, end: Event) -> float:
+    def _elapsed_ms(self: EventT, end: EventT) -> float:
         """Duration (ms) between two reached events."""
 
 
-class TimestampEvent(Event):
+class TimestampEvent(Event[StreamManagerT, StreamT]):
     """Event whose instant is known as a timestamp in nanoseconds."""
 
     @abstractmethod
     def timestamp_ns(self) -> int:
         """Timestamp of the event (ns), once reached."""
 
-    def _elapsed_ms(self, end: Event) -> float:
+    def _elapsed_ms(self: _Timestamped, end: _Timestamped) -> float:
         return (end.timestamp_ns() - self.timestamp_ns()) / NANOSECONDS_PER_MILLISECOND
 
 
-class HostTimestampEvent(TimestampEvent):
+class HostTimestampEvent(TimestampEvent[StreamManagerT, StreamT]):
     """Event timestamped by the host after synchronizing the stream.
 
     Used when the driver gives no GPU timestamp (simulator, Metal):
     :meth:`record` waits for the stream's commands, then reads the clock.
     """
 
-    def __init__(self, driver: StreamManager, timing: bool = True):
+    def __init__(self, driver: StreamManagerT, timing: bool = True):
         super().__init__(driver, timing)
         self._timestamp: Optional[int] = None
 
-    def _record(self, stream: Stream) -> None:
+    def _record(self, stream: StreamT) -> None:
         stream.synchronize()
         self._timestamp = time.perf_counter_ns()
 
@@ -147,6 +148,6 @@ class HostTimestampEvent(TimestampEvent):
         return self._timestamp
 
 
-def event_elapsed_time(start: Event, end: Event) -> float:
+def event_elapsed_time(start: EventT, end: EventT) -> float:
     """Duration in milliseconds between two events (``cuda.event_elapsed_time``)."""
     return start.elapsed_time(end)

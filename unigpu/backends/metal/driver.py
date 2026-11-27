@@ -20,7 +20,7 @@ from ...core.dims import Dim3
 from ...core.launch import LaunchConfig
 from ...core.memory import MIN_ALLOCATION, Buffer
 from ...core.options import JitOptions
-from ...core.streams import Event, HostTimestampEvent, Stream
+from ...core.streams import HostTimestampEvent, Stream
 from ...errors import CompilationError, DeviceMemoryError, LaunchError, UnigpuError
 from ..translated import BoundArgument, CompiledProgram, TranslatingDriver
 from .bridge import STORAGE_MODE_SHARED, ObjCBridge, objc_property, objc_send, size_tuple
@@ -89,7 +89,7 @@ def device_info(mtl_device: Any) -> DeviceInfo:
         max_allocation=_optional_size(mtl_device, "maxBufferLength"))
 
 
-class MetalDevice(Device):
+class MetalDevice(Device["MetalPlatform"]):
     """GPU Metal."""
 
     def __init__(self, platform_: MetalPlatform, index: int, mtl_device: Any):
@@ -107,11 +107,11 @@ class MetalPlatform(Platform):
         super().__init__("metal", 0, "Apple Metal", "Apple", f"via {bridge.name}")
         self.bridge = bridge
 
-    def _discover_devices(self) -> List[Device]:
+    def _discover_devices(self) -> List[MetalDevice]:
         return [MetalDevice(self, i, d) for i, d in enumerate(self.bridge.devices())]
 
 
-class MetalStream(Stream):
+class MetalStream(Stream["MetalDriver"]):
     """Metal stream = ``MTLCommandQueue``; the command buffers in flight are kept."""
 
     def __init__(self, driver: MetalDriver, queue: Any):
@@ -134,7 +134,7 @@ class MetalStream(Stream):
                 raise UnigpuError(f"Metal execution error: {description}")
 
 
-class MetalBuffer(Buffer):
+class MetalBuffer(Buffer[MetalStream]):
     """``MTLBuffer`` in storage shared by CPU and GPU."""
 
     def __init__(self, driver: MetalDriver, nbytes: int):
@@ -151,20 +151,24 @@ class MetalBuffer(Buffer):
         """Useful bytes of the buffer, seen from the host (no copy)."""
         return self.driver.bridge.host_view(self.handle)[:self.nbytes]
 
-    def write(self, data: np.ndarray, stream: Stream) -> None:
+    def write(self, data: np.ndarray, stream: MetalStream) -> None:
         self.driver.synchronize()
         self.host_view()[:data.size] = data
 
-    def read(self, out: np.ndarray, stream: Stream) -> None:
+    def read(self, out: np.ndarray, stream: MetalStream) -> None:
         self.driver.synchronize()
         out[:] = self.host_view()[:out.size]
 
-    def copy_from(self, other: Buffer, stream: Stream) -> None:
+    def copy_from(self, other: MetalBuffer, stream: MetalStream) -> None:
         self.driver.synchronize()
         self.host_view()[:other.nbytes] = other.host_view()[:other.nbytes]
 
 
-class MetalDriver(TranslatingDriver):
+#: Metal gives no GPU timestamp: the host timestamps the events.
+MetalEvent = HostTimestampEvent["MetalDriver", MetalStream]
+
+
+class MetalDriver(TranslatingDriver[MetalBuffer, MetalStream, MetalEvent]):
     """Metal driver."""
 
     def __init__(self, device: MetalDevice, bridge: ObjCBridge, mtl_device: Any):
@@ -174,19 +178,19 @@ class MetalDriver(TranslatingDriver):
         self._default = MetalStream(self, objc_send(mtl_device, "newCommandQueue"))
         self.dialect = MetalDialect()
 
-    def allocate(self, nbytes: int) -> Buffer:
+    def allocate(self, nbytes: int) -> MetalBuffer:
         return MetalBuffer(self, nbytes)
 
     @property
-    def default_stream(self) -> Stream:
+    def default_stream(self) -> MetalStream:
         return self._default
 
-    def create_stream(self) -> Stream:
+    def create_stream(self) -> MetalStream:
         return self.register_stream(MetalStream(self, objc_send(self.mtl_device,
                                                                 "newCommandQueue")))
 
-    def create_event(self, timing: bool = True) -> Event:
-        return HostTimestampEvent(self, timing)
+    def create_event(self, timing: bool = True) -> MetalEvent:
+        return MetalEvent(self, timing)
 
     def _build(self, program: TranslatedProgram, options: JitOptions) -> Any:
         compile_options = self.bridge.compile_options()
@@ -203,7 +207,7 @@ class MetalDriver(TranslatingDriver):
                                    program.source)
         return pipeline
 
-    def _enqueue(self, compiled: CompiledProgram, config: LaunchConfig, stream: Stream,
+    def _enqueue(self, compiled: CompiledProgram, config: LaunchConfig, stream: MetalStream,
                  arguments: List[BoundArgument]) -> None:
         pipeline = compiled.handle
         self._check_pipeline_limits(pipeline, config, arguments)

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import List, Optional
+from typing import List, Optional, Sequence
 
 from .device import Platform
 
@@ -55,7 +55,7 @@ class PlatformProvider(ABC):
         return True
 
     @abstractmethod
-    def _discover_platforms(self) -> List[Platform]:
+    def _discover_platforms(self) -> Sequence[Platform]:
         """Ask the driver.
 
         :raises BackendUnavailableError: if the backend cannot be used.

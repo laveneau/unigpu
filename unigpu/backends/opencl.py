@@ -7,7 +7,7 @@ Kernels are translated to OpenCL C 1.2.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, List
+from typing import Any, List, Optional
 
 from ..compiler import types as T
 from ..compiler.dialects import OpenCLDialect
@@ -64,7 +64,7 @@ def device_info(cl, device) -> DeviceInfo:
         max_allocation=device.max_mem_alloc_size)
 
 
-class OpenCLDevice(Device):
+class OpenCLDevice(Device["OpenCLPlatform"]):
     """OpenCL device."""
 
     def __init__(self, platform: OpenCLPlatform, index: int, cl_device: Any):
@@ -84,7 +84,7 @@ class OpenCLPlatform(Platform):
         self.cl = cl
         self.cl_platform = cl_platform
 
-    def _discover_devices(self) -> List[Device]:
+    def _discover_devices(self) -> List[OpenCLDevice]:
         return [OpenCLDevice(self, i, d) for i, d in enumerate(self.cl_platform.get_devices())]
 
 
@@ -101,7 +101,7 @@ class OpenCLProvider(PlatformProvider):
         super().__init__()
         self._loader = loader
 
-    def _discover_platforms(self) -> List[Platform]:
+    def _discover_platforms(self) -> List[OpenCLPlatform]:
         cl = self._loader()
         try:
             platforms = cl.get_platforms()
@@ -110,7 +110,7 @@ class OpenCLProvider(PlatformProvider):
         return [OpenCLPlatform(cl, i, p) for i, p in enumerate(platforms)]
 
 
-class OpenCLStream(Stream):
+class OpenCLStream(Stream["OpenCLDriver"]):
     """OpenCL stream = in-order command queue (``cl.CommandQueue``)."""
 
     def __init__(self, driver: OpenCLDriver, queue: Any):
@@ -121,14 +121,14 @@ class OpenCLStream(Stream):
         self.queue.finish()
 
 
-class OpenCLEvent(TimestampEvent):
+class OpenCLEvent(TimestampEvent["OpenCLDriver", OpenCLStream]):
     """OpenCL event: command of the stream timestamped by the driver."""
 
     def __init__(self, driver: OpenCLDriver, timing: bool = True):
         super().__init__(driver, timing)
-        self._marker = None
+        self._marker: Optional[Any] = None
 
-    def _record(self, stream: Stream) -> None:
+    def _record(self, stream: OpenCLStream) -> None:
         self._marker = self.driver.enqueue_timestamp(stream.queue)
 
     def synchronize(self) -> None:
@@ -152,7 +152,7 @@ class OpenCLEvent(TimestampEvent):
         return self._marker.profile.end
 
 
-class OpenCLBuffer(Buffer):
+class OpenCLBuffer(Buffer[OpenCLStream]):
     """``cl.Buffer``; copies respect the order of the streams."""
 
     def __init__(self, driver: OpenCLDriver, nbytes: int):
@@ -163,17 +163,17 @@ class OpenCLBuffer(Buffer):
         self.handle = cl.Buffer(driver.context, cl.mem_flags.READ_WRITE,
                                 size=max(nbytes, MIN_ALLOCATION))
 
-    def _queue(self, stream: Stream):
+    def _queue(self, stream: OpenCLStream) -> Any:
         self.driver.order_with_default_stream(stream)
         return stream.queue
 
-    def write(self, data, stream: Stream) -> None:
+    def write(self, data, stream: OpenCLStream) -> None:
         self.driver.cl.enqueue_copy(self._queue(stream), self.handle, data)
 
-    def read(self, out, stream: Stream) -> None:
+    def read(self, out, stream: OpenCLStream) -> None:
         self.driver.cl.enqueue_copy(self._queue(stream), out, self.handle)
 
-    def copy_from(self, other: Buffer, stream: Stream) -> None:
+    def copy_from(self, other: OpenCLBuffer, stream: OpenCLStream) -> None:
         self.driver.cl.enqueue_copy(self._queue(stream), self.handle, other.handle,
                                     byte_count=other.nbytes)
 
@@ -191,7 +191,7 @@ class OpenCLKernel:
     static_shared: int
 
 
-class OpenCLDriver(TranslatingDriver):
+class OpenCLDriver(TranslatingDriver[OpenCLBuffer, OpenCLStream, OpenCLEvent]):
     """OpenCL driver: one context, and one command queue per stream."""
 
     def __init__(self, device: OpenCLDevice, cl, cl_device: Any):
@@ -230,14 +230,14 @@ class OpenCLDriver(TranslatingDriver):
         return self.cl.enqueue_nd_range_kernel(queue, self._timestamp_kernel, (1,), (1,))
 
     # -- memory, streams, events ----------------------------------------------------------
-    def allocate(self, nbytes: int) -> Buffer:
+    def allocate(self, nbytes: int) -> OpenCLBuffer:
         return OpenCLBuffer(self, nbytes)
 
     @property
-    def default_stream(self) -> Stream:
+    def default_stream(self) -> OpenCLStream:
         return self._default
 
-    def create_stream(self) -> Stream:
+    def create_stream(self) -> OpenCLStream:
         return self.register_stream(OpenCLStream(self, self._new_queue()))
 
     def create_event(self, timing: bool = True) -> OpenCLEvent:
@@ -257,7 +257,7 @@ class OpenCLDriver(TranslatingDriver):
                             kernel.get_work_group_info(info.WORK_GROUP_SIZE, self.cl_device),
                             kernel.get_work_group_info(info.LOCAL_MEM_SIZE, self.cl_device))
 
-    def _enqueue(self, compiled: CompiledProgram, config: LaunchConfig, stream: Stream,
+    def _enqueue(self, compiled: CompiledProgram, config: LaunchConfig, stream: OpenCLStream,
                  arguments: List[BoundArgument]) -> None:
         handle: OpenCLKernel = compiled.handle
         self._check_kernel_limits(handle, config)

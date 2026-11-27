@@ -3,20 +3,21 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, Any, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Generic, Optional, Tuple
 
 import numpy as np
+
+from .families import BufferT, StreamT
 
 if TYPE_CHECKING:  # pragma: no cover
     from .device import Device
     from .driver import MemoryManager
-    from .streams import Stream
 
 #: Minimum allocated size (some drivers refuse empty buffers).
 MIN_ALLOCATION = 4
 
 
-class Buffer(ABC):
+class Buffer(ABC, Generic[StreamT]):
     """Raw memory area (bytes) on the device.
 
     Data exchanged with the host are contiguous NumPy ``uint8`` arrays of
@@ -30,16 +31,16 @@ class Buffer(ABC):
         self.nbytes = int(nbytes)
 
     @abstractmethod
-    def write(self, data: np.ndarray, stream: Stream) -> None:
+    def write(self, data: np.ndarray, stream: StreamT) -> None:
         """Host → device copy."""
 
     @abstractmethod
-    def read(self, out: np.ndarray, stream: Stream) -> None:
+    def read(self, out: np.ndarray, stream: StreamT) -> None:
         """Device → host copy."""
 
     @abstractmethod
-    def copy_from(self, other: Buffer, stream: Stream) -> None:
-        """Device → device copy."""
+    def copy_from(self: BufferT, other: BufferT, stream: StreamT) -> None:
+        """Device → device copy, from a buffer of the same backend."""
 
 
 def _as_shape(shape: Any) -> Tuple[int, ...]:
@@ -67,7 +68,7 @@ def _bytes_of(array: np.ndarray) -> np.ndarray:
     return array.reshape(-1).view(np.uint8)
 
 
-class DeviceArray(ABC):
+class DeviceArray(ABC, Generic[BufferT, StreamT]):
     """Array in device memory (numba's ``DeviceNDArray``): the interface.
 
     The drivers create :class:`ContiguousDeviceArray` instances; everything
@@ -76,12 +77,12 @@ class DeviceArray(ABC):
 
     @property
     @abstractmethod
-    def driver(self) -> MemoryManager:
+    def driver(self) -> MemoryManager[BufferT, StreamT]:
         """Memory manager that allocated the buffer."""
 
     @property
     @abstractmethod
-    def buffer(self) -> Buffer:
+    def buffer(self) -> BufferT:
         """Device memory holding the elements (possibly shared with other arrays)."""
 
     @property
@@ -153,19 +154,19 @@ class DeviceArray(ABC):
         """
 
     @abstractmethod
-    def reshape(self, *newshape: Any) -> DeviceArray:
+    def reshape(self, *newshape: Any) -> DeviceArray[BufferT, StreamT]:
         """Same data, another shape (a ``-1`` dimension is inferred)."""
 
     @abstractmethod
-    def ravel(self) -> DeviceArray:
+    def ravel(self) -> DeviceArray[BufferT, StreamT]:
         """One-dimensional view."""
 
     @abstractmethod
-    def view(self, dtype: Any) -> DeviceArray:
+    def view(self, dtype: Any) -> DeviceArray[BufferT, StreamT]:
         """Reinterpret the bytes with another type (the last dimension adapts)."""
 
 
-class ContiguousDeviceArray(DeviceArray):
+class ContiguousDeviceArray(DeviceArray[BufferT, StreamT]):
     """Device array whose elements are contiguous, in C order.
 
     Several arrays can share the same :class:`Buffer` (:meth:`reshape`,
@@ -174,7 +175,8 @@ class ContiguousDeviceArray(DeviceArray):
     :param driver: memory manager that allocated the buffer.
     """
 
-    def __init__(self, driver: MemoryManager, buffer: Buffer, shape: Any, dtype: Any):
+    def __init__(self, driver: MemoryManager[BufferT, StreamT], buffer: BufferT, shape: Any,
+                 dtype: Any):
         self._driver = driver
         self._buffer = buffer
         self._shape = _as_shape(shape)
@@ -185,11 +187,11 @@ class ContiguousDeviceArray(DeviceArray):
             raise ValueError("the array exceeds the size of its buffer")
 
     @property
-    def driver(self) -> MemoryManager:
+    def driver(self) -> MemoryManager[BufferT, StreamT]:
         return self._driver
 
     @property
-    def buffer(self) -> Buffer:
+    def buffer(self) -> BufferT:
         return self._buffer
 
     @property
@@ -275,16 +277,16 @@ class ContiguousDeviceArray(DeviceArray):
             self.buffer.write(_bytes_of(host), stream)
 
     # -- views -------------------------------------------------------------------
-    def reshape(self, *newshape: Any) -> DeviceArray:
+    def reshape(self, *newshape: Any) -> DeviceArray[BufferT, StreamT]:
         if len(newshape) == 1 and not isinstance(newshape[0], (int, np.integer)):
             newshape = tuple(newshape[0])
         shape = _resolve_shape(_as_shape(newshape), self.size)
         return ContiguousDeviceArray(self.driver, self.buffer, shape, self.dtype)
 
-    def ravel(self) -> DeviceArray:
+    def ravel(self) -> DeviceArray[BufferT, StreamT]:
         return self.reshape(self.size)
 
-    def view(self, dtype: Any) -> DeviceArray:
+    def view(self, dtype: Any) -> DeviceArray[BufferT, StreamT]:
         dtype = np.dtype(dtype)
         last = self.shape[-1] * self.itemsize if self.shape else self.itemsize
         if last % dtype.itemsize:
