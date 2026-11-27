@@ -11,6 +11,7 @@ from unigpu.compiler.context import FunctionRole
 from unigpu.compiler.dialects.base import Dialect
 from unigpu.compiler.function import FunctionSpec, FunctionTranslations, TranslatedFunction
 from unigpu.compiler.interface import KernelInterface
+from unigpu.compiler.intrinsics import IntrinsicRegistry
 from unigpu.compiler.program import Program, ProgramBuilder, RecursiveCallError
 from unigpu.compiler.values import Expr
 
@@ -20,6 +21,13 @@ from ..mocks import function_of, mock_of
 def test_the_builder_realizes_the_services_of_the_program():
     assert issubclass(ProgramBuilder, Program)
     assert Program.__abstractmethods__ == {"add_helper", "constant_array", "specialize"}
+
+
+def test_the_functions_reach_the_dialect_and_the_primitives_through_the_program(dialect,
+                                                                               translations):
+    registry = mock_of(IntrinsicRegistry)
+    builder = ProgramBuilder(dialect, registry, translations)
+    assert builder.dialect is dialect and builder.registry is registry
 
 
 def test_a_specialization_is_asked_for_a_function_and_its_arguments_only():
@@ -63,7 +71,7 @@ def translations():
 
 @pytest.fixture
 def builder(dialect, translations):
-    return ProgramBuilder(dialect, translations)
+    return ProgramBuilder(dialect, mock_of(IntrinsicRegistry), translations)
 
 
 def test_a_kernel_is_translated_then_assembled_after_the_header(builder, translations):

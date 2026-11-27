@@ -44,8 +44,8 @@ def translate(py_func: Callable[..., Any], argtypes: Sequence[Any],
     :param dialect: target language (:class:`OpenCLDialect`, :class:`MetalDialect`).
     :raises TranslationError: if the kernel leaves the supported subset.
     """
-    translations = FunctionTranslatorFactory(default_registry(), translators_of)
-    return ProgramBuilder(dialect, translations).translate_kernel(py_func, argtypes)
+    builder = ProgramBuilder(dialect, default_registry(), FunctionTranslatorFactory(translators_of))
+    return builder.translate_kernel(py_func, argtypes)
 
 
 __all__ = ["DIALECTS", "Dialect", "MetalDialect", "OpenCLDialect", "ParamSlot",

@@ -100,13 +100,16 @@ ProgramBuilder ──► specialized device functions, constants, helper functio
   (`compiler/translators.py`); `translators_of(ctx)` assembles them for each
   pass.
 * **Translation of a function**: `ProgramBuilder` realizes `Program`, the
-  services that the functions being translated use (helper functions,
-  constant arrays, specialized device functions). It asks
+  services that the functions being translated use (dialect, primitives,
+  helper functions, constant arrays, specialized device functions). It asks
   `FunctionTranslations`, injected, for the translation of each function
   (`FunctionSpec`: Python function, parameter types, role, C name).
   `FunctionTranslatorFactory`, its realization, gives each `FunctionTranslator`
   its `FunctionSource`, `Scope` and `FunctionContext`; `translate()`, the
-  composition root, gives it `translators_of`.
+  composition root, gives it `translators_of` and gives the builder its
+  `IntrinsicRegistry`. The context depends on the role: `KernelContext` accepts
+  the features of the kernel itself (shared arrays, synchronization), which
+  `DeviceFunctionContext` refuses.
 * **Type inference**: a function is translated several times until no type
   changes (`s = 0` then `s += a[i]` gives a float). Literals are "weak":
   they take the type of the other operand.

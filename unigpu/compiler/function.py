@@ -10,11 +10,12 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Callable, List, Tuple, Union
+from typing import TYPE_CHECKING, Any, Callable, ClassVar, Dict, List, Tuple, Type, Union
 
 from ..errors import TranslationError
 from . import types as T
-from .context import FunctionContext, FunctionRole
+from .context import (DeviceFunctionContext, FunctionContext, FunctionRole, KernelContext,
+                      TranslationContext)
 from .dialects.base import DYNAMIC_SHARED, DYNAMIC_SHARED_BYTES, Dialect
 from .interface import KernelInterface, KernelParameter, SlotKind
 from .naming import c_identifier
@@ -23,7 +24,6 @@ from .source import ParsedSource
 from .values import ArrayValue, Expr
 
 if TYPE_CHECKING:  # pragma: no cover
-    from .intrinsics.registry import IntrinsicRegistry
     from .program import Program
     from .translators import PassTranslators
 
@@ -136,21 +136,21 @@ class FunctionTranslations(ABC):
 
 
 class FunctionTranslatorFactory(FunctionTranslations):
-    """Translator of each function, with its source, its scope and its context.
+    """Translator of each function, with its source, its scope and the context of its role.
 
-    :param registry: the primitives that the functions can call.
     :param translators: translators of the body of a function, for each pass.
     """
 
-    def __init__(self, registry: IntrinsicRegistry, translators: PassTranslators):
-        self.registry = registry
+    #: Realization of the context of each role.
+    CONTEXTS: ClassVar[Dict[FunctionRole, Type[TranslationContext]]] = {
+        FunctionRole.KERNEL: KernelContext, FunctionRole.DEVICE: DeviceFunctionContext}
+
+    def __init__(self, translators: PassTranslators):
         self.translators = translators
 
     def __call__(self, program: Program, spec: FunctionSpec) -> FunctionTranslation:
-        dialect = program.dialect
-        ctx = FunctionContext(ParsedSource(spec.py_func), dialect, program=program,
-                              registry=self.registry, role=spec.role,
-                              scope=SymbolTable(dialect.default_float))
+        scope = SymbolTable(program.dialect.default_float)
+        ctx = self.CONTEXTS[spec.role](ParsedSource(spec.py_func), scope, program)
         return FunctionTranslator(spec, ctx, self.translators)
 
 

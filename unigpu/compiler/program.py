@@ -13,6 +13,7 @@ from .context import FunctionRole
 from .dialects.base import Dialect
 from .function import FunctionSpec, FunctionTranslations, TranslatedFunction
 from .interface import KernelInterface, TranslatedProgram
+from .intrinsics import IntrinsicRegistry
 from .naming import c_identifier, UniqueNames
 from .values import ArrayValue, Expr
 
@@ -28,6 +29,8 @@ class Program(ABC):
     """Services of the program being built, for the translation of its functions."""
 
     dialect: Dialect
+    #: The primitives that the functions can call.
+    registry: IntrinsicRegistry
 
     @abstractmethod
     def add_helper(self, name: str, code: str) -> None:
@@ -54,11 +57,14 @@ class ProgramBuilder(Program):
     device functions (one per combination of types) and the uniqueness of C
     names.
 
+    :param registry: the primitives that the functions can call.
     :param translations: translation of each function of the program.
     """
 
-    def __init__(self, dialect: Dialect, translations: FunctionTranslations):
+    def __init__(self, dialect: Dialect, registry: IntrinsicRegistry,
+                 translations: FunctionTranslations):
         self.dialect = dialect
+        self.registry = registry
         self.translations = translations
         self._helpers: Dict[str, str] = {}
         self._constants: Dict[int, Tuple[np.ndarray, ArrayValue, str]] = {}

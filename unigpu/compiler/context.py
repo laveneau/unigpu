@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import enum
+from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, FrozenSet, List, Optional, Set
 
@@ -48,8 +49,8 @@ class PassState:
     loop_depth: int = 0
 
 
-class FunctionContext:
-    """Common services for translating a function (kernel or device function).
+class FunctionContext(ABC):
+    """Services shared by the translators of a function (kernel or device function).
 
     Groups the source, the dialect, the symbol table, the program being
     built and the state of the current pass.
@@ -59,7 +60,6 @@ class FunctionContext:
     dialect: Dialect
     program: Program
     registry: IntrinsicRegistry
-    role: FunctionRole
     scope: Scope
     state: PassState
     #: C names never modified by the function (dimensions, parameters never reassigned).
@@ -67,29 +67,30 @@ class FunctionContext:
     #: Inferred return type (device functions); persists between passes.
     return_type: Optional[ScalarType]
 
-    def __init__(self, source: FunctionSource, dialect: Dialect, *, program: Program,
-                 registry: IntrinsicRegistry, role: FunctionRole, scope: Scope):
-        self.source = source
-        self.dialect = dialect
-        self.program = program
-        self.registry = registry
-        self.role = role
-        self.scope = scope
-        self.state = PassState()
-        self.invariant_names = frozenset()
-        self.return_type = None
-        self._return_weak = False
+    @property
+    @abstractmethod
+    def is_kernel(self) -> bool:
+        """Is the function the kernel itself (and not a device function)?"""
 
-    # -- passes --------------------------------------------------------------------
+    @property
+    @abstractmethod
+    def default_float(self) -> ScalarType:
+        """Type of a Python float in the dialect."""
+
+    @property
+    @abstractmethod
+    def writer(self) -> CodeWriter:
+        """Writer of the code of the current pass."""
+
+    @abstractmethod
     def start_pass(self) -> None:
         """Start a new inference pass."""
-        self.state = PassState(assigned=set(self.source.param_names))
-        self.scope.start_pass()
 
+    @abstractmethod
     def mark_assigned(self, name: str) -> None:
         """Note that a value has just been assigned to ``name``."""
-        self.state.assigned.add(name)
 
+    @abstractmethod
     def check_defined(self, name: str, node: ast.AST) -> None:
         """Check that a variable is assigned before it is read (as in Python).
 
@@ -98,34 +99,61 @@ class FunctionContext:
 
         :raises TranslationError: otherwise.
         """
-        if name not in self.state.assigned and self.state.loop_depth == 0:
-            raise self.error(f"variable '{name}' used before being defined", node)
 
+    @abstractmethod
     def mark_changed(self) -> None:
         """Report that a type has changed: one more pass will be needed."""
-        self.state.changed = True
 
+    @abstractmethod
     def merge_return(self, expr: Expr) -> ScalarType:
         """Unify the return type with that of ``expr`` and return it."""
-        if self.return_type is None:
-            self.return_type, self._return_weak = expr.ty, expr.weak
-            self.mark_changed()
-            return self.return_type
-        merged = unify(self.return_type, self._return_weak, expr.ty, expr.weak,
-                       self.default_float)
-        if merged != (self.return_type, self._return_weak):
-            self.return_type, self._return_weak = merged
-            self.mark_changed()
-        return self.return_type
 
+    @abstractmethod
     def note_untyped_read(self) -> None:
         """A variable not typed yet has been read: one more pass will be needed."""
-        self.mark_changed()
 
-    # -- shortcuts -----------------------------------------------------------------
-    @property
-    def is_kernel(self) -> bool:
-        return self.role is FunctionRole.KERNEL
+    @abstractmethod
+    def error(self, message: str, node: Optional[ast.AST] = None) -> TranslationError:
+        """Translation error located on a node."""
+
+    @abstractmethod
+    def require_kernel(self, feature: str, node: ast.AST) -> None:
+        """Check that a kernel is being translated (and not a device function).
+
+        :raises TranslationError: otherwise.
+        """
+
+    @abstractmethod
+    def require_helper(self, name: str, code: str) -> str:
+        """Add a helper function to the program (once) and return its name."""
+
+    @abstractmethod
+    def declare(self, line: str) -> None:
+        """Add a declaration at the top of the function (shared/local arrays)."""
+
+    @abstractmethod
+    def temporary(self, prefix: str = "_ug_t") -> str:
+        """Temporary variable name, unique within the pass."""
+
+    @abstractmethod
+    def coerce(self, expr: Expr, ty: ScalarType) -> str:
+        """C code of ``expr`` converted to the type ``ty``."""
+
+
+class TranslationContext(FunctionContext):
+    """Context of a function translated for a program: its dialect and its
+    primitives are those of the program."""
+
+    def __init__(self, source: FunctionSource, scope: Scope, program: Program):
+        self.source = source
+        self.scope = scope
+        self.program = program
+        self.dialect = program.dialect
+        self.registry = program.registry
+        self.state = PassState()
+        self.invariant_names = frozenset()
+        self.return_type = None
+        self._return_weak = False
 
     @property
     def default_float(self) -> ScalarType:
@@ -135,34 +163,69 @@ class FunctionContext:
     def writer(self) -> CodeWriter:
         return self.state.writer
 
+    def start_pass(self) -> None:
+        self.state = PassState(assigned=set(self.source.param_names))
+        self.scope.start_pass()
+
+    def mark_assigned(self, name: str) -> None:
+        self.state.assigned.add(name)
+
+    def check_defined(self, name: str, node: ast.AST) -> None:
+        if name not in self.state.assigned and self.state.loop_depth == 0:
+            raise self.error(f"variable '{name}' used before being defined", node)
+
+    def mark_changed(self) -> None:
+        self.state.changed = True
+
+    def merge_return(self, expr: Expr) -> ScalarType:
+        if self.return_type is None:
+            merged = (expr.ty, expr.weak)
+        else:
+            merged = unify(self.return_type, self._return_weak, expr.ty, expr.weak,
+                           self.default_float)
+        if merged != (self.return_type, self._return_weak):
+            self.return_type, self._return_weak = merged
+            self.mark_changed()
+        return merged[0]
+
+    def note_untyped_read(self) -> None:
+        self.mark_changed()
+
     def error(self, message: str, node: Optional[ast.AST] = None) -> TranslationError:
-        """Translation error located on a node."""
         return self.source.error(message, node)
 
     def require_kernel(self, feature: str, node: ast.AST) -> None:
-        """Check that a kernel is being translated (and not a device function).
-
-        :raises TranslationError: otherwise.
-        """
         if not self.is_kernel:
             raise self.error(f"{feature} can only be used in the kernel itself, "
                              "not in a device function", node)
 
     def require_helper(self, name: str, code: str) -> str:
-        """Add a helper function to the program (once) and return its name."""
         self.program.add_helper(name, code)
         if name not in self.state.helpers:
             self.state.helpers.append(name)
         return name
 
     def declare(self, line: str) -> None:
-        """Add a declaration at the top of the function (shared/local arrays)."""
         self.state.declarations.append(line)
 
     def temporary(self, prefix: str = "_ug_t") -> str:
-        """Temporary variable name, unique within the pass."""
         return self.state.names.unique(prefix)
 
     def coerce(self, expr: Expr, ty: ScalarType) -> str:
-        """C code of ``expr`` converted to the type ``ty``."""
         return coerce(expr, ty, self.dialect)
+
+
+class KernelContext(TranslationContext):
+    """Context of the kernel itself."""
+
+    @property
+    def is_kernel(self) -> bool:
+        return True
+
+
+class DeviceFunctionContext(TranslationContext):
+    """Context of a device function, called by the kernel or by another device function."""
+
+    @property
+    def is_kernel(self) -> bool:
+        return False
