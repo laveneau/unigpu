@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 import warnings
 from dataclasses import dataclass, field
 from typing import Any, List, Sequence, Tuple
@@ -19,15 +20,25 @@ MAX_EXTENT = 2 ** 31 - 1
 _SCALARS = (bool, int, float, np.generic)
 
 
-@dataclass
-class PreparedArguments:
+class PreparedArguments(ABC):
     """Arguments ready for the driver, and copies back to perform after the kernel."""
+
+    values: List[Any]
+    writebacks: List[Tuple[np.ndarray, DeviceArray]]
+
+    @abstractmethod
+    def finish(self, stream: Stream) -> None:
+        """Copy the NumPy arrays passed directly to the kernel back to the host."""
+
+
+@dataclass
+class LaunchArguments(PreparedArguments):
+    """Arguments of one launch, with the arrays to copy back."""
 
     values: List[Any]
     writebacks: List[Tuple[np.ndarray, DeviceArray]] = field(default_factory=list)
 
     def finish(self, stream: Stream) -> None:
-        """Copy the NumPy arrays passed directly to the kernel back to the host."""
         for host, device in self.writebacks:
             if host.flags.writeable:
                 device.copy_to_host(host, stream)
@@ -45,7 +56,7 @@ def prepare_arguments(memory: MemoryManager, args: Sequence[Any],
     :raises UnigpuError: for an argument of another type.
     :raises LaunchError: if an array dimension exceeds 2³¹ - 1.
     """
-    prepared = PreparedArguments([])
+    prepared = LaunchArguments([])
     for position, arg in enumerate(args):
         if isinstance(arg, DeviceArray):
             prepared.values.append(memory.own(arg))

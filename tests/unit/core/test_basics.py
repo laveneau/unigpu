@@ -2,17 +2,23 @@
 
 import pytest
 
-from unigpu.core.dims import Dim3, normalize_dim
-from unigpu.core.launch import DEFAULT_FORALL_BLOCK, LaunchConfig, forall_dims
-from unigpu.core.options import JitOptions
+from unigpu.core.dims import Dim3, Extent3, normalize_dim
+from unigpu.core.launch import DEFAULT_FORALL_BLOCK, LaunchParameters, forall_dims
+from unigpu.core.options import JitSettings
 from unigpu.core.report import format_bytes
 from unigpu.errors import LaunchError
 
 from fakes.platforms import make_info
 
 
+def test_a_triple_of_extents_is_a_tuple_with_named_axes():
+    extent = Extent3(4, 2)
+    assert isinstance(extent, Dim3) and extent == (4, 2, 1) and hash(extent) == hash((4, 2, 1))
+    assert (extent.x, extent.y, extent.z, extent.size) == (4, 2, 1, 8)
+
+
 @pytest.mark.parametrize("value, expected", [
-    (8, Dim3(8, 1, 1)), ((2, 3), Dim3(2, 3, 1)), ([1, 2, 3], Dim3(1, 2, 3)),
+    (8, Extent3(8, 1, 1)), ((2, 3), Extent3(2, 3, 1)), ([1, 2, 3], Extent3(1, 2, 3)),
 ])
 def test_normalize_dim(value, expected):
     assert normalize_dim(value, "x") == expected
@@ -29,39 +35,39 @@ def test_normalize_dim_errors(value, message):
 
 
 def test_launch_config_validation():
-    config = LaunchConfig.create(4, (8, 8), stream=0, sharedmem=128)
-    assert config.threads_per_block == 64 and config.griddim == Dim3(4)
+    config = LaunchParameters.create((4, (8, 8)), stream=0, sharedmem=128)
+    assert config.threads_per_block == 64 and config.griddim == Extent3(4)
     for bad in (-1, 1.5, True):
         with pytest.raises(LaunchError, match="bytes"):
-            LaunchConfig.create(1, 1, sharedmem=bad)
+            LaunchParameters.create((1, 1), sharedmem=bad)
 
 
 def test_launch_config_check_against_device():
     info = make_info(max_threads=256, shared=1024)
-    LaunchConfig.create(1, 256, sharedmem=1024).check(info)
+    LaunchParameters.create((1, 256), sharedmem=1024).check(info)
     with pytest.raises(LaunchError, match="at most 256"):
-        LaunchConfig.create(1, 512).check(info)
+        LaunchParameters.create((1, 512)).check(info)
     with pytest.raises(LaunchError, match="axis z"):
-        LaunchConfig.create(1, (1, 1, 128)).check(info)
+        LaunchParameters.create((1, (1, 1, 128))).check(info)
     with pytest.raises(LaunchError, match="shared memory"):
-        LaunchConfig.create(1, 1, sharedmem=2048).check(info)
+        LaunchParameters.create((1, 1), sharedmem=2048).check(info)
 
 
 def test_forall_dims():
-    assert forall_dims(1000, 0, 1024) == (Dim3(4), Dim3(DEFAULT_FORALL_BLOCK))
-    assert forall_dims(10, 32, 1024) == (Dim3(1), Dim3(32))
-    assert forall_dims(0, 0, 64) == (Dim3(1), Dim3(64))
+    assert forall_dims(1000, 0, 1024) == (Extent3(4), Extent3(DEFAULT_FORALL_BLOCK))
+    assert forall_dims(10, 32, 1024) == (Extent3(1), Extent3(32))
+    assert forall_dims(0, 0, 64) == (Extent3(1), Extent3(64))
     with pytest.raises(LaunchError):
         forall_dims(-1, 0, 64)
 
 
 def test_jit_options():
-    options = JitOptions.from_kwargs({"fastmath": True, "link": ["a.cu"]})
+    options = JitSettings.from_kwargs({"fastmath": True, "link": ["a.cu"]})
     assert options.fastmath and options.link == ("a.cu",)
     assert options.changed() == {"fastmath": True, "link": ("a.cu",)}
-    assert JitOptions().changed() == {}
+    assert JitSettings().changed() == {}
     with pytest.raises(TypeError, match="unknown"):
-        JitOptions.from_kwargs({"turbo": True})
+        JitSettings.from_kwargs({"turbo": True})
 
 
 @pytest.mark.parametrize("nbytes, expected", [

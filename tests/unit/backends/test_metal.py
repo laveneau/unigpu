@@ -13,8 +13,8 @@ import pytest
 import unigpu as gpu
 from unigpu.backends import metal as mtl
 from unigpu.backends.metal.bridge import describe_error, size_tuple
-from unigpu.core.launch import LaunchConfig
-from unigpu.core.options import JitOptions
+from unigpu.core.launch import LaunchParameters
+from unigpu.core.options import JitSettings
 from unigpu.core.provider import BackendUnavailableError
 from unigpu.errors import CompilationError, DeviceMemoryError, LaunchError, UnigpuError
 
@@ -186,7 +186,7 @@ def test_buffers_larger_than_metal_allows_are_refused(driver, metal_device):
 def test_launch_binds_buffers_bytes_and_threadgroup_memory(driver, metal_device):
     a = driver.to_device(np.arange(64, dtype=np.float32))
     out = driver.device_array(64, np.float32)
-    config = LaunchConfig.create(2, BLOCK, sharedmem=BLOCK * 4 + 2)
+    config = LaunchParameters.create((2, BLOCK), sharedmem=BLOCK * 4 + 2)
     driver.launch(reverse, config, [a, out, np.float32(2)])
     source = metal_device.compiled[0]
     assert "kernel void reverse(" in source and "[[threadgroup(0)]]" in source
@@ -207,27 +207,28 @@ def test_launch_binds_buffers_bytes_and_threadgroup_memory(driver, metal_device)
 def test_build_options_and_errors(driver, metal_device):
     from unigpu.compiler.interface import ProgramSource
     program = ProgramSource("kernel void k() {}", "k", (), ())
-    driver._build(program, JitOptions(fastmath=True))
+    driver._build(program, JitSettings(fastmath=True))
     assert metal_device.compile_options[-1].fast_math is True
     metal_device.compile_error = "syntax error"
     with pytest.raises(CompilationError, match="syntax error"):
-        driver._build(program, JitOptions())
+        driver._build(program, JitSettings())
     metal_device.compile_error = None
     metal_device.pipeline_error = "pipeline impossible"
     with pytest.raises(CompilationError, match="pipeline impossible"):
-        driver._build(program, JitOptions())
+        driver._build(program, JitSettings())
 
 
 def test_pipeline_limits(driver, metal_device):
     a = driver.to_device(np.zeros(64, np.float32))
     metal_device.pipeline_max_threads = 16
     with pytest.raises(LaunchError, match="at most 16"):
-        driver.launch(reverse, LaunchConfig.create(2, BLOCK), [a, a, np.float32(1)])
+        driver.launch(reverse, LaunchParameters.create((2, BLOCK)), [a, a, np.float32(1)])
     metal_device.pipeline_max_threads = 1024
     metal_device.pipeline_static_memory = 32768
     other = gpu.jit(reverse.py_func)
     with pytest.raises(LaunchError, match="not enough threadgroup memory"):
-        driver.launch(other, LaunchConfig.create(2, BLOCK, sharedmem=16), [a, a, np.float32(1)])
+        driver.launch(other, LaunchParameters.create((2, BLOCK), sharedmem=16),
+                      [a, a, np.float32(1)])
 
 
 def test_too_many_buffers(driver):
@@ -243,14 +244,14 @@ def test_too_many_buffers(driver):
 
     arguments = [BoundArgument(DriverSlot(SlotKind.SHAPE, i), np.int32(1)) for i in range(40)]
     with pytest.raises(LaunchError, match="too many arguments"):
-        driver._check_pipeline_limits(Pipeline(), LaunchConfig.create(1, 1), arguments)
+        driver._check_pipeline_limits(Pipeline(), LaunchParameters.create((1, 1)), arguments)
 
 
 def test_execution_errors_are_reported(driver, metal_device):
     a = driver.to_device(np.zeros(64, np.float32))
     metal_device.execution_failure = "GPU page fault"
     stream = driver.create_stream()
-    driver.launch(reverse, LaunchConfig.create(2, BLOCK, stream=stream, sharedmem=BLOCK * 4),
+    driver.launch(reverse, LaunchParameters.create((2, BLOCK), stream=stream, sharedmem=BLOCK * 4),
                   [a, a, np.float32(1)])
     with pytest.raises(UnigpuError, match="page fault"):
         stream.synchronize()

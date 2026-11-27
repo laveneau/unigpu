@@ -9,7 +9,7 @@ import textwrap
 from abc import ABC, abstractmethod
 from typing import Any, Callable, Dict, FrozenSet, List, Optional, Tuple
 
-from ..errors import SourceLocation, TranslationError
+from ..errors import SourceLocation, SourcePosition, TranslationError
 
 _MISSING = object()
 
@@ -124,7 +124,7 @@ class ParsedSource(FunctionSource):
     def locate(self, node: Optional[ast.AST]) -> Optional[SourceLocation]:
         if node is None or not hasattr(node, "lineno"):
             return None
-        return SourceLocation(self.filename, self.firstline + node.lineno - 1, self.name)
+        return SourcePosition(self.filename, self.firstline + node.lineno - 1, self.name)
 
     def error(self, message: str, node: Optional[ast.AST] = None) -> TranslationError:
         return TranslationError(message, self.locate(node))

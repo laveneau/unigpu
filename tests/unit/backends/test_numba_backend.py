@@ -18,7 +18,7 @@ from unigpu import shared as block_memory
 from unigpu import syncthreads, threadIdx
 from unigpu.backends import numba_backend as nb
 from unigpu.backends.numba_backend import discovery, imports
-from unigpu.core.launch import LaunchConfig
+from unigpu.core.launch import LaunchParameters
 from unigpu.errors import CompilationError, UnigpuError
 
 from helpers import requires_cuda
@@ -293,7 +293,7 @@ class TestWithTheCudaSimulator:
                 a[i] += 1
 
         array = driver.to_device(np.arange(8, dtype=np.float32))
-        driver.launch(add_one, LaunchConfig.create(1, 8), [array])
+        driver.launch(add_one, LaunchParameters.create((1, 8)), [array])
         np.testing.assert_array_equal(array.copy_to_host(), np.arange(8) + 1)
         assert "unavailable" in driver.inspect(add_one, [array]) or driver.inspect(add_one,
                                                                                     [array])
@@ -315,7 +315,7 @@ class TestWithTheCudaSimulator:
                 driver.to_device(np.zeros(1, np.float32))]
         message = r"count\(\): numba-hip does not support atomic .*, print\(\) .*\"opencl\""
         with pytest.raises(CompilationError, match=message):
-            driver.launch(count, LaunchConfig.create(1, 1), args)
+            driver.launch(count, LaunchParameters.create((1, 1)), args)
 
     def test_hip_refuses_dynamic_shared_memory(self):
         device = nb.hip_provider(cuda_module).get_platforms()[0].get_devices()[0]
@@ -325,7 +325,7 @@ class TestWithTheCudaSimulator:
         message = (r"kernel_calling_dynamic_shared\(\): numba-hip does not support "
                    r"dynamic shared memory")
         with pytest.raises(CompilationError, match=message):
-            driver.launch(kernel, LaunchConfig.create(1, 1, sharedmem=4), args)
+            driver.launch(kernel, LaunchParameters.create((1, 1), sharedmem=4), args)
 
     def test_cuda_supports_the_whole_language(self):
         device = nb.cuda_provider(cuda_module).get_platforms()[0].get_devices()[0]
@@ -336,7 +336,7 @@ class TestWithTheCudaSimulator:
 
         driver = device.create_driver()
         hist = driver.to_device(np.zeros(1, np.int32))
-        driver.launch(count, LaunchConfig.create(1, 4), [hist])
+        driver.launch(count, LaunchParameters.create((1, 4)), [hist])
         assert hist.copy_to_host()[0] == 4
 
     def test_driver_streams_events_and_buffers(self):

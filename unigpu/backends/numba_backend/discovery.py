@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any, Callable, List
 
-from ...core.device import Device, DeviceInfo, DeviceType, Platform
-from ...core.dims import Dim3
+from ...core.device import Device, DeviceInfo, DeviceSpecs, DeviceType, Platform
+from ...core.dims import Extent3
 from ...core.provider import BackendUnavailableError, PlatformProvider
 from .driver import NumbaDriver
 from .imports import import_numba_cuda, import_numba_hip
@@ -34,12 +34,12 @@ def device_info(module: Any, raw: Any, backend: str) -> DeviceInfo:
     dims = tuple(attribute(f"MAX_BLOCK_DIM_{axis}", default)
                  for axis, default in zip("XYZ", DEFAULT_BLOCK_DIMS))
     capability = attribute("compute_capability", None)
-    return DeviceInfo(
+    return DeviceSpecs(
         name=_text(attribute("name", f"GPU {attribute('id', 0)}")),
         vendor="NVIDIA" if backend == "cuda" else "AMD",
         device_type=DeviceType.GPU, compute_units=int(attribute("MULTIPROCESSOR_COUNT", 0)),
         max_threads_per_block=int(attribute("MAX_THREADS_PER_BLOCK", DEFAULT_MAX_THREADS)),
-        max_block_dims=Dim3(*(int(d) for d in dims)),
+        max_block_dims=Extent3(*(int(d) for d in dims)),
         shared_memory_per_block=int(attribute("MAX_SHARED_MEMORY_PER_BLOCK",
                                               DEFAULT_SHARED_MEMORY)),
         global_memory=_total_memory(module, raw), supports_float64=True,

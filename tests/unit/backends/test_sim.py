@@ -12,8 +12,8 @@ from unigpu.backends.sim.checked import CheckedArray, checked
 from unigpu.backends.sim.analysis import uses_barrier
 from unigpu.backends.sim.provider import grid_executor
 from unigpu.backends.sim.runtime import BlockState, ThreadRuntime
-from unigpu.core.dims import Dim3
-from unigpu.core.launch import LaunchConfig
+from unigpu.core.dims import Extent3
+from unigpu.core.launch import LaunchParameters
 from unigpu.errors import LaunchError
 from unigpu.lang.runtime import Geometry
 
@@ -119,9 +119,9 @@ def test_barrier_detection():
 
 def test_runtime_primitives():
     block = BlockState(threads=1, dynamic_shared_bytes=12)
-    geometry = {g: Dim3(1, 1, 1) for g in Geometry}
+    geometry = {g: Extent3(1, 1, 1) for g in Geometry}
     runtime = ThreadRuntime(geometry, block, threading.Lock())
-    assert runtime.geometry(Geometry.BLOCK_DIM) == Dim3(1, 1, 1)
+    assert runtime.geometry(Geometry.BLOCK_DIM) == Extent3(1, 1, 1)
     site = object()
     assert runtime.shared_array((2,), np.dtype(np.int32), site) is \
         runtime.shared_array((2,), np.dtype(np.int32), site)
@@ -152,7 +152,7 @@ def failing_sequential(a):
 ])
 def test_errors_mention_the_thread(kernel, threads, expected):
     with pytest.raises(ValueError) as error:
-        grid_executor().run(kernel, LaunchConfig.create(2, threads), [None])
+        grid_executor().run(kernel, LaunchParameters.create((2, threads)), [None])
     assert expected in "".join(error.value.__notes__)
 
 

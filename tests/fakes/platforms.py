@@ -6,16 +6,16 @@ from typing import List, Sequence
 
 from unigpu.backends.sim.driver import SimDriver
 from unigpu.backends.sim.provider import grid_executor
-from unigpu.core.device import Device, DeviceInfo, DeviceType, Platform
-from unigpu.core.dims import Dim3
+from unigpu.core.device import Device, DeviceInfo, DeviceSpecs, DeviceType, Platform
+from unigpu.core.dims import Extent3
 from unigpu.core.provider import BackendUnavailableError, PlatformProvider
 
 
 def make_info(name: str = "Fake", device_type: DeviceType = DeviceType.GPU, *,
               max_threads: int = 1024, shared: int = 49152, fp64: bool = True) -> DeviceInfo:
     """Fake characteristics."""
-    return DeviceInfo(name=name, vendor="Test", device_type=device_type, compute_units=2,
-                      max_threads_per_block=max_threads, max_block_dims=Dim3(1024, 1024, 64),
+    return DeviceSpecs(name=name, vendor="Test", device_type=device_type, compute_units=2,
+                      max_threads_per_block=max_threads, max_block_dims=Extent3(1024, 1024, 64),
                       shared_memory_per_block=shared, global_memory=1 << 30,
                       supports_float64=fp64)
 

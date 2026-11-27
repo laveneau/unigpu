@@ -12,8 +12,8 @@ from typing import Any, List, Optional
 from ..compiler import types as T
 from ..compiler.dialects import OpenCLDialect
 from ..compiler.interface import SlotKind, TranslatedProgram
-from ..core.device import Device, DeviceInfo, DeviceType, Platform
-from ..core.dims import Dim3
+from ..core.device import Device, DeviceInfo, DeviceSpecs, DeviceType, Platform
+from ..core.dims import Extent3
 from ..core.launch import LaunchConfig
 from ..core.memory import MIN_ALLOCATION, Buffer
 from ..core.options import JitOptions
@@ -55,10 +55,10 @@ def _device_type(cl, flags: int) -> DeviceType:
 def device_info(cl, device) -> DeviceInfo:
     """Characteristics of a ``pyopencl.Device``."""
     sizes = [*device.max_work_item_sizes, 1, 1, 1]
-    return DeviceInfo(
+    return DeviceSpecs(
         name=device.name.strip(), vendor=device.vendor.strip(),
         device_type=_device_type(cl, device.type), compute_units=device.max_compute_units,
-        max_threads_per_block=device.max_work_group_size, max_block_dims=Dim3(*sizes[:3]),
+        max_threads_per_block=device.max_work_group_size, max_block_dims=Extent3(*sizes[:3]),
         shared_memory_per_block=device.local_mem_size, global_memory=device.global_mem_size,
         supports_float64="cl_khr_fp64" in device.extensions,
         driver_version=f"{device.version.strip()} — driver {device.driver_version.strip()}",

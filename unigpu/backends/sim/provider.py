@@ -5,8 +5,8 @@ from __future__ import annotations
 import os
 from typing import List
 
-from ...core.device import Device, DeviceInfo, DeviceType, Platform
-from ...core.dims import Dim3
+from ...core.device import Device, DeviceSpecs, DeviceType, Platform
+from ...core.dims import Extent3
 from ...core.provider import PlatformProvider
 from .driver import SimDriver
 from .analysis import uses_barrier
@@ -15,7 +15,7 @@ from .executor import Execution, GridExecutor, SequentialBlock, ThreadedBlock
 
 #: Limits of the simulator (those of a common NVIDIA GPU).
 MAX_THREADS_PER_BLOCK = 1024
-MAX_BLOCK_DIMS = Dim3(1024, 1024, 64)
+MAX_BLOCK_DIMS = Extent3(1024, 1024, 64)
 SHARED_MEMORY_PER_BLOCK = 48 * 1024
 
 
@@ -47,7 +47,7 @@ class SimPlatform(Platform):
         super().__init__("sim", 0, "unigpu simulator", "unigpu", "Python")
 
     def _discover_devices(self) -> List[SimDevice]:
-        info = DeviceInfo(
+        info = DeviceSpecs(
             name="CPU simulator (Python)", vendor="unigpu",
             device_type=DeviceType.SIMULATOR, compute_units=os.cpu_count() or 1,
             max_threads_per_block=MAX_THREADS_PER_BLOCK, max_block_dims=MAX_BLOCK_DIMS,

@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from dataclasses import dataclass, fields
 from typing import Any, Dict, Mapping, Optional, Tuple
 
 
-@dataclass(frozen=True)
-class JitOptions:
+class JitOptions(ABC):
     """Options accepted by :func:`unigpu.jit`.
 
     They are passed as they are to numba on the CUDA and HIP backends. On
@@ -15,6 +15,28 @@ class JitOptions:
     (``-cl-fast-relaxed-math`` in OpenCL, ``fastMathEnabled`` in Metal);
     the others are accepted so that the same code works everywhere.
     """
+
+    debug: Optional[bool]
+    opt: Optional[bool]
+    lineinfo: bool
+    fastmath: bool
+    cache: bool
+    inline: str
+    forceinline: bool
+    link: Tuple[Any, ...]
+    max_registers: Optional[int]
+    launch_bounds: Any
+    lto: Optional[bool]
+    shared_memory_carveout: Any
+
+    @abstractmethod
+    def changed(self) -> Dict[str, Any]:
+        """Options that differ from their default value (to pass to numba)."""
+
+
+@dataclass(frozen=True)
+class JitSettings(JitOptions):
+    """Options given to one decorator."""
 
     debug: Optional[bool] = None
     opt: Optional[bool] = None
@@ -30,7 +52,7 @@ class JitOptions:
     shared_memory_carveout: Any = None
 
     @classmethod
-    def from_kwargs(cls, kwargs: Mapping[str, Any]) -> JitOptions:
+    def from_kwargs(cls, kwargs: Mapping[str, Any]) -> JitSettings:
         """Build the options from the keyword arguments of ``@jit``.
 
         :raises TypeError: for an unknown option.
@@ -46,7 +68,6 @@ class JitOptions:
         return cls(**values)
 
     def changed(self) -> Dict[str, Any]:
-        """Options that differ from their default value (to pass to numba)."""
-        default = JitOptions()
+        default = JitSettings()
         return {f.name: getattr(self, f.name) for f in fields(self)
                 if getattr(self, f.name) != getattr(default, f.name)}

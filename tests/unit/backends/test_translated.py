@@ -16,7 +16,7 @@ from unigpu.compiler.interface import DriverSlot, SlotKind, TranslatedProgram
 from unigpu.core.cache import WeakCompilationCache
 from unigpu.core.device import Device, DeviceType
 from unigpu.core.driver import KernelSpec
-from unigpu.core.launch import LaunchConfig
+from unigpu.core.launch import LaunchConfig, LaunchParameters
 from unigpu.core.streams import HostTimestampEvent, Stream
 
 from fakes.platforms import FakePlatform
@@ -93,7 +93,7 @@ def test_bind_arguments():
 
 def test_compilation_is_cached_per_types(driver):
     array = driver.device_array(8, np.float32)
-    config = LaunchConfig.create(1, 8)
+    config = LaunchParameters.create((1, 8))
     driver.launch(zero_fill, config, [array, 8])
     driver.launch(zero_fill, config, [array, 4])
     driver.launch(zero_fill, config, [array, np.int32(4)])
@@ -106,12 +106,12 @@ def test_compilation_is_cached_per_types(driver):
 def test_default_stream_semantics(driver):
     array = driver.device_array(8, np.float32)
     first, second = driver.create_stream(), driver.create_stream()
-    driver.launch(zero_fill, LaunchConfig.create(1, 8), [array, 8])  # compilation
+    driver.launch(zero_fill, LaunchParameters.create((1, 8)), [array, 8])  # compilation
     driver.log.clear()
-    driver.launch(zero_fill, LaunchConfig.create(1, 8, stream=first), [array, 8])
+    driver.launch(zero_fill, LaunchParameters.create((1, 8), stream=first), [array, 8])
     assert driver.log[0] == ("sync", "default")  # a stream waits for the default stream
     driver.log.clear()
-    driver.launch(zero_fill, LaunchConfig.create(1, 8), [array, 8])
+    driver.launch(zero_fill, LaunchParameters.create((1, 8)), [array, 8])
     synced = {entry[1] for entry in driver.log if entry[0] == "sync"}
     assert synced == {first.name, second.name}  # the default stream waits for the others
     driver.log.clear()

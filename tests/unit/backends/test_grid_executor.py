@@ -8,7 +8,7 @@ from unigpu.backends.sim.cooperative import (
 )
 from unigpu.backends.sim.executor import BarrierDetector, Execution, GridExecutor
 from unigpu.backends.sim.strategy import BlockStrategy
-from unigpu.core.dims import Dim3
+from unigpu.core.dims import Extent3
 from unigpu.core.launch import LaunchConfig
 from unigpu.lang.runtime import Geometry
 
@@ -68,7 +68,7 @@ def test_a_kernel_that_cannot_be_rewritten_runs_one_thread_per_gpu_thread(
 
 
 def test_each_block_runs_its_threads_with_their_geometry(executor, strategies):
-    config = mock_of(LaunchConfig, griddim=Dim3(2, 1, 1), blockdim=Dim3(3, 1, 1),
+    config = mock_of(LaunchConfig, griddim=Extent3(2, 1, 1), blockdim=Extent3(3, 1, 1),
                      sharedmem=0)
     executor.run(kernel, config, ["args"])
     sequential = strategies[Execution.SEQUENTIAL]
@@ -77,5 +77,5 @@ def test_each_block_runs_its_threads_with_their_geometry(executor, strategies):
               for c in sequential.run.call_args_list]
     threads = [runtime.geometry(Geometry.THREAD_IDX)
                for runtime in sequential.run.call_args_list[1].args[2]]
-    assert blocks == [[Dim3(0, 0, 0)] * 3, [Dim3(1, 0, 0)] * 3]
-    assert threads == [Dim3(0, 0, 0), Dim3(1, 0, 0), Dim3(2, 0, 0)]
+    assert blocks == [[Extent3(0, 0, 0)] * 3, [Extent3(1, 0, 0)] * 3]
+    assert threads == [Extent3(0, 0, 0), Extent3(1, 0, 0), Extent3(2, 0, 0)]

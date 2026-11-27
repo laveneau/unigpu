@@ -10,8 +10,8 @@ from .compiler.signatures import Signature, parse_signatures
 from .compiler.typeof import typeof
 from .core.arguments import prepare_arguments
 from .core.dims import DimLike
-from .core.launch import LaunchConfig, forall_dims
-from .core.options import JitOptions
+from .core.launch import LaunchConfig, LaunchParameters, forall_dims
+from .core.options import JitOptions, JitSettings
 from .core.session import get_session
 from .errors import LaunchError
 
@@ -79,12 +79,13 @@ class Kernel(_Compiled):
     def configure(self, griddim: DimLike, blockdim: DimLike, stream: Any = 0,
                   sharedmem: int = 0) -> ConfiguredKernel:
         """Configured kernel, ready to be called."""
-        return ConfiguredKernel(self, LaunchConfig.create(griddim, blockdim, stream, sharedmem))
+        return self[griddim, blockdim, stream, sharedmem]
 
     def __getitem__(self, config: Any) -> ConfiguredKernel:
         if not isinstance(config, tuple) or not 2 <= len(config) <= 4:
             raise LaunchError("syntax: kernel[griddim, blockdim(, stream(, sharedmem))](...)")
-        return self.configure(*config)
+        griddim, blockdim, *launch = config
+        return ConfiguredKernel(self, LaunchParameters.create((griddim, blockdim), *launch))
 
     def forall(self, ntasks: int, tpb: int = 0, stream: Any = 0,
                sharedmem: int = 0) -> ForAll:
@@ -162,7 +163,7 @@ def jit(func_or_sig: Union[Callable[..., Any], SignatureLike] = None, device: bo
     :param options: compilation options (``fastmath``, ``debug``, ``lineinfo``...).
     :raises TypeError: for an unknown option.
     """
-    jit_options = JitOptions.from_kwargs(options)
+    jit_options = JitSettings.from_kwargs(options)
 
     def decorate(function: Callable[..., Any], signatures: SignatureLike = None):
         cls = DeviceFunction if device else Kernel

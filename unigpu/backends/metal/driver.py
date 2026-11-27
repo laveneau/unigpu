@@ -15,8 +15,8 @@ import numpy as np
 
 from ...compiler.dialects import MetalDialect
 from ...compiler.interface import SlotKind, TranslatedProgram
-from ...core.device import Device, DeviceInfo, DeviceType, Platform, format_bytes
-from ...core.dims import Dim3
+from ...core.device import Device, DeviceInfo, DeviceSpecs, DeviceType, Platform, format_bytes
+from ...core.dims import Dim3, Extent3
 from ...core.launch import LaunchConfig
 from ...core.memory import MIN_ALLOCATION, Buffer
 from ...core.options import JitOptions
@@ -31,7 +31,7 @@ MAX_BUFFER_BINDINGS = 31
 #: Dynamic threadgroup memory must be a multiple of 16 bytes.
 THREADGROUP_MEMORY_ALIGNMENT = 16
 #: Threadgroup size of Apple GPUs, if the bridge cannot read ``MTLSize``.
-DEFAULT_THREADGROUP = Dim3(1024, 1024, 1024)
+DEFAULT_THREADGROUP = Extent3(1024, 1024, 1024)
 
 
 def _round_up(value: int, alignment: int) -> int:
@@ -72,7 +72,7 @@ def _max_threadgroup(mtl_device: Any) -> Dim3:
     its pipeline at launch anyway.
     """
     try:
-        return Dim3(*size_tuple(objc_property(mtl_device, "maxThreadsPerThreadgroup")))
+        return Extent3(*size_tuple(objc_property(mtl_device, "maxThreadsPerThreadgroup")))
     except Exception:
         return DEFAULT_THREADGROUP
 
@@ -80,7 +80,7 @@ def _max_threadgroup(mtl_device: Any) -> Dim3:
 def device_info(mtl_device: Any) -> DeviceInfo:
     """Characteristics of an ``MTLDevice``."""
     block = _max_threadgroup(mtl_device)
-    return DeviceInfo(
+    return DeviceSpecs(
         name=str(objc_property(mtl_device, "name")), vendor="Apple",
         device_type=DeviceType.GPU, compute_units=0, max_threads_per_block=block.x,
         max_block_dims=block,

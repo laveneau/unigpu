@@ -11,7 +11,7 @@ from unigpu.backends import opencl as ocl
 from unigpu.backends.translation import translation_in
 from unigpu.compiler import types as T
 from unigpu.core.device import DeviceType
-from unigpu.core.launch import LaunchConfig
+from unigpu.core.launch import LaunchParameters
 from unigpu.core.provider import BackendUnavailableError
 from unigpu.errors import CompilationError, LaunchError, UnigpuError
 
@@ -133,10 +133,10 @@ class TestPoclDriver:
 
     def test_compilation_errors_show_the_source(self, driver):
         from unigpu.compiler.interface import ProgramSource
-        from unigpu.core.options import JitOptions
+        from unigpu.core.options import JitSettings
         bad = ProgramSource("__kernel void k() { syntax error }", "k", (), ())
         with pytest.raises(CompilationError, match=r"1 \| __kernel void k\(\)"):
-            driver._build(bad, JitOptions())
+            driver._build(bad, JitSettings())
 
     def test_fastmath_build_option(self, driver, monkeypatch):
         captured = {}
@@ -156,16 +156,17 @@ class TestPoclDriver:
         def k(a):
             a[0] = 1
 
-        driver.launch(k, LaunchConfig.create(1, 1), [driver.device_array(1, np.float32)])
+        driver.launch(k, LaunchParameters.create((1, 1)), [driver.device_array(1, np.float32)])
         assert captured["options"] == [ocl.FAST_MATH_OPTION]
 
     def test_kernel_specific_limits(self, driver):
         with pytest.raises(LaunchError, match="at most 8 threads"):
-            driver._check_kernel_limits(ocl.OpenCLKernel(None, 8, 0), LaunchConfig.create(1, 16))
+            driver._check_kernel_limits(ocl.OpenCLKernel(None, 8, 0),
+                                        LaunchParameters.create((1, 16)))
         static = driver.device.info.shared_memory_per_block
         with pytest.raises(LaunchError, match="not enough shared memory"):
             driver._check_kernel_limits(ocl.OpenCLKernel(None, 64, static),
-                                        LaunchConfig.create(1, 16, sharedmem=4))
+                                        LaunchParameters.create((1, 16), sharedmem=4))
 
     def test_dynamic_shared_memory_of_a_launch_is_not_counted_twice(self, driver, monkeypatch):
         # As the specification asks (and unlike POCL), CL_KERNEL_LOCAL_MEM_SIZE counts the
@@ -189,7 +190,7 @@ class TestPoclDriver:
         nbytes = int(driver.device.info.shared_memory_per_block * 0.6) // 4 * 4
         out = driver.device_array(4, np.float32)
         for _ in range(3):  # 60 % of the local memory, at each launch
-            driver.launch(dynamic_ones, LaunchConfig.create(1, 4, sharedmem=nbytes), [out])
+            driver.launch(dynamic_ones, LaunchParameters.create((1, 4), sharedmem=nbytes), [out])
         np.testing.assert_array_equal(out.copy_to_host(), np.ones(4))
 
     @pytest.mark.parametrize("marker", [SimpleNamespace(end=0), None],
@@ -200,7 +201,7 @@ class TestPoclDriver:
         driver = ocl.OpenCLDriver(device, cl, translation_in(device.dialect()))
         start, end = driver.create_event(), driver.create_event()
         start.record()
-        driver.launch(dynamic_ones, LaunchConfig.create(1, 4, sharedmem=16),
+        driver.launch(dynamic_ones, LaunchParameters.create((1, 4), sharedmem=16),
                       [driver.device_array(4, np.float32)])
         end.record()
         end.synchronize()

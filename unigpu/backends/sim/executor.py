@@ -21,7 +21,7 @@ import threading
 from abc import ABC, abstractmethod
 from typing import Any, Callable, Dict, Iterator, List, Mapping, Protocol, Sequence, Tuple
 
-from ...core.dims import Dim3
+from ...core.dims import Dim3, Extent3
 from ...core.launch import LaunchConfig
 from ...lang.runtime import Geometry, activated
 from .barrier import BarrierAbortedError
@@ -35,13 +35,13 @@ THREAD_STACK_SIZE = 512 * 1024
 
 
 def _thread_indices(blockdim: Dim3) -> List[Dim3]:
-    return [Dim3(x, y, z) for z in range(blockdim.z) for y in range(blockdim.y)
+    return [Extent3(x, y, z) for z in range(blockdim.z) for y in range(blockdim.y)
             for x in range(blockdim.x)]
 
 
 def _block_indices(griddim: Dim3) -> Iterator[Dim3]:
     for z, y, x in itertools.product(range(griddim.z), range(griddim.y), range(griddim.x)):
-        yield Dim3(x, y, z)
+        yield Extent3(x, y, z)
 
 
 class SequentialBlock(BlockStrategy):

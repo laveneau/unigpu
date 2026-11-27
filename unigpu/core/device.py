@@ -53,12 +53,29 @@ class DeviceType(enum.Flag):
         return self.name or "?"
 
 
-@dataclass(frozen=True)
-class DeviceInfo:
+class DeviceInfo(ABC):
     """Characteristics of a device (equivalent of ``clGetDeviceInfo``).
 
     Memory sizes are in bytes; zero means "unknown".
     """
+
+    name: str
+    vendor: str
+    device_type: DeviceType
+    compute_units: int
+    max_threads_per_block: int
+    max_block_dims: Dim3
+    shared_memory_per_block: int
+    global_memory: int
+    supports_float64: bool
+    driver_version: str
+    compute_capability: Optional[Tuple[int, int]]
+    max_allocation: int
+
+
+@dataclass(frozen=True)
+class DeviceSpecs(DeviceInfo):
+    """Characteristics as the driver reports them."""
 
     name: str
     vendor: str

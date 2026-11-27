@@ -7,6 +7,7 @@ and, for the translator, *where*.
 
 from __future__ import annotations
 
+from abc import ABC
 from dataclasses import dataclass
 from typing import Optional
 
@@ -35,9 +36,17 @@ class DivergentBarrierError(UnigpuError):
     """The threads of a block wait at different barriers (simulator)."""
 
 
-@dataclass(frozen=True)
-class SourceLocation:
+class SourceLocation(ABC):
     """Position of a Python construct in the source code of a kernel."""
+
+    filename: str
+    line: int
+    function: str
+
+
+@dataclass(frozen=True)
+class SourcePosition(SourceLocation):
+    """Line of a function in its file."""
 
     filename: str
     line: int

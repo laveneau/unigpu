@@ -13,7 +13,7 @@ from unigpu.backends.sim.cooperative import (
 )
 from unigpu.backends.sim.executor import SequentialBlock, ThreadedBlock
 from unigpu.backends.sim.provider import grid_executor
-from unigpu.core.launch import LaunchConfig
+from unigpu.core.launch import LaunchParameters
 from unigpu.lang import stubs
 
 BLOCK = 8
@@ -75,7 +75,7 @@ def comprehension_barrier(a):
 
 
 def run(kernel, args, threads=BLOCK, blocks=1):
-    grid_executor().run(kernel, LaunchConfig.create(blocks, threads), args)
+    grid_executor().run(kernel, LaunchParameters.create((blocks, threads)), args)
 
 
 def checked(array):

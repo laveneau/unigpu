@@ -4,7 +4,7 @@ arrays and the stream are mocks."""
 import numpy as np
 import pytest
 
-from unigpu.core.arguments import MAX_EXTENT, PreparedArguments, prepare_arguments
+from unigpu.core.arguments import LaunchArguments, MAX_EXTENT, prepare_arguments
 from unigpu.core.driver import MemoryManager
 from unigpu.core.memory import DeviceArray
 from unigpu.core.streams import Stream
@@ -69,11 +69,11 @@ class TestPrepareArguments:
 class TestPreparedArguments:
     def test_finish_copies_the_host_arrays_back(self, stream):
         host, device = np.zeros(4), device_array()
-        PreparedArguments([device], [(host, device)]).finish(stream)
+        LaunchArguments([device], [(host, device)]).finish(stream)
         device.copy_to_host.assert_called_once_with(host, stream)
 
     def test_finish_leaves_the_read_only_host_arrays(self, stream):
         host, device = np.zeros(4), device_array()
         host.flags.writeable = False
-        PreparedArguments([device], [(host, device)]).finish(stream)
+        LaunchArguments([device], [(host, device)]).finish(stream)
         device.copy_to_host.assert_not_called()

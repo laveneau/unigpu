@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 import unigpu as gpu
-from unigpu.core.dims import Dim3
+from unigpu.core.dims import Extent3
 from unigpu.errors import KernelContextError
 from unigpu.lang import ATOMIC_UPDATES, Geometry, KernelRuntime, activated, current_runtime
 
@@ -16,8 +16,8 @@ class RecordingRuntime(KernelRuntime):
     """Fake runtime recording the calls."""
 
     def __init__(self):
-        self.values = {Geometry.THREAD_IDX: Dim3(1, 2, 0), Geometry.BLOCK_IDX: Dim3(3, 1, 0),
-                       Geometry.BLOCK_DIM: Dim3(4, 5, 1), Geometry.GRID_DIM: Dim3(6, 7, 1)}
+        self.values = {Geometry.THREAD_IDX: Extent3(1, 2, 0), Geometry.BLOCK_IDX: Extent3(3, 1, 0),
+                       Geometry.BLOCK_DIM: Extent3(4, 5, 1), Geometry.GRID_DIM: Extent3(6, 7, 1)}
         self.calls = []
         self.lock = threading.Lock()
 
