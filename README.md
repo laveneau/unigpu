@@ -84,8 +84,9 @@ pip install "unigpu[metal]"    # Mac: PyObjC Metal
 pip install "unigpu[metal-rubicon]"   # iPad (or Mac): Metal through rubicon-objc, pure Python
 ```
 
-On iPad, the Pythonista app already provides `objc_util`, which unigpu can
-use too: see [`docs/testing-ipad-colab.md`](https://unigpu.pages.xlim.fr/unigpu/docs/testing-ipad-colab.html).
+On iPad, `pip install` works in the Python apps that have pip (Pyto,
+a-Shell, Carnets, Code App; Pythonista through StaSh). Pythonista already
+provides `objc_util`, which unigpu can use too: see [`docs/testing-ipad-colab.md`](https://unigpu.pages.xlim.fr/unigpu/docs/testing-ipad-colab.html).
 
 The `hip` option installs [numba-hip](https://pypi.org/project/numba-hip/),
 AMD's equivalent of numba-cuda, developed in

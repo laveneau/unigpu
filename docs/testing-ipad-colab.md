@@ -11,84 +11,101 @@
 | iPad, WebAssembly apps (Pyodios...)             | simulator only                      | CPU                     | no Metal (no access to Objective-C) |
 | iPad → Safari → **Google Colab**                | CUDA (+ OpenCL on the NVIDIA GPU)   | NVIDIA GPU (T4...)      | notebooks provided, to run |
 
-The code of the `unigpu/unigpu` project of gitlab.xlim.fr is private: the
-steps marked *private repository* need an account of gitlab.xlim.fr that is
-a member of the project. The procedures use the default branch of the
-repository. For Windows, macOS, Linux and Chromebooks, see
-[INSTALL.md](../INSTALL.md).
+Everything is installed with pip, from PyPI, and the examples and notebooks
+come from the [documentation site](https://unigpu.pages.xlim.fr/unigpu/):
+nothing needs access to the repository. For Windows, macOS, Linux and
+Chromebooks, see [INSTALL.md](../INSTALL.md).
 
 ---
 
-## 1. iPad: get the code
+## 1. iPad: install unigpu
 
-unigpu is written in **pure Python**: there is nothing to compile or to
-install. The `unigpu` folder just has to sit next to the script or the
-notebook.
+unigpu is written in **pure Python**: pip installs it in every Python app of
+the iPad that has pip, from [PyPI](https://pypi.org/project/unigpu/).
+Nothing comes from the repository. The Metal option adds
+[rubicon-objc](https://github.com/beeware/rubicon-objc), BeeWare's bridge to
+Objective-C, also pure Python:
 
-1. In Safari, open `gitlab.xlim.fr/unigpu/unigpu` (*private repository*:
-   signed in to gitlab.xlim.fr), then **Code → Download source code → zip**:
-   the ZIP holds the default branch.
-2. In the **Files** app, tap the ZIP (*Downloads* folder) to unzip it.
-3. Move the folder into the space of the Python app: *Pythonista 3*,
-   *Pyto*, *a-Shell*, *Carnets*... (*On My iPad* tab). To update, delete the
-   old folder first: a new download is otherwise renamed instead of
-   replacing it.
+```bash
+pip install "unigpu[metal-rubicon]"
+```
 
-Requirements: Python ≥ 3.9 and NumPy ≥ 1.19 (tested from 1.19 to 2.x). These
-apps include NumPy, but their versions vary: check with
+Requirements: Python ≥ 3.9 and NumPy ≥ 1.19 (tested from 1.19 to 2.x). An
+iPad app cannot install packages that contain compiled code: **NumPy must be
+provided by the app**. Pythonista, Pyto, a-Shell, Carnets and Juno include
+it, but their versions vary: check with
 `import sys, numpy; print(sys.version, numpy.__version__)`.
 
-The scripts run without installation: `autotest.py` from the root of the
-folder, and the examples (`examples/...`) from anywhere, since they add this
-folder to the import path themselves. The first line of `gpu.detect()` gives
-the version of unigpu (for instance `(unigpu 0.3.0)`): it tells you whether
-the latest copy of the code is the one running.
+**The examples**: in Safari, download
+[`examples.zip`](https://unigpu.pages.xlim.fr/unigpu/examples.zip) from the
+documentation site, then tap it in the **Files** app to unzip it, and move
+the `examples` folder into the space of the Python app (*On My iPad* tab).
+Each example takes the device as an argument, for instance
+`python 03_matrix_multiplication.py metal`.
 
-## 2. iPad with Pythonista: Metal without installing anything
+**To update**: `pip install -U "unigpu[metal-rubicon]"`. The first line of
+`gpu.detect()` gives the version of unigpu (for instance `(unigpu 0.3.0)`).
 
-Pythonista provides `objc_util`, the bridge to Objective-C that unigpu can
-use to drive Metal.
+## 2. iPad with Pythonista: Metal through objc_util
 
-1. Open `autotest.py`, at the root of the folder, then tap ▶.
-2. Expected result:
-   * in the report of `detect()`, a line
-     `Platform metal:0 — Apple Metal (Apple) via objc_util (Pythonista)` and
-     the GPU of the iPad;
-   * then, for the Apple GPU as for the simulator, a list of `[OK  ]` checks
-     ending with `11/11 checks passed`.
-3. For the examples, **long-press ▶ → Run with arguments**, for instance
-   `examples/03_matrix_multiplication.py` with the argument `metal`.
+Pythonista provides `objc_util`, the bridge to Objective-C that unigpu uses
+to drive Metal: rubicon-objc is not needed. Pythonista has no pip of its
+own: [StaSh](https://github.com/ywangd/stash), the shell for Pythonista,
+provides one.
+
+1. Install StaSh by following its README, then open `launch_stash.py`.
+2. In StaSh: `pip install unigpu`.
+3. Create a script with these lines, then tap ▶:
+
+    ```python
+    from unigpu import detect, selftest
+    detect()
+    selftest.main(["all"])
+    ```
+
+4. Expected result:
+    * in the report of `detect()`, a line
+      `Platform metal:0 — Apple Metal (Apple) via objc_util (Pythonista)` and
+      the GPU of the iPad;
+    * then, for the Apple GPU as for the simulator, a list of `[OK  ]` checks
+      ending with `11/11 checks passed`.
+
+5. For the examples, **long-press ▶ → Run with arguments**, for instance
+    `examples/03_matrix_multiplication.py` with the argument `metal`.
 
 ## 3. iPad with Pyto, a-Shell, Carnets or Juno: Metal through rubicon-objc
 
-These apps do not have `objc_util`. unigpu then goes through
-[rubicon-objc](https://github.com/beeware/rubicon-objc), BeeWare's
-pure-Python bridge to Objective-C, which works on iPadOS.
+These apps do not have `objc_util`: unigpu goes through rubicon-objc, which
+works on iPadOS.
 
-* installation: `pip install rubicon-objc`, or `%pip install rubicon-objc`
-  in a notebook;
-* **a-Shell**: `cd` into the folder, then `python3 autotest.py`;
-* **Carnets / Juno**: open `notebooks/ipad.ipynb` and run every cell
-  (detection, self-test, timed Metal kernel, generated Metal code). Then,
-  `notebooks/examples.ipynb` shows every example and measures it on the
-  iPad's GPU for growing sizes (tables and charts).
+* **a-Shell**: `pip install "unigpu[metal-rubicon]"`, then
+  `python3 -m unigpu.selftest all`; for the examples, `cd` into the
+  `examples` folder, then `python3 03_matrix_multiplication.py metal`;
+* **Pyto**: `pip install "unigpu[metal-rubicon]"` in its terminal (or its
+  PyPI installer), then the same commands;
+* **Carnets / Juno**: download
+  [`ipad.ipynb`](../notebooks/ipad.ipynb) from the documentation site and
+  open it. Its first cell runs `%pip install "unigpu[metal-rubicon]"`; then
+  run every cell (detection, self-test, timed Metal kernel, generated Metal
+  code). Then, [`examples.ipynb`](../notebooks/examples.ipynb) installs
+  unigpu and fetches the examples the same way: it shows every example and
+  measures it on the iPad's GPU for growing sizes (tables and charts).
 
 If rubicon-objc cannot be installed in the app, only the simulator is
 detected: the self-test reports it.
 
 If only the simulator is detected, the `metal` line of "Unavailable
-backends" gives the reason. Right after `pip install rubicon-objc`, Python
-does not always see the folder where pip has just installed the package (it
-only discovers it at the next start): unigpu then looks for it in pip's
-installation folders itself. One exception: in a notebook where
-`gpu.detect()` already ran before the installation, restart the kernel,
-because detection happens only once per session.
+backends" gives the reason. Right after a `pip install`, Python does not
+always see the folder where pip has just installed the packages (it only
+discovers it at the next start). For rubicon-objc, unigpu looks for it in
+pip's installation folders itself. If `import unigpu` fails right after the
+installation, or if `gpu.detect()` already ran before it, restart the app
+or the kernel of the notebook.
 
 ## 4. iPad with Code App (thebaselab)
 
 [Code App](https://code.thebaselab.com/) ships Python 3.9.2, with which
-unigpu works. However, like any iPad app, it cannot install modules that
-contain compiled code: **NumPy must be provided by the app**. Check it first
+unigpu works. NumPy must be provided by the app (section 1): check it first
 in the terminal (chevron button):
 
 ```bash
@@ -106,9 +123,7 @@ pure Python, for Metal:
 pip install "unigpu[metal-rubicon]"
 ```
 
-**Get the examples**: in Safari, download
-[`examples.zip`](https://unigpu.pages.xlim.fr/unigpu/examples.zip) from the documentation site, then tap
-it in the **Files** app to unzip it. In Code App's explorer, tap the
+**Get the examples** as in section 1. In Code App's explorer, tap the
 open-folder icon and choose the `examples` folder. Put it in *On My iPad* or
 in iCloud Drive: Code App only opens the other storage services file by
 file.
@@ -172,7 +187,8 @@ installation option therefore requires `numpy<2.5`.
 
 ## 7. What to send back
 
-* **iPad**: everything `autotest.py` prints (or the `ipad.ipynb` notebook).
+* **iPad**: everything the detection and the self-test print (or the
+  `ipad.ipynb` notebook).
   With Code App, the detection and the self-test, and the result of the
   NumPy check (section 4).
 * **Colab**: the output of `gpu.detect()` and of the self-test.

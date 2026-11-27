@@ -8,9 +8,9 @@ Each example takes the device to use as an argument:
     python 01_vector_addition.py opencl:0:1 # platform 0, device 1
     python 01_vector_addition.py cuda       # NVIDIA GPU
 
-Importing this module also makes ``unigpu`` importable without installing it
-(iPad: Pythonista, Code App, a-Shell...): if needed, the root of the
-repository is added to the import path. This is why each example imports
+Importing this module also makes ``unigpu`` importable from a copy of the
+repository, without installing it: if needed, the root of the repository is
+added to the import path. This is why each example imports
 ``common`` before ``unigpu``.
 """
 

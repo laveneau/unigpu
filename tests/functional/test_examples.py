@@ -21,7 +21,7 @@ def test_example_runs_on_the_simulator(example):
 
 @pytest.mark.parametrize("example", EXAMPLES[:2], ids=lambda path: path.stem)
 def test_example_runs_without_installing_unigpu(example):
-    """As on an iPad (Pythonista, Code App): run from the root, without PYTHONPATH."""
+    """As in a copy of the repository: run from the root, without PYTHONPATH."""
     environment = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
     root = example.parents[1]
     result = subprocess.run([sys.executable, str(example.relative_to(root)), "sim"], cwd=root,

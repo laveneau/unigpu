@@ -1,8 +1,8 @@
 """Self-test of unigpu on every detected device.
 
-Handy on iPad: open this file in Pythonista (or run ``python3 autotest.py``
-in a-Shell or Code App) and execute it. Nothing to install: the neighbouring
-``unigpu`` folder is used directly.
+Handy in a copy of the repository: nothing to install, the neighbouring
+``unigpu`` folder is used directly. Once unigpu is installed with pip,
+``python -m unigpu.selftest all`` does the same.
 
     python autotest.py            # every device
     python autotest.py metal      # a single device
