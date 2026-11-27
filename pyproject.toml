@@ -18,6 +18,11 @@ classifiers = [
     "Topic :: Scientific/Engineering",
 ]
 
+[project.urls]
+Homepage = "https://github.com/laveneau/Numba-GPU"
+Source = "https://github.com/laveneau/Numba-GPU"
+Documentation = "https://github.com/laveneau/Numba-GPU/blob/HEAD/docs/api.md"
+
 [project.optional-dependencies]
 # numba-cuda 0.30 uses np.row_stack, removed from NumPy 2.5
 cuda = ["numba-cuda[cu12]", "numpy<2.5"]

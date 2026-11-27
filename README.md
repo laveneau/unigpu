@@ -44,7 +44,7 @@ brackets (`pip install "unigpu[cuda]"`). The examples, the notebooks and the
 tests are in the repository: clone it, then install that folder with
 `pip install -e .`, with the same options (`pip install -e ".[cuda]"`).
 Step-by-step instructions for each kind of machine (Windows, macOS, Linux,
-Chromebook, iPad, Google Colab): [INSTALL.md](INSTALL.md).
+Chromebook, iPad, Google Colab): [INSTALL.md](https://github.com/laveneau/Numba-GPU/blob/HEAD/INSTALL.md).
 
 **Level 0: basic version, without a GPU.** For the least equipped students,
 Python 3.9+ and NumPy are enough:
@@ -69,7 +69,7 @@ pip install "unigpu[opencl-cpu]"     # PyOpenCL + POCL (OpenCL on the CPU), Linu
 ```
 
 pip distributes POCL for Linux on x86-64 only (also WSL 2, Codespaces). For
-the other systems, see [INSTALL.md](INSTALL.md).
+the other systems, see [INSTALL.md](https://github.com/laveneau/Numba-GPU/blob/HEAD/INSTALL.md).
 
 Kernels are then translated to OpenCL C, compiled and run on every core of
 the processor.
@@ -85,7 +85,7 @@ pip install "unigpu[metal-rubicon]"   # iPad (or Mac): Metal through rubicon-obj
 ```
 
 On iPad, the Pythonista app already provides `objc_util`, which unigpu can
-use too: see [`docs/testing-ipad-colab.md`](docs/testing-ipad-colab.md).
+use too: see [`docs/testing-ipad-colab.md`](https://github.com/laveneau/Numba-GPU/blob/HEAD/docs/testing-ipad-colab.md).
 
 The `hip` option installs [numba-hip](https://pypi.org/project/numba-hip/),
 AMD's equivalent of numba-cuda, developed in
@@ -269,7 +269,7 @@ can be unit-tested.
 
 ## Examples
 
-The [`examples/`](examples) folder offers a progression of lab sessions.
+The [`examples/`](https://github.com/laveneau/Numba-GPU/tree/HEAD/examples) folder offers a progression of lab sessions.
 Each script takes the device as an argument, for instance
 `python examples/03_matrix_multiplication.py sim`:
 
@@ -289,7 +289,7 @@ Each script takes the device as an argument, for instance
 
 ## Examples notebook and performance measurements
 
-[`notebooks/examples.ipynb`](notebooks/examples.ipynb) goes through every
+[`notebooks/examples.ipynb`](https://github.com/laveneau/Numba-GPU/blob/HEAD/notebooks/examples.ipynb) goes through every
 example. For each one, it shows the code, runs it, then **measures it for
 growing data sizes**. The measurements are shown as a table, a summary and a
 chart:
@@ -302,7 +302,7 @@ chart:
 It works on Colab (CUDA and OpenCL), on iPad (Metal, in Carnets or Juno), on
 a Mac or a PC, and even on the simulator, with small sizes.
 
-The benchmarks are defined in [`examples/benchmarks.py`](examples/benchmarks.py),
+The benchmarks are defined in [`examples/benchmarks.py`](https://github.com/laveneau/Numba-GPU/blob/HEAD/examples/benchmarks.py),
 one per example. They can also all run from the command line:
 `python examples/benchmarks.py [device] [--quick]`. To measure your own
 kernel, describe it with `unigpu.benchmark.Case`:
@@ -330,12 +330,12 @@ handy on iPad.
 
 ## Documentation
 
-* [`docs/testing-ipad-colab.md`](docs/testing-ipad-colab.md): testing on iPad
+* [`docs/testing-ipad-colab.md`](https://github.com/laveneau/Numba-GPU/blob/HEAD/docs/testing-ipad-colab.md): testing on iPad
   (Metal on the M4 GPU, simulator), on Google Colab (NVIDIA GPU) and on
   GitHub Codespaces;
-* [`docs/api.md`](docs/api.md): API reference, generated from the docstrings
+* [`docs/api.md`](https://github.com/laveneau/Numba-GPU/blob/HEAD/docs/api.md): API reference, generated from the docstrings
   (`python docs/generate_api.py`);
-* [`docs/architecture.md`](docs/architecture.md): organization of the code,
+* [`docs/architecture.md`](https://github.com/laveneau/Numba-GPU/blob/HEAD/docs/architecture.md): organization of the code,
   SOLID/DRY principles, the rules every change follows (interfaces, unit
   tests, TDD), how to add a backend or a primitive.
 
@@ -350,7 +350,7 @@ python tests/tools/check_clean_code.py   # rules of clean code, not all followed
 ```
 
 Every change follows the rules of
-[`docs/architecture.md`](docs/architecture.md#software-engineering-rules):
+[`docs/architecture.md`](https://github.com/laveneau/Numba-GPU/blob/HEAD/docs/architecture.md#software-engineering-rules):
 every class behind an interface, its collaborators injected, small classes
 and functions (*Clean Code*), unit tests of each class with its
 collaborators mocked, test-driven development. The same page says where
@@ -392,6 +392,6 @@ Test reports on real hardware are welcome.
 
 ## License
 
-unigpu is distributed under the [MIT license](LICENSE): anyone may use, copy,
+unigpu is distributed under the [MIT license](https://github.com/laveneau/Numba-GPU/blob/HEAD/LICENSE): anyone may use, copy,
 modify and redistribute it, provided that the copyright notice and the license
 are kept.
