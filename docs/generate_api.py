@@ -33,7 +33,7 @@ SECTIONS = {
 def summary(obj) -> str:
     """Docstring of the object (without the Sphinx ``:param`` lines)."""
     doc = inspect.getdoc(obj) or ""
-    return "\n".join(line for line in doc.splitlines() if not line.startswith(":"))
+    return "\n".join(line for line in doc.splitlines() if not line.startswith(":")).strip()
 
 
 def signature(name: str, obj) -> str:
@@ -71,7 +71,8 @@ def public_members(cls):
 def document(name: str, obj) -> list:
     lines = []
     if inspect.isclass(obj):
-        lines.append(f"### `{signature(name, obj)}`\n")
+        # an abstract class is obtained from unigpu, never constructed: no signature
+        lines.append(f"### `{name if inspect.isabstract(obj) else signature(name, obj)}`\n")
         lines.append(summary(obj) + "\n")
         for member_name, member in public_members(obj):
             target = member.fget if isinstance(member, property) else member
