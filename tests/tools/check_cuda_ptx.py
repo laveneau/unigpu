@@ -6,7 +6,8 @@ compiler. This script covers the kernels of the functional tests, of the
 self-test and of the examples (and of their benchmarks). The latter are
 found by running them on the simulator and recording each launch.
 
-Needs no GPU: only numba-cuda and NVVM (``pip install numba-cuda[cu12]``).
+Needs no GPU: only numba-cuda and NVVM (``pip install -e ".[cuda]"``, or
+``.[cuda13]`` for CUDA 13).
 Each kernel is first rewritten by ``KernelRebinder`` (unigpu → numba.cuda),
 exactly as during a real launch, then compiled for its declared signatures
 or, without them, for the types of the arguments of the launch. Writes a

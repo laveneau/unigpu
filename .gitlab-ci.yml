@@ -72,19 +72,23 @@ tests:
 
 # Every kernel of the project compiled to PTX by numba-cuda's real compiler
 # (NVVM, shipped in the pip wheels), for a T4 (sm_75), without a GPU
-# (tests/tools/check_cuda_ptx.py).
+# (tests/tools/check_cuda_ptx.py): with CUDA 12 (cuda option) and CUDA 13
+# (cuda13 option).
 cuda-ptx:
   stage: test
   image: python:3.12
+  parallel:
+    matrix:
+      - CUDA_OPTION: [cuda, cuda13]
   before_script:
-    - pip install -q -e ".[cuda]"
-    - pip list 2>/dev/null | grep -i -E "numba|nvidia"
+    - pip install -q -e ".[$CUDA_OPTION]"
+    - pip list 2>/dev/null | grep -i -E "numba|nvidia|cuda"
   script:
-    - python tests/tools/check_cuda_ptx.py --strict > cuda-report.json
+    - python tests/tools/check_cuda_ptx.py --strict > $CUDA_OPTION-report.json
   artifacts:
     when: always
     paths:
-      - cuda-report.json
+      - $CUDA_OPTION-report.json
 
 # Every kernel of the project compiled to AMD GPU code objects by numba-hip
 # and COMGR, for several architectures, without a GPU
