@@ -8,7 +8,8 @@ Reports, as JSON on standard output::
 each entry being ``"path:line name (measure)"``:
 
 * the classes that realize no interface: neither an interface themselves (an
-  abstract class, a ``Protocol``) nor derived from one of the project. The
+  abstract class, a ``Protocol``) nor derived from one, of the project or of
+  the standard library (``Sequence``, ``AbstractContextManager``...). The
   errors and the enumerations follow the language: their contract is their
   base class;
 * the classes longer than ``MAX_CLASS_LINES`` lines;
@@ -26,7 +27,10 @@ each entry being ``"path:line name (measure)"``:
 import argparse
 import ast
 import builtins
+import collections.abc
+import contextlib
 import enum
+import inspect
 import json
 import sys
 from pathlib import Path
@@ -40,6 +44,10 @@ MAX_PARAMETERS = 3
 _INTERFACE_BASES = {"ABC", "Protocol"}
 _ENUMERATIONS = {name for name, value in vars(enum).items()
                  if isinstance(value, type) and issubclass(value, enum.Enum)}
+#: Abstract classes of the standard library (``typing`` gives them the same names).
+_LANGUAGE_INTERFACES = {name for module in (collections.abc, contextlib)
+                        for name, value in vars(module).items()
+                        if isinstance(value, type) and inspect.isabstract(value)}
 
 #: Functions whose signature is that of numba-cuda, by file.
 NUMBA_API = {
@@ -79,10 +87,15 @@ def is_interface(node):
     return _is_abstract(node) or bool(_INTERFACE_BASES & set(_base_names(node)))
 
 
+def _realizes_the_language(node):
+    """Derived from an abstract class of the standard library."""
+    return bool(_LANGUAGE_INTERFACES & set(_base_names(node)))
+
+
 def realizes_an_interface(node, classes, seen=frozenset()):
     """Is ``node`` an interface, an error or an enumeration, or derived from one
     of the project?"""
-    if is_interface(node) or _follows_the_language(node):
+    if is_interface(node) or _realizes_the_language(node) or _follows_the_language(node):
         return True
     bases = [classes[name][1] for name in _base_names(node)
              if name in classes and name not in seen]

@@ -140,3 +140,20 @@ def test_the_numba_api_keeps_its_parameters_if_it_delegates(tmp_path, monkeypatc
     report = checker.check([str(path)])
     assert names(report["many_parameters"]) == [
         "device_array (5 parameters)", "other (4 parameters)"]
+
+
+def test_the_abstract_classes_of_the_standard_library_are_interfaces(tmp_path):
+    report = report_of(tmp_path, """
+        import contextlib
+        from collections.abc import Mapping
+        from typing import Sequence
+
+        class Scope(contextlib.AbstractContextManager): ...
+
+        class Items(Sequence): ...
+
+        class Table(Mapping): ...
+
+        class Alone(object): ...
+    """)
+    assert names(report["without_interface"]) == ["Alone"]

@@ -170,10 +170,11 @@ what can be checked automatically.
 ### Everything behind an interface
 
 * Every class realizes an **interface**: an abstract class (`ABC`) or a
-  `Protocol`. Services and collaborators (drivers, translators, caches,
-  executors, the session) as well as value objects (`Dim3`, `LaunchConfig`,
-  `JitOptions`, the types and values of the compiler). Its clients depend on
-  the interface, never on the realization.
+  `Protocol`, of the project or of the standard library (`Sequence`,
+  `AbstractContextManager`...). Services and collaborators (drivers,
+  translators, caches, executors, the session) as well as value objects
+  (`Dim3`, `LaunchConfig`, `JitOptions`, the types and values of the
+  compiler). Its clients depend on the interface, never on the realization.
 * A client depends only on the methods it calls: an interface is split rather
   than extended (`MemoryManager`, `StreamManager`, `KernelExecutor`).
 * A realization receives the types of its own family, never the abstract ones
@@ -278,7 +279,7 @@ yet. What remains, in the order in which it is done:
 * `mypy unigpu` still reports errors (the `typing` job of the CI lists them),
   and the unit tests alone do not cover the whole code yet (the whole suite
   covers 99 % of the lines and branches).
-* `check_clean_code.py` reports 59 classes without an interface (the value
+* `check_clean_code.py` reports 58 classes without an interface (the value
   objects, the classes of the compiler, of the simulator, of the
   dispatcher...), 9 classes longer than 100 lines (`StatementTranslator`,
   `Dialect`, `ExpressionTranslator`...), 84 functions longer than 10 lines
