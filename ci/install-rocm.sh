@@ -29,5 +29,10 @@ for directory in bin lib include libexec share; do
         ln -s "$CORE/$directory" "/opt/rocm/$directory"
     fi
 done
+# AMD's LLVM is in <core>/lib/llvm; the ROCm bindings look for libclang (which
+# numba-hip uses to read the HIP headers) in /opt/rocm/llvm/lib.
+if [ ! -e /opt/rocm/llvm ]; then
+    ln -s "$CORE/lib/llvm" /opt/rocm/llvm
+fi
 ls /opt/rocm/lib/libamdhip64.so /opt/rocm/lib/libhiprtc.so /opt/rocm/lib/libamd_comgr.so \
-    /opt/rocm/include/hip/hip_runtime.h
+    /opt/rocm/include/hip/hip_runtime.h /opt/rocm/llvm/lib/libclang.so
