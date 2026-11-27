@@ -17,7 +17,7 @@ from . import types as T
 from .context import (DeviceFunctionContext, FunctionContext, FunctionRole, KernelContext,
                       TranslationContext)
 from .dialects.base import DYNAMIC_SHARED, DYNAMIC_SHARED_BYTES, Dialect
-from .interface import KernelInterface, KernelParameter, SlotKind
+from .interface import CParameter, KernelInterface, KernelParameter, SlotKind
 from .naming import c_identifier
 from .scope import SymbolTable
 from .source import ParsedSource
@@ -61,14 +61,14 @@ class TranslatedFunction:
         for index, (name, ty) in enumerate(zip(self.param_names, self.param_types)):
             cname = c_identifier(name)
             if isinstance(ty, T.ArrayType):
-                params.append(KernelParameter(SlotKind.BUFFER, cname, ty, index))
-                params.extend(KernelParameter(SlotKind.SHAPE, shape_name(cname, d), T.INT32,
+                params.append(CParameter(SlotKind.BUFFER, cname, ty, index))
+                params.extend(CParameter(SlotKind.SHAPE, shape_name(cname, d), T.INT32,
                                               index, d) for d in range(ty.ndim))
             else:
-                params.append(KernelParameter(SlotKind.SCALAR, cname, ty, index))
+                params.append(CParameter(SlotKind.SCALAR, cname, ty, index))
         if self.uses_dynamic_shared:
-            params.append(KernelParameter(SlotKind.DYNAMIC_SHARED, DYNAMIC_SHARED))
-            params.append(KernelParameter(SlotKind.DYNAMIC_SHARED_SIZE, DYNAMIC_SHARED_BYTES,
+            params.append(CParameter(SlotKind.DYNAMIC_SHARED, DYNAMIC_SHARED))
+            params.append(CParameter(SlotKind.DYNAMIC_SHARED_SIZE, DYNAMIC_SHARED_BYTES,
                                           T.INT32))
         return params
 

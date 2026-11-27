@@ -15,7 +15,8 @@ from typing import ClassVar, Dict, FrozenSet, List, Mapping, Optional, Sequence,
 from ...errors import TranslationError
 from ...lang.runtime import Geometry
 from .. import types as T
-from ..interface import KernelInterface, KernelParameter, ParamSlot, SlotKind
+from ..interface import (DriverSlot, KernelInterface, KernelParameter, ParameterLayout, ParamSlot,
+                         SlotKind)
 from ..text import strip_parens
 
 _CTYPES: Mapping[str, str] = {
@@ -149,10 +150,10 @@ class Dialect(ABC):
             declarations.append(declaration)
             if copy:
                 prologue.append(copy)
-            slots.append(ParamSlot(param.kind, binding, param.arg_index, param.dim,
+            slots.append(DriverSlot(param.kind, binding, param.arg_index, param.dim,
                                    self._transfer_dtype(param)))
         declarations.extend(self.geometry_parameters())
-        return KernelInterface(tuple(declarations), tuple(slots), tuple(prologue))
+        return ParameterLayout(tuple(declarations), tuple(slots), tuple(prologue))
 
     @staticmethod
     def _transfer_dtype(param: KernelParameter):

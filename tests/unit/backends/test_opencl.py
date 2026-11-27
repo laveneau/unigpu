@@ -132,9 +132,9 @@ class TestPoclDriver:
         return devices_of("opencl")[0].create_driver()
 
     def test_compilation_errors_show_the_source(self, driver):
-        from unigpu.compiler.interface import TranslatedProgram
+        from unigpu.compiler.interface import ProgramSource
         from unigpu.core.options import JitOptions
-        bad = TranslatedProgram("__kernel void k() { syntax error }", "k", (), ())
+        bad = ProgramSource("__kernel void k() { syntax error }", "k", (), ())
         with pytest.raises(CompilationError, match=r"1 \| __kernel void k\(\)"):
             driver._build(bad, JitOptions())
 

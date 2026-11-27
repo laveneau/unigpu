@@ -205,8 +205,8 @@ def test_launch_binds_buffers_bytes_and_threadgroup_memory(driver, metal_device)
 
 
 def test_build_options_and_errors(driver, metal_device):
-    from unigpu.compiler.interface import TranslatedProgram
-    program = TranslatedProgram("kernel void k() {}", "k", (), ())
+    from unigpu.compiler.interface import ProgramSource
+    program = ProgramSource("kernel void k() {}", "k", (), ())
     driver._build(program, JitOptions(fastmath=True))
     assert metal_device.compile_options[-1].fast_math is True
     metal_device.compile_error = "syntax error"
@@ -232,7 +232,7 @@ def test_pipeline_limits(driver, metal_device):
 
 def test_too_many_buffers(driver):
     from unigpu.backends.translated import BoundArgument
-    from unigpu.compiler.interface import ParamSlot, SlotKind
+    from unigpu.compiler.interface import DriverSlot, SlotKind
 
     class Pipeline:
         def maxTotalThreadsPerThreadgroup(self):
@@ -241,7 +241,7 @@ def test_too_many_buffers(driver):
         def staticThreadgroupMemoryLength(self):
             return 0
 
-    arguments = [BoundArgument(ParamSlot(SlotKind.SHAPE, i), np.int32(1)) for i in range(40)]
+    arguments = [BoundArgument(DriverSlot(SlotKind.SHAPE, i), np.int32(1)) for i in range(40)]
     with pytest.raises(LaunchError, match="too many arguments"):
         driver._check_pipeline_limits(Pipeline(), LaunchConfig.create(1, 1), arguments)
 

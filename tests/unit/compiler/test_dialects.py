@@ -5,7 +5,7 @@ import pytest
 
 from unigpu.compiler import types as T
 from unigpu.compiler.dialects import DIALECTS, MetalDialect, OpenCLDialect
-from unigpu.compiler.interface import KernelParameter, SlotKind
+from unigpu.compiler.interface import CParameter, SlotKind
 from unigpu.errors import TranslationError
 from unigpu.lang.runtime import Geometry
 
@@ -54,12 +54,12 @@ def test_headers():
 
 
 PARAMS = [
-    KernelParameter(SlotKind.BUFFER, "a", T.ContiguousArrayType(T.FLOAT32, 1), 0),
-    KernelParameter(SlotKind.SHAPE, "a__shape0", T.INT32, 0, 0),
-    KernelParameter(SlotKind.SCALAR, "flag", T.BOOL, 1),
-    KernelParameter(SlotKind.SCALAR, "n", T.INT64, 2),
-    KernelParameter(SlotKind.DYNAMIC_SHARED, "_ug_dynamic_shared"),
-    KernelParameter(SlotKind.DYNAMIC_SHARED_SIZE, "_ug_dynamic_shared_bytes", T.INT32),
+    CParameter(SlotKind.BUFFER, "a", T.ContiguousArrayType(T.FLOAT32, 1), 0),
+    CParameter(SlotKind.SHAPE, "a__shape0", T.INT32, 0, 0),
+    CParameter(SlotKind.SCALAR, "flag", T.BOOL, 1),
+    CParameter(SlotKind.SCALAR, "n", T.INT64, 2),
+    CParameter(SlotKind.DYNAMIC_SHARED, "_ug_dynamic_shared"),
+    CParameter(SlotKind.DYNAMIC_SHARED_SIZE, "_ug_dynamic_shared_bytes", T.INT32),
 ]
 
 

@@ -6,7 +6,7 @@ from unigpu.compiler import types as T
 from unigpu.compiler.context import FunctionRole
 from unigpu.compiler.dialects.base import DYNAMIC_SHARED, DYNAMIC_SHARED_BYTES, Dialect
 from unigpu.compiler.function import TranslatedFunction
-from unigpu.compiler.interface import KernelInterface, KernelParameter, SlotKind
+from unigpu.compiler.interface import CParameter, ParameterLayout, SlotKind
 
 from ..mocks import mock_of
 
@@ -36,21 +36,21 @@ def dialect():
 
 def test_an_array_is_passed_with_its_dimensions_then_the_scalars():
     assert function(FunctionRole.KERNEL).kernel_parameters() == [
-        KernelParameter(SlotKind.BUFFER, "a", ARRAY, 0),
-        KernelParameter(SlotKind.SHAPE, "a__shape0", T.INT32, 0, 0),
-        KernelParameter(SlotKind.SHAPE, "a__shape1", T.INT32, 0, 1),
-        KernelParameter(SlotKind.SCALAR, "n", T.INT32, 1)]
+        CParameter(SlotKind.BUFFER, "a", ARRAY, 0),
+        CParameter(SlotKind.SHAPE, "a__shape0", T.INT32, 0, 0),
+        CParameter(SlotKind.SHAPE, "a__shape1", T.INT32, 0, 1),
+        CParameter(SlotKind.SCALAR, "n", T.INT32, 1)]
 
 
 def test_the_dynamic_shared_memory_comes_last_with_its_size():
     parameters = function(FunctionRole.KERNEL, uses_dynamic_shared=True).kernel_parameters()
     assert parameters[-2:] == [
-        KernelParameter(SlotKind.DYNAMIC_SHARED, DYNAMIC_SHARED),
-        KernelParameter(SlotKind.DYNAMIC_SHARED_SIZE, DYNAMIC_SHARED_BYTES, T.INT32)]
+        CParameter(SlotKind.DYNAMIC_SHARED, DYNAMIC_SHARED),
+        CParameter(SlotKind.DYNAMIC_SHARED_SIZE, DYNAMIC_SHARED_BYTES, T.INT32)]
 
 
 def test_a_kernel_starts_with_the_prologue_of_its_interface(dialect):
-    interface = KernelInterface(("global float* a",), (), ("int i = 0;",))
+    interface = ParameterLayout(("global float* a",), (), ("int i = 0;",))
     kernel = function(FunctionRole.KERNEL, uses_sync_counter=True, declarations=["local x;"],
                       local_variables=[("s", T.FLOAT32)])
     assert kernel.render(dialect, interface).split("\n") == [
@@ -59,7 +59,7 @@ def test_a_kernel_starts_with_the_prologue_of_its_interface(dialect):
 
 
 def test_a_kernel_without_interface_gets_that_of_the_dialect(dialect):
-    dialect.kernel_interface.return_value = KernelInterface(("int n",), (), ())
+    dialect.kernel_interface.return_value = ParameterLayout(("int n",), (), ())
     kernel = function(FunctionRole.KERNEL)
     assert kernel.render(dialect).startswith("kernel void f(int n) {")
     dialect.kernel_interface.assert_called_once_with(kernel.kernel_parameters())

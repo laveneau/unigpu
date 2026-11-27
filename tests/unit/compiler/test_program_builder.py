@@ -10,7 +10,7 @@ from unigpu.compiler import types as T
 from unigpu.compiler.context import FunctionRole
 from unigpu.compiler.dialects.base import Dialect
 from unigpu.compiler.function import FunctionSpec, FunctionTranslations, TranslatedFunction
-from unigpu.compiler.interface import KernelInterface
+from unigpu.compiler.interface import ParameterLayout
 from unigpu.compiler.intrinsics import IntrinsicRegistry
 from unigpu.compiler.program import Program, ProgramBuilder, RecursiveCallError
 from unigpu.compiler.values import CExpression
@@ -49,7 +49,7 @@ def translated(role=FunctionRole.DEVICE, cname="a_function", helpers=(), body=()
 @pytest.fixture
 def dialect():
     dialect = mock_of(Dialect)
-    dialect.kernel_interface.return_value = KernelInterface(("int n",), (), ())
+    dialect.kernel_interface.return_value = ParameterLayout(("int n",), (), ())
     dialect.kernel_signature.side_effect = lambda name, declarations: f"kernel {name}()"
     dialect.device_signature.side_effect = lambda ty, name, declarations: f"{ty} {name}()"
     dialect.device_geometry_parameters.return_value = []

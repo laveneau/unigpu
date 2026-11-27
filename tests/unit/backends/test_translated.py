@@ -12,7 +12,7 @@ from unigpu.backends.translation import CachedTranslation, CompiledProgram, Kern
 from unigpu.compiler import translate
 from unigpu.compiler import types as T
 from unigpu.compiler.dialects import OpenCLDialect
-from unigpu.compiler.interface import ParamSlot, SlotKind, TranslatedProgram
+from unigpu.compiler.interface import DriverSlot, SlotKind, TranslatedProgram
 from unigpu.core.cache import WeakCompilationCache
 from unigpu.core.device import Device, DeviceType
 from unigpu.core.driver import KernelSpec
@@ -77,9 +77,9 @@ def zero_fill(a, n):
 
 
 def test_bind_arguments():
-    slots = [ParamSlot(SlotKind.BUFFER, 0, 0), ParamSlot(SlotKind.SHAPE, 1, 0, 1),
-             ParamSlot(SlotKind.SCALAR, 2, 1, dtype=np.dtype(np.int32)),
-             ParamSlot(SlotKind.DYNAMIC_SHARED, 3), ParamSlot(SlotKind.DYNAMIC_SHARED_SIZE, 4)]
+    slots = [DriverSlot(SlotKind.BUFFER, 0, 0), DriverSlot(SlotKind.SHAPE, 1, 0, 1),
+             DriverSlot(SlotKind.SCALAR, 2, 1, dtype=np.dtype(np.int32)),
+             DriverSlot(SlotKind.DYNAMIC_SHARED, 3), DriverSlot(SlotKind.DYNAMIC_SHARED_SIZE, 4)]
 
     class Array:
         shape = (3, 7)

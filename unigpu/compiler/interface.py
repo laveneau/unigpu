@@ -7,6 +7,7 @@ to pass the arguments: the calling convention is defined in one place only.
 
 from __future__ import annotations
 
+from abc import ABC
 import enum
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Callable, Optional, Protocol, Sequence, Tuple, Union
@@ -29,8 +30,7 @@ class SlotKind(enum.Enum):
     DYNAMIC_SHARED_SIZE = "dynamic_shared_size"  # its size in bytes (int32)
 
 
-@dataclass(frozen=True)
-class KernelParameter:
+class KernelParameter(ABC):
     """C parameter of a kernel, as the translator produces it.
 
     :ivar arg_index: position of the original Python argument (``-1`` if none).
@@ -39,13 +39,23 @@ class KernelParameter:
 
     kind: SlotKind
     cname: str
+    ty: Union[ScalarType, ArrayType, None]
+    arg_index: int
+    dim: int
+
+
+@dataclass(frozen=True)
+class CParameter(KernelParameter):
+    """C parameter of the generated kernel."""
+
+    kind: SlotKind
+    cname: str
     ty: Union[ScalarType, ArrayType, None] = None
     arg_index: int = -1
     dim: int = 0
 
 
-@dataclass(frozen=True)
-class ParamSlot:
+class ParamSlot(ABC):
     """What a driver must provide for a parameter of the kernel.
 
     :ivar binding: argument index (OpenCL) or buffer/threadgroup index (Metal).
@@ -54,13 +64,23 @@ class ParamSlot:
 
     kind: SlotKind
     binding: int
+    arg_index: int
+    dim: int
+    dtype: Optional[np.dtype]
+
+
+@dataclass(frozen=True)
+class DriverSlot(ParamSlot):
+    """Slot that a driver fills when it launches the kernel."""
+
+    kind: SlotKind
+    binding: int
     arg_index: int = -1
     dim: int = 0
     dtype: Optional[np.dtype] = None
 
 
-@dataclass(frozen=True)
-class KernelInterface:
+class KernelInterface(ABC):
     """C declarations of the parameters, description of the slots and prologue of the kernel."""
 
     declarations: Tuple[str, ...]
@@ -69,8 +89,26 @@ class KernelInterface:
 
 
 @dataclass(frozen=True)
-class TranslatedProgram:
+class ParameterLayout(KernelInterface):
+    """Parameters of a kernel laid out for a dialect."""
+
+    declarations: Tuple[str, ...]
+    slots: Tuple[ParamSlot, ...]
+    prologue: Tuple[str, ...]
+
+
+class TranslatedProgram(ABC):
     """Result of a translation: complete source, kernel name and ABI."""
+
+    source: str
+    kernel_name: str
+    slots: Tuple[ParamSlot, ...]
+    argtypes: Tuple[Union[ScalarType, ArrayType], ...]
+
+
+@dataclass(frozen=True)
+class ProgramSource(TranslatedProgram):
+    """Source of a program, ready to be compiled by a driver."""
 
     source: str
     kernel_name: str

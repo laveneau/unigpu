@@ -12,7 +12,7 @@ from . import types as T
 from .context import FunctionRole
 from .dialects.base import Dialect
 from .function import FunctionSpec, FunctionTranslations, TranslatedFunction
-from .interface import KernelInterface, TranslatedProgram
+from .interface import KernelInterface, ProgramSource, TranslatedProgram
 from .intrinsics import IntrinsicRegistry
 from .naming import c_identifier, UniqueNames
 from .values import ArrayValue, CExpression, Expr, PointerArray
@@ -113,7 +113,7 @@ class ProgramBuilder(Program):
         kernel = self._translate(FunctionSpec(py_func, tuple(argtypes), FunctionRole.KERNEL,
                                               cname))
         interface = self.dialect.kernel_interface(kernel.kernel_parameters())
-        return TranslatedProgram(self._assemble(kernel, interface), cname, interface.slots,
+        return ProgramSource(self._assemble(kernel, interface), cname, interface.slots,
                                  tuple(argtypes))
 
     def _translate(self, spec: FunctionSpec) -> TranslatedFunction:
