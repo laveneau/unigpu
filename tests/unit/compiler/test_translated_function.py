@@ -10,7 +10,7 @@ from unigpu.compiler.interface import KernelInterface, KernelParameter, SlotKind
 
 from ..mocks import mock_of
 
-ARRAY = T.ArrayType(T.FLOAT32, 2, T.MemorySpace.GLOBAL)
+ARRAY = T.ContiguousArrayType(T.FLOAT32, 2, T.MemorySpace.GLOBAL)
 
 
 def function(role, return_type=None, **fields):

@@ -13,6 +13,7 @@ they take the type of the other operand, as in NumPy 2.
 from __future__ import annotations
 
 import enum
+from abc import ABC, abstractmethod
 from dataclasses import dataclass, replace
 from typing import Iterable, Tuple
 
@@ -30,9 +31,47 @@ class ScalarKind(enum.Enum):
     FLOAT = "f"
 
 
-@dataclass(frozen=True)
-class ScalarType:
+class ScalarType(ABC):
     """Scalar type (NumPy name, category, number of bits)."""
+
+    name: str
+    kind: ScalarKind
+    bits: int
+
+    @property
+    @abstractmethod
+    def is_bool(self) -> bool:
+        """Is it the boolean type?"""
+
+    @property
+    @abstractmethod
+    def is_int(self) -> bool:
+        """Is it an integer type, signed or not?"""
+
+    @property
+    @abstractmethod
+    def is_signed(self) -> bool:
+        """Is it a signed integer type?"""
+
+    @property
+    @abstractmethod
+    def is_unsigned(self) -> bool:
+        """Is it an unsigned integer type?"""
+
+    @property
+    @abstractmethod
+    def is_float(self) -> bool:
+        """Is it a floating-point type?"""
+
+    @property
+    @abstractmethod
+    def np_dtype(self) -> np.dtype:
+        """NumPy data type of the same name."""
+
+
+@dataclass(frozen=True)
+class NumpyScalarType(ScalarType):
+    """Scalar type named after its NumPy data type."""
 
     name: str
     kind: ScalarKind
@@ -66,18 +105,18 @@ class ScalarType:
         return self.name
 
 
-BOOL = ScalarType("bool", ScalarKind.BOOL, 8)
-INT8 = ScalarType("int8", ScalarKind.SIGNED, 8)
-INT16 = ScalarType("int16", ScalarKind.SIGNED, 16)
-INT32 = ScalarType("int32", ScalarKind.SIGNED, 32)
-INT64 = ScalarType("int64", ScalarKind.SIGNED, 64)
-UINT8 = ScalarType("uint8", ScalarKind.UNSIGNED, 8)
-UINT16 = ScalarType("uint16", ScalarKind.UNSIGNED, 16)
-UINT32 = ScalarType("uint32", ScalarKind.UNSIGNED, 32)
-UINT64 = ScalarType("uint64", ScalarKind.UNSIGNED, 64)
-FLOAT16 = ScalarType("float16", ScalarKind.FLOAT, 16)
-FLOAT32 = ScalarType("float32", ScalarKind.FLOAT, 32)
-FLOAT64 = ScalarType("float64", ScalarKind.FLOAT, 64)
+BOOL = NumpyScalarType("bool", ScalarKind.BOOL, 8)
+INT8 = NumpyScalarType("int8", ScalarKind.SIGNED, 8)
+INT16 = NumpyScalarType("int16", ScalarKind.SIGNED, 16)
+INT32 = NumpyScalarType("int32", ScalarKind.SIGNED, 32)
+INT64 = NumpyScalarType("int64", ScalarKind.SIGNED, 64)
+UINT8 = NumpyScalarType("uint8", ScalarKind.UNSIGNED, 8)
+UINT16 = NumpyScalarType("uint16", ScalarKind.UNSIGNED, 16)
+UINT32 = NumpyScalarType("uint32", ScalarKind.UNSIGNED, 32)
+UINT64 = NumpyScalarType("uint64", ScalarKind.UNSIGNED, 64)
+FLOAT16 = NumpyScalarType("float16", ScalarKind.FLOAT, 16)
+FLOAT32 = NumpyScalarType("float32", ScalarKind.FLOAT, 32)
+FLOAT64 = NumpyScalarType("float64", ScalarKind.FLOAT, 64)
 
 SCALAR_TYPES: Tuple[ScalarType, ...] = (BOOL, INT8, INT16, INT32, INT64, UINT8, UINT16,
                                         UINT32, UINT64, FLOAT16, FLOAT32, FLOAT64)
@@ -113,9 +152,26 @@ class MemorySpace(enum.Enum):
     CONSTANT = "constant"  # constant memory (read-only)
 
 
-@dataclass(frozen=True)
-class ArrayType:
+class ArrayType(ABC):
     """Contiguous array (C order) with ``ndim`` dimensions."""
+
+    dtype: ScalarType
+    ndim: int
+    space: MemorySpace
+
+    @property
+    @abstractmethod
+    def read_only(self) -> bool:
+        """Can the kernel only read the array?"""
+
+    @abstractmethod
+    def in_space(self, space: MemorySpace) -> ArrayType:
+        """Same array in another memory space."""
+
+
+@dataclass(frozen=True)
+class ContiguousArrayType(ArrayType):
+    """Type of an array whose elements follow each other in C order."""
 
     dtype: ScalarType
     ndim: int
@@ -126,7 +182,6 @@ class ArrayType:
         return self.space is MemorySpace.CONSTANT
 
     def in_space(self, space: MemorySpace) -> ArrayType:
-        """Same array in another memory space."""
         return replace(self, space=space)
 
     def __str__(self) -> str:

@@ -30,7 +30,7 @@ def typeof(value: Any, default_float: T.ScalarType) -> ArgType:
     if is_array_like(value):
         if value.ndim == 0:
             raise UnigpuError("0-dimensional arrays are not supported")
-        return T.ArrayType(T.storage_type(T.scalar_from_dtype(value.dtype)), value.ndim)
+        return T.ContiguousArrayType(T.storage_type(T.scalar_from_dtype(value.dtype)), value.ndim)
     if isinstance(value, (bool, np.bool_)):
         return T.BOOL
     if isinstance(value, int):

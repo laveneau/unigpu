@@ -21,7 +21,7 @@ from unigpu.errors import TranslationError
 
 from ..mocks import function_of, mock_of
 
-ARRAY = T.ArrayType(T.FLOAT32, 2, T.MemorySpace.GLOBAL)
+ARRAY = T.ContiguousArrayType(T.FLOAT32, 2, T.MemorySpace.GLOBAL)
 BODY = [ast.Pass()]
 
 
@@ -93,7 +93,7 @@ def test_the_number_of_arguments_must_be_that_of_the_parameters(translators):
 def test_float64_is_refused_where_the_dialect_does_not_support_it(translators):
     ctx = context(supports_float64=False)
     with pytest.raises(TranslationError, match="argument 'a' is float64, which the Metal"):
-        FunctionTranslator(spec(T.ArrayType(T.FLOAT64, 1), T.INT32), ctx,
+        FunctionTranslator(spec(T.ContiguousArrayType(T.FLOAT64, 1), T.INT32), ctx,
                            translators).translate()
 
 

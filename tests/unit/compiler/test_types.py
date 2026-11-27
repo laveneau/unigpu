@@ -4,6 +4,8 @@ import pytest
 from unigpu.compiler import types as T
 from unigpu.errors import TranslationError
 
+from ..mocks import realizes
+
 
 @pytest.mark.parametrize("a, b, expected", [
     (T.INT32, T.INT32, T.INT32),
@@ -62,9 +64,15 @@ def test_integer_type_and_storage():
 
 
 def test_array_type():
-    aty = T.ArrayType(T.FLOAT32, 2)
+    aty = T.ContiguousArrayType(T.FLOAT32, 2)
     assert aty.space is T.MemorySpace.GLOBAL and not aty.read_only
     constant = aty.in_space(T.MemorySpace.CONSTANT)
     assert constant.read_only and constant.dtype is T.FLOAT32
     assert str(aty) == "float32[:, :] (global)"
-    assert aty == T.ArrayType(T.FLOAT32, 2) and hash(aty) == hash(T.ArrayType(T.FLOAT32, 2))
+    same = T.ContiguousArrayType(T.FLOAT32, 2)
+    assert aty == same and hash(aty) == hash(same)
+
+
+def test_each_type_realizes_its_interface():
+    assert realizes(T.NumpyScalarType, T.ScalarType)
+    assert realizes(T.ContiguousArrayType, T.ArrayType)

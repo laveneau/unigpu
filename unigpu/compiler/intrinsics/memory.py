@@ -71,7 +71,7 @@ class ArrayDeclaration(Intrinsic):
         described = shape[0] if len(shape) == 1 else shape
         ctx.declare(f"{declare(cty, name, size)}  // {self.space.value}.array({described})")
         extents = tuple(CExpression(str(s), T.INT32, const=s) for s in shape)
-        return PointerArray(name, T.ArrayType(dtype, len(shape), self.space), extents)
+        return PointerArray(name, T.ContiguousArrayType(dtype, len(shape), self.space), extents)
 
     @staticmethod
     def _dynamic(site: CallSite, dtype: T.ScalarType) -> ArrayValue:
@@ -80,7 +80,7 @@ class ArrayDeclaration(Intrinsic):
         cty = ctx.dialect.storage_ctype(dtype)
         length = CExpression(f"({DYNAMIC_SHARED_BYTES} / {dtype.bits // 8})", T.INT32)
         return PointerArray(ctx.dialect.dynamic_shared_view(cty),
-                            T.ArrayType(dtype, 1, T.MemorySpace.SHARED), (length,))
+                            T.ContiguousArrayType(dtype, 1, T.MemorySpace.SHARED), (length,))
 
 
 class ConstantArray(Intrinsic):

@@ -7,7 +7,7 @@ from unigpu.compiler.dialects import MetalDialect, OpenCLDialect
 
 def A(dtype=T.FLOAT32, ndim=1, space=T.MemorySpace.GLOBAL):
     """Array type."""
-    return T.ArrayType(dtype, ndim, space)
+    return T.ContiguousArrayType(dtype, ndim, space)
 
 
 def opencl(kernel, *argtypes, fp64=True):

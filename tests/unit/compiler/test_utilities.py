@@ -95,13 +95,14 @@ class TestScope:
 
     def test_arrays(self):
         scope = SymbolTable(T.FLOAT64)
-        array = PointerArray("a", T.ArrayType(T.FLOAT32, 1), (CExpression("n", T.INT32),))
+        array = PointerArray("a", T.ContiguousArrayType(T.FLOAT32, 1), (CExpression("n", T.INT32),))
         scope.declare_array_parameter("a", array)
         scope.start_pass()
         assert scope.array("a") is array
         scope.bind_array("b", array)
         scope.bind_array("b", array)
-        other = PointerArray("c", T.ArrayType(T.INT32, 1), (CExpression("4", T.INT32, const=4),))
+        other = PointerArray("c", T.ContiguousArrayType(T.INT32, 1),
+                             (CExpression("4", T.INT32, const=4),))
         with pytest.raises(TranslationError, match="another array"):
             scope.bind_array("b", other)
         with pytest.raises(TranslationError, match="array"):

@@ -85,7 +85,8 @@ class ProgramBuilder(Program):
         values = [self.dialect.literal(v, dtype) for v in np.asarray(array).ravel().tolist()]
         declaration = self.dialect.constant_declaration(self.dialect.ctype(dtype), name, values)
         extents = tuple(CExpression(str(n), T.INT32, const=n) for n in array.shape)
-        value = PointerArray(name, T.ArrayType(dtype, array.ndim, T.MemorySpace.CONSTANT), extents)
+        aty = T.ContiguousArrayType(dtype, array.ndim, T.MemorySpace.CONSTANT)
+        value = PointerArray(name, aty, extents)
         self._constants[id(array)] = (array, value, declaration)
         return value
 

@@ -31,9 +31,9 @@ def test_literals(value, ty, expected):
 
 def test_ctypes_and_pointers():
     assert OCL.ctype(T.UINT16) == "ushort" and OCL.storage_ctype(T.BOOL) == "uchar"
-    assert OCL.pointer_type(T.ArrayType(T.FLOAT32, 1)) == "__global float*"
-    assert OCL.pointer_type(T.ArrayType(T.INT32, 1, T.MemorySpace.LOCAL)) == "int*"
-    assert MTL.pointer_type(T.ArrayType(T.FLOAT32, 2, T.MemorySpace.SHARED)) == \
+    assert OCL.pointer_type(T.ContiguousArrayType(T.FLOAT32, 1)) == "__global float*"
+    assert OCL.pointer_type(T.ContiguousArrayType(T.INT32, 1, T.MemorySpace.LOCAL)) == "int*"
+    assert MTL.pointer_type(T.ContiguousArrayType(T.FLOAT32, 2, T.MemorySpace.SHARED)) == \
         "threadgroup float*"
     assert OCL.cast("x", T.FLOAT32) == "((float)(x))"
 
@@ -54,7 +54,7 @@ def test_headers():
 
 
 PARAMS = [
-    KernelParameter(SlotKind.BUFFER, "a", T.ArrayType(T.FLOAT32, 1), 0),
+    KernelParameter(SlotKind.BUFFER, "a", T.ContiguousArrayType(T.FLOAT32, 1), 0),
     KernelParameter(SlotKind.SHAPE, "a__shape0", T.INT32, 0, 0),
     KernelParameter(SlotKind.SCALAR, "flag", T.BOOL, 1),
     KernelParameter(SlotKind.SCALAR, "n", T.INT64, 2),

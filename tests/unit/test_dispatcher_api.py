@@ -54,11 +54,12 @@ def test_configuration_forms():
 def test_argument_types_follow_signatures():
     kernel = gpu.jit(["void(int32[:], int32)", "void(float32[:], float32)"])(lambda a, x: 0)
     types = kernel.argument_types([np.zeros(2, np.float32), 1.0], T.FLOAT64)
-    assert types == (T.ArrayType(T.FLOAT32, 1), T.FLOAT32)
+    assert types == (T.ContiguousArrayType(T.FLOAT32, 1), T.FLOAT32)
     with pytest.raises(TypeError, match="no declared signature"):
         kernel.argument_types([np.zeros(2, np.int64), 1], T.FLOAT64)
     free = gpu.jit(lambda a: 0)
-    assert free.argument_types([np.zeros(2, np.int8)], T.FLOAT64) == (T.ArrayType(T.INT8, 1),)
+    assert free.argument_types([np.zeros(2, np.int8)], T.FLOAT64) == (
+        T.ContiguousArrayType(T.INT8, 1),)
 
 
 def test_inspect_code_on_a_chosen_device(sim_device):

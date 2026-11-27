@@ -19,8 +19,8 @@ def test_python_float_without_double_precision():
 
 
 def test_arrays():
-    assert typeof(np.zeros((2, 3), np.int16), T.FLOAT64) == T.ArrayType(T.INT16, 2)
-    assert typeof(np.zeros(3, bool), T.FLOAT64) == T.ArrayType(T.UINT8, 1)
+    assert typeof(np.zeros((2, 3), np.int16), T.FLOAT64) == T.ContiguousArrayType(T.INT16, 2)
+    assert typeof(np.zeros(3, bool), T.FLOAT64) == T.ContiguousArrayType(T.UINT8, 1)
     assert is_array_like(np.zeros(1)) and not is_array_like(np.float32(1))
 
 

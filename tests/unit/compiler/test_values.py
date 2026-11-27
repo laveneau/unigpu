@@ -6,7 +6,7 @@ from unigpu.compiler.values import (ArrayValue, CExpression, CompileTimeObject, 
 
 from ..mocks import realizes
 
-SHARED = T.ArrayType(T.FLOAT32, 2, T.MemorySpace.SHARED)
+SHARED = T.ContiguousArrayType(T.FLOAT32, 2, T.MemorySpace.SHARED)
 
 
 def test_each_value_realizes_its_interface():

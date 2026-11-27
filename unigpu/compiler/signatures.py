@@ -94,7 +94,7 @@ def _argument(text: str) -> ArgType:
     if not all(_DIMENSION.match(axis) for axis in axes):
         raise SignatureError(f"malformed array dimensions: [{dims}] "
                              "(use [:], [:, :] or [:, ::1])")
-    return T.ArrayType(T.storage_type(scalar), len(axes))
+    return T.ContiguousArrayType(T.storage_type(scalar), len(axes))
 
 
 def parse_signature(text: str) -> Signature:
