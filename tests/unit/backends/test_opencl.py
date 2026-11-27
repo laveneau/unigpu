@@ -1,6 +1,7 @@
 """OpenCL backend: discovery (with a fake PyOpenCL) and real driver (POCL)."""
 
 from types import SimpleNamespace
+from unittest import mock
 
 import numpy as np
 import pytest
@@ -10,7 +11,7 @@ from unigpu.backends import opencl as ocl
 from unigpu.core.device import DeviceType
 from unigpu.core.launch import LaunchConfig
 from unigpu.core.provider import BackendUnavailableError
-from unigpu.errors import CompilationError, LaunchError
+from unigpu.errors import CompilationError, LaunchError, UnigpuError
 
 from helpers import devices_of, requires_opencl
 
@@ -218,3 +219,20 @@ class TestPoclDriver:
         end.wait(stream)
         end.synchronize()
         assert end.query() and start.elapsed_time(end) >= 0
+
+
+class TestOpenCLEvent:
+    """Unit: the driver is mocked."""
+
+    def test_an_event_not_recorded_has_no_timestamp(self):
+        event = ocl.OpenCLEvent(mock.create_autospec(ocl.OpenCLDriver, instance=True))
+        with pytest.raises(UnigpuError, match="not recorded"):
+            event.timestamp_ns()
+
+    def test_the_timestamp_is_the_end_of_the_marker(self):
+        driver = mock.create_autospec(ocl.OpenCLDriver, instance=True)
+        driver.enqueue_timestamp.return_value = SimpleNamespace(profile=SimpleNamespace(end=42))
+        event = ocl.OpenCLEvent(driver)
+        event._record(SimpleNamespace(queue="queue"))
+        driver.enqueue_timestamp.assert_called_once_with("queue")
+        assert event.timestamp_ns() == 42

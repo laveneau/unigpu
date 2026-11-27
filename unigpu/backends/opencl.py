@@ -19,7 +19,7 @@ from ..core.memory import MIN_ALLOCATION, Buffer
 from ..core.options import JitOptions
 from ..core.provider import BackendUnavailableError, PlatformProvider
 from ..core.streams import Stream, TimestampEvent
-from ..errors import CompilationError, LaunchError
+from ..errors import CompilationError, LaunchError, UnigpuError
 from .translated import BoundArgument, CompiledProgram, TranslatingDriver
 
 #: Compilation option matching ``fastmath=True``.
@@ -147,6 +147,8 @@ class OpenCLEvent(TimestampEvent):
             self.driver.cl.enqueue_barrier(queue, wait_for=[self._marker])
 
     def timestamp_ns(self) -> int:
+        if self._marker is None:
+            raise UnigpuError("event not recorded")
         return self._marker.profile.end
 
 
