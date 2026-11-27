@@ -9,7 +9,7 @@ import pytest
 
 import unigpu as gpu
 from unigpu import benchmark
-from unigpu.benchmark import BenchmarkWarning, Case, Measurement
+from unigpu.benchmark import BenchmarkWarning, Case, Measurement, measures, tables
 from unigpu.core.device import DeviceType
 
 
@@ -101,9 +101,9 @@ def test_events_without_timing_fall_back_to_the_host_clock(sim_device, monkeypat
         def elapsed_time(self, end):
             return -1.0
 
-    monkeypatch.setattr(benchmark.api, "event", UntimedEvent)
+    monkeypatch.setattr(measures.api, "event", UntimedEvent)
     case = vector_case(launch=lambda a, b, c: time.sleep(0.002))
-    assert benchmark._kernel_ms(case, [None, None, None]) >= 2.0
+    assert measures._kernel_ms(case, [None, None, None]) >= 2.0
 
 
 def test_a_wrong_result_is_reported(sim_device):
@@ -114,8 +114,8 @@ def test_a_wrong_result_is_reported(sim_device):
 
 def test_repetitions_stop_at_the_budget():
     durations = iter([600.0, 700.0, 800.0, 900.0])
-    assert benchmark._median_ms(lambda: next(durations), repeats=5, budget_ms=1000) == 650.0
-    assert benchmark._median_ms(lambda: 1.0, repeats=3, budget_ms=1000) == 1.0
+    assert measures._median_ms(lambda: next(durations), repeats=5, budget_ms=1000) == 650.0
+    assert measures._median_ms(lambda: 1.0, repeats=3, budget_ms=1000) == 1.0
 
 
 class BrokenDevice:
@@ -128,7 +128,7 @@ class BrokenDevice:
 
 
 def test_compare_runs_every_device_and_reports_failures(sim_device, monkeypatch):
-    monkeypatch.setattr(benchmark.api, "list_devices", lambda: [sim_device, BrokenDevice()])
+    monkeypatch.setattr(measures.api, "list_devices", lambda: [sim_device, BrokenDevice()])
     with pytest.warns(BenchmarkWarning,
                       match="addition on broken GPU: RuntimeError: missing driver"):
         results = benchmark.compare(vector_case(), limit=1)
@@ -143,12 +143,12 @@ def test_compare_on_chosen_devices(sim_device):
 
 
 def test_number_formats():
-    assert [benchmark._milliseconds(v) for v in (123.4, 12.34, 1.234, 0.1234)] == \
+    assert [tables._milliseconds(v) for v in (123.4, 12.34, 1.234, 0.1234)] == \
         ["123", "12.3", "1.23", "0.123"]
-    assert [benchmark._factor(v) for v in (123.4, 2.34, 0.0123, 0.00001)] == \
+    assert [tables._factor(v) for v in (123.4, 2.34, 0.0123, 0.00001)] == \
         ["×123", "×2.3", "×0.012", "<×0.0001"]
-    assert benchmark._rate(None) == "—"
-    assert [benchmark._rate((v, "GB/s")) for v in (0.00001, 0.0123, 2.34, 123.4)] == \
+    assert tables._rate(None) == "—"
+    assert [tables._rate((v, "GB/s")) for v in (0.00001, 0.0123, 2.34, 123.4)] == \
         ["<0.001 GB/s", "0.012 GB/s", "2.3 GB/s", "123 GB/s"]
 
 
