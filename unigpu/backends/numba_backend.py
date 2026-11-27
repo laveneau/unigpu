@@ -22,7 +22,7 @@ import numpy as np
 
 from .. import lang
 from ..compiler.source import FunctionSource
-from ..core.cache import CompilationCache
+from ..core.cache import WeakCompilationCache
 from ..core.code import code_names, loaded_names, names_with_callees, referenced
 from ..core.device import Device, DeviceInfo, DeviceType, Platform
 from ..core.dims import Dim3
@@ -371,7 +371,7 @@ class KernelRebinder:
                 id(getattr(lang, name)): name for name in lang.PRIMITIVE_NAMES
                 if id(getattr(lang, name)) in _MODULE_ATTRIBUTES
                 or isinstance(getattr(module, name, None), type)}
-        self._device_functions = CompilationCache()
+        self._device_functions = WeakCompilationCache()
         self._in_progress: Set[int] = set()
 
     def kernel(self, kernel: KernelSpec) -> Any:
@@ -569,7 +569,7 @@ class NumbaDriver(Driver[NumbaBuffer, NumbaStream, NumbaEvent]):
         self.module = module
         self._limitations = limitations
         self._rebinder = KernelRebinder(module)
-        self._kernels = CompilationCache()
+        self._kernels = WeakCompilationCache()
         with self.activated():
             self._default = NumbaStream(self, module.default_stream())
 

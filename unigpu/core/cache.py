@@ -4,17 +4,28 @@ from __future__ import annotations
 
 import threading
 import weakref
+from abc import ABC, abstractmethod
 from typing import Any, Callable, Dict, Hashable, TypeVar
 
 Compiled = TypeVar("Compiled")
 
 
-class CompilationCache:
-    """Remember compilation results.
+class CompilationCache(ABC):
+    """Remember compilation results, per owner (a kernel) and per key."""
 
-    Entries are attached to the kernel through a weak reference: they
-    disappear with it.
-    """
+    @abstractmethod
+    def get_or_compile(self, owner: Any, key: Hashable,
+                       compile_: Callable[[], Compiled]) -> Compiled:
+        """Cached result for ``(owner, key)``, or ``compile_()`` on first use."""
+
+    @abstractmethod
+    def __len__(self) -> int:
+        """Number of results remembered."""
+
+
+class WeakCompilationCache(CompilationCache):
+    """Entries attached to their owner through a weak reference: they
+    disappear with it."""
 
     def __init__(self) -> None:
         self._entries: weakref.WeakKeyDictionary[Any, Dict[Hashable, Any]] = \
@@ -23,7 +34,6 @@ class CompilationCache:
 
     def get_or_compile(self, owner: Any, key: Hashable,
                        compile_: Callable[[], Compiled]) -> Compiled:
-        """Cached result for ``(owner, key)``, or ``compile_()`` on first use."""
         with self._lock:
             entries = self._entries.setdefault(owner, {})
             if key in entries:

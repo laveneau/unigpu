@@ -17,7 +17,7 @@ import numpy as np
 from ..compiler import translate
 from ..compiler.dialects.base import Dialect
 from ..compiler.interface import ParamSlot, SlotKind, TranslatedProgram
-from ..core.cache import CompilationCache
+from ..core.cache import WeakCompilationCache
 from ..core.driver import Driver, KernelSpec
 from ..core.families import BufferT, EventT, StreamT
 from ..core.launch import LaunchConfig
@@ -75,7 +75,7 @@ class TranslatingDriver(Driver[BufferT, StreamT, EventT]):
 
     def __init__(self, device: Device[Any]):
         super().__init__(device)
-        self._programs = CompilationCache()
+        self._programs = WeakCompilationCache()
         self._streams: weakref.WeakSet[StreamT] = weakref.WeakSet()
 
     # -- template method of the launch ------------------------------------------------------

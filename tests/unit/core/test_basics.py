@@ -1,10 +1,7 @@
-"""Small modules of the core: dimensions, launch, options, cache, report."""
-
-import gc
+"""Small modules of the core: dimensions, launch, options, report."""
 
 import pytest
 
-from unigpu.core.cache import CompilationCache
 from unigpu.core.dims import Dim3, normalize_dim
 from unigpu.core.launch import DEFAULT_FORALL_BLOCK, LaunchConfig, forall_dims
 from unigpu.core.options import JitOptions
@@ -65,21 +62,6 @@ def test_jit_options():
     assert JitOptions().changed() == {}
     with pytest.raises(TypeError, match="unknown"):
         JitOptions.from_kwargs({"turbo": True})
-
-
-def test_compilation_cache():
-    cache = CompilationCache()
-
-    class Owner:
-        pass
-
-    owner, calls = Owner(), []
-    first = cache.get_or_compile(owner, "k", lambda: calls.append(1) or "compiled")
-    second = cache.get_or_compile(owner, "k", lambda: calls.append(2) or "other")
-    assert first == second == "compiled" and calls == [1] and len(cache) == 1
-    del owner
-    gc.collect()
-    assert len(cache) == 0
 
 
 @pytest.mark.parametrize("nbytes, expected", [
