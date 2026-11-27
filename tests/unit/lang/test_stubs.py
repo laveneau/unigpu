@@ -1,0 +1,149 @@
+"""Language primitives: delegation to the active runtime and semantics of atomics."""
+
+import math
+import threading
+
+import numpy as np
+import pytest
+
+import unigpu as gpu
+from unigpu.core.dims import Dim3
+from unigpu.errors import KernelContextError
+from unigpu.lang import ATOMIC_UPDATES, Geometry, KernelRuntime, activated, current_runtime
+
+
+class RecordingRuntime(KernelRuntime):
+    """Fake runtime recording the calls."""
+
+    def __init__(self):
+        self.values = {Geometry.THREAD_IDX: Dim3(1, 2, 0), Geometry.BLOCK_IDX: Dim3(3, 1, 0),
+                       Geometry.BLOCK_DIM: Dim3(4, 5, 1), Geometry.GRID_DIM: Dim3(6, 7, 1)}
+        self.calls = []
+        self.lock = threading.Lock()
+
+    def geometry(self, kind):
+        return self.values[kind]
+
+    def syncthreads(self):
+        self.calls.append("sync")
+
+    def syncthreads_count(self, predicate):
+        self.calls.append(("count", predicate))
+        return 20 if predicate else 0
+
+    def shared_array(self, shape, dtype, site):
+        self.calls.append(("shared", shape, dtype, site))
+        return np.zeros(shape, dtype)
+
+    def dynamic_shared_array(self, dtype):
+        self.calls.append(("dynamic", dtype))
+        return np.zeros(4, dtype)
+
+    def local_array(self, shape, dtype):
+        self.calls.append(("local", shape, dtype))
+        return np.zeros(shape, dtype)
+
+    def atomic_update(self, ary, index, update):
+        with self.lock:
+            old = ary[index]
+            ary[index] = update(old)
+            return old
+
+
+@pytest.fixture
+def runtime():
+    rt = RecordingRuntime()
+    with activated(rt):
+        yield rt
+
+
+def test_primitives_require_a_kernel():
+    with pytest.raises(KernelContextError, match="kernel"):
+        current_runtime()
+    with pytest.raises(KernelContextError):
+        gpu.syncthreads()
+    assert repr(gpu.threadIdx) == "unigpu.threadIdx" and repr(gpu.atomic) == "unigpu.atomic"
+
+
+def test_activation_is_nested_and_restored():
+    outer, inner = RecordingRuntime(), RecordingRuntime()
+    with activated(outer):
+        with activated(inner):
+            assert current_runtime() is inner
+        assert current_runtime() is outer
+    with pytest.raises(KernelContextError):
+        current_runtime()
+
+
+def test_geometry(runtime):
+    assert (gpu.threadIdx.x, gpu.threadIdx.y, gpu.threadIdx.z) == (1, 2, 0)
+    assert gpu.blockIdx.x == 3 and gpu.blockDim.y == 5 and gpu.gridDim.x == 6
+    assert gpu.grid(1) == 3 * 4 + 1
+    assert gpu.grid(2) == (13, 1 * 5 + 2)
+    assert gpu.gridsize(1) == 24 and gpu.gridsize(3) == (24, 35, 1)
+
+
+def test_synchronization(runtime):
+    gpu.syncthreads()
+    assert gpu.syncthreads_count(1) == 20 and gpu.syncthreads_count(np.uint8(3)) == 20
+    assert gpu.syncthreads_and(1) == 1 and gpu.syncthreads_and(0) == 0
+    assert gpu.syncthreads_or(np.int64(2)) == 1 and gpu.syncthreads_or(0) == 0
+    assert runtime.calls[0] == "sync" and ("count", True) in runtime.calls
+
+
+@pytest.mark.parametrize("predicate", [True, np.bool_(False), 1.5, "oui"])
+@pytest.mark.parametrize("vote", [gpu.syncthreads_count, gpu.syncthreads_and,
+                                  gpu.syncthreads_or])
+def test_vote_predicates_must_be_integers_like_in_numba(runtime, vote, predicate):
+    with pytest.raises(TypeError, match=r"int\(condition\)"):
+        vote(predicate)
+
+
+def test_memory_namespaces(runtime):
+    tile = gpu.shared.array((2, 3), gpu.float32)
+    assert tile.shape == (2, 3)
+    kind, shape, dtype, site = runtime.calls[-1]
+    assert (kind, shape, dtype) == ("shared", (2, 3), np.float32) and site[0].co_name == \
+        "test_memory_namespaces"
+    gpu.shared.array(0, gpu.int32)
+    assert runtime.calls[-1] == ("dynamic", np.dtype(np.int32))
+    gpu.local.array(4, gpu.uint8)
+    assert runtime.calls[-1] == ("local", (4,), np.dtype(np.uint8))
+    frozen = gpu.const.array_like(np.arange(3))
+    with pytest.raises(ValueError):
+        frozen[0] = 1
+    assert dict(gpu.shared)["array"] is gpu.shared.array
+
+
+@pytest.mark.parametrize("op, old, value, new", [
+    ("add", 5, 3, 8), ("sub", 5, 3, 2), ("and_", 6, 3, 2), ("or_", 4, 1, 5), ("xor", 6, 3, 5),
+    ("exch", 5, 9, 9), ("max", 5, 9, 9), ("max", 5, 1, 5), ("min", 5, 1, 1),
+    ("inc", 3, 4, 4), ("inc", 4, 4, 0), ("dec", 0, 4, 4), ("dec", 7, 4, 4), ("dec", 3, 4, 2),
+])
+def test_atomic_semantics(runtime, op, old, value, new):
+    ary = np.array([old], np.int64)
+    assert getattr(gpu.atomic, op)(ary, 0, value) == old
+    assert ary[0] == new
+
+
+def test_nan_aware_atomics(runtime):
+    ary = np.array([np.nan, 1.0, 1.0])
+    gpu.atomic.nanmax(ary, 0, 2.0)
+    gpu.atomic.nanmax(ary, 1, np.nan)
+    gpu.atomic.nanmin(ary, 2, 0.5)
+    assert list(ary) == [2.0, 1.0, 0.5]
+    plain = np.array([np.nan])
+    gpu.atomic.max(plain, 0, 2.0)
+    assert math.isnan(plain[0])
+
+
+def test_compare_and_swap(runtime):
+    ary = np.array([0, 5])
+    assert gpu.atomic.cas(ary, 0, 0, 7) == 0 and ary[0] == 7
+    assert gpu.atomic.cas(ary, 1, 0, 7) == 5 and ary[1] == 5
+
+
+def test_atomic_table_matches_namespace():
+    names = {name for name, _ in gpu.atomic}
+    assert names == set(ATOMIC_UPDATES) | {"cas"}
+    assert gpu.atomic.add.__qualname__ == "atomic.add" and "atomic" in gpu.atomic.add.__doc__

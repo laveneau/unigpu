@@ -1,0 +1,63 @@
+// Stand-in for the <metal_stdlib> header: it lets clang++ check the *syntax*
+// (and the types) of the generated Metal code, without Apple's compiler.
+// The test removes the [[...]] attributes before compiling.
+#pragma once
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <algorithm>
+
+#define kernel
+#define device
+#define threadgroup
+#define thread
+#define constant const
+
+typedef unsigned int uint;
+typedef unsigned char uchar;
+typedef unsigned short ushort;
+typedef unsigned long ulong;
+typedef _Float16 half;
+struct uint3 { uint x, y, z; };
+
+namespace metal {
+using namespace std;
+
+enum class mem_flags : int { mem_none = 0, mem_device = 1, mem_threadgroup = 2 };
+inline mem_flags operator|(mem_flags a, mem_flags b) {
+    return static_cast<mem_flags>(static_cast<int>(a) | static_cast<int>(b));
+}
+inline void threadgroup_barrier(mem_flags) {}
+
+enum memory_order { memory_order_relaxed };
+struct atomic_int { int value; };
+struct atomic_uint { uint value; };
+
+template <class A> auto atomic_load_explicit(A* a, memory_order) { return a->value; }
+template <class A, class T> void atomic_store_explicit(A* a, T v, memory_order) { a->value = v; }
+#define UG_FETCH(name, expr) \
+    template <class A, class T> auto name(A* a, T v, memory_order) { \
+        auto old = a->value; a->value = (expr); return old; }
+UG_FETCH(atomic_fetch_add_explicit, old + v)
+UG_FETCH(atomic_fetch_sub_explicit, old - v)
+UG_FETCH(atomic_fetch_and_explicit, old & v)
+UG_FETCH(atomic_fetch_or_explicit, old | v)
+UG_FETCH(atomic_fetch_xor_explicit, old ^ v)
+UG_FETCH(atomic_fetch_max_explicit, old > v ? old : v)
+UG_FETCH(atomic_fetch_min_explicit, old < v ? old : v)
+UG_FETCH(atomic_exchange_explicit, v)
+template <class A, class T>
+bool atomic_compare_exchange_weak_explicit(A* a, T* expected, T desired, memory_order,
+                                           memory_order) {
+    if (a->value == *expected) { a->value = desired; return true; }
+    *expected = a->value;
+    return false;
+}
+
+template <class T, class U> T as_type(U value) {
+    static_assert(sizeof(T) == sizeof(U), "as_type: different sizes");
+    T result;
+    std::memcpy(&result, &value, sizeof(T));
+    return result;
+}
+}  // namespace metal
