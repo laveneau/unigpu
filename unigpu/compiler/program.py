@@ -11,13 +11,13 @@ import numpy as np
 from . import types as T
 from .context import FunctionRole
 from .dialects.base import Dialect
-from .function import FunctionSpec, FunctionTranslations, TranslatedFunction
+from .function import FunctionRequest, FunctionSpec, FunctionTranslations
 from .interface import KernelInterface, ProgramSource, TranslatedProgram
 from .intrinsics import IntrinsicRegistry
 from .naming import c_identifier, UniqueNames
+from .translated import ParamType, TranslatedFunction
 from .values import ArrayValue, CExpression, Expr, PointerArray
 
-ParamType = Union[T.ScalarType, T.ArrayType]
 Argument = Union[Expr, ArrayValue]
 
 
@@ -100,7 +100,7 @@ class ProgramBuilder(Program):
             return translated
         self._specializations[key] = None
         cname = self._names.unique(c_identifier(function.py_func.__name__))
-        translated = self._translate(FunctionSpec(function.py_func, param_types,
+        translated = self._translate(FunctionRequest(function.py_func, param_types,
                                                   FunctionRole.DEVICE, cname))
         self._specializations[key] = translated
         return translated
@@ -110,7 +110,7 @@ class ProgramBuilder(Program):
                          argtypes: Sequence[ParamType]) -> TranslatedProgram:
         """Translate the kernel ``py_func`` and assemble the complete program."""
         cname = self._names.unique(c_identifier(py_func.__name__))
-        kernel = self._translate(FunctionSpec(py_func, tuple(argtypes), FunctionRole.KERNEL,
+        kernel = self._translate(FunctionRequest(py_func, tuple(argtypes), FunctionRole.KERNEL,
                                               cname))
         interface = self.dialect.kernel_interface(kernel.kernel_parameters())
         return ProgramSource(self._assemble(kernel, interface), cname, interface.slots,

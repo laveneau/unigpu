@@ -9,106 +9,42 @@ more (fixed point); only the last pass produces the code.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Callable, ClassVar, Dict, List, Tuple, Type, Union
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Callable, ClassVar, Dict, Tuple, Type
 
 from ..errors import TranslationError
 from . import types as T
 from .context import (DeviceFunctionContext, FunctionContext, FunctionRole, KernelContext,
                       TranslationContext)
-from .dialects.base import DYNAMIC_SHARED, DYNAMIC_SHARED_BYTES, Dialect
-from .interface import CParameter, KernelInterface, KernelParameter, SlotKind
+from .dialects.base import DYNAMIC_SHARED_BYTES
 from .naming import c_identifier
 from .scope import SymbolTable
 from .source import ParsedSource
+from .translated import (DeviceFunctionCode, FunctionCode, KernelCode, ParamType,
+                         TranslatedFunction, shape_name)
 from .values import CExpression, PointerArray
 
 if TYPE_CHECKING:  # pragma: no cover
     from .program import Program
     from .translators import PassTranslators
 
-ParamType = Union[T.ScalarType, T.ArrayType]
-
 #: Maximum number of inference passes before giving up.
 MAX_PASSES = 32
 
 
-def shape_name(array_cname: str, dim: int) -> str:
-    """C name of the parameter holding the dimension ``dim`` of an array."""
-    return f"{array_cname}__shape{dim}"
+class FunctionSpec(ABC):
+    """Function to translate: a Python function, for parameter types, in a role,
+    under a C name."""
 
-
-@dataclass
-class TranslatedFunction:
-    """Translated function, ready to be assembled into a program."""
-
+    py_func: Callable[..., Any]
+    param_types: Tuple[ParamType, ...]
     role: FunctionRole
     cname: str
-    param_names: Tuple[str, ...]
-    param_types: Tuple[ParamType, ...]
-    return_type: Union[T.ScalarType, None]
-    body: List[str]
-    declarations: List[str]
-    local_variables: List[Tuple[str, T.ScalarType]]
-    helpers: List[str]
-    callees: List[TranslatedFunction] = field(default_factory=list)
-    uses_dynamic_shared: bool = False
-    uses_sync_counter: bool = False
-
-    def kernel_parameters(self) -> List[KernelParameter]:
-        """C parameters of the kernel, in ABI order."""
-        params: List[KernelParameter] = []
-        for index, (name, ty) in enumerate(zip(self.param_names, self.param_types)):
-            cname = c_identifier(name)
-            if isinstance(ty, T.ArrayType):
-                params.append(CParameter(SlotKind.BUFFER, cname, ty, index))
-                params.extend(CParameter(SlotKind.SHAPE, shape_name(cname, d), T.INT32,
-                                              index, d) for d in range(ty.ndim))
-            else:
-                params.append(CParameter(SlotKind.SCALAR, cname, ty, index))
-        if self.uses_dynamic_shared:
-            params.append(CParameter(SlotKind.DYNAMIC_SHARED, DYNAMIC_SHARED))
-            params.append(CParameter(SlotKind.DYNAMIC_SHARED_SIZE, DYNAMIC_SHARED_BYTES,
-                                          T.INT32))
-        return params
-
-    def render(self, dialect: Dialect, interface: Union[KernelInterface, None] = None) -> str:
-        """Complete C code of the function (signature, declarations, body)."""
-        if self.role is FunctionRole.KERNEL:
-            interface = interface or dialect.kernel_interface(self.kernel_parameters())
-            signature = dialect.kernel_signature(self.cname, interface.declarations)
-            prologue = list(interface.prologue)
-            if self.uses_sync_counter:
-                prologue.append(dialect.sync_counter_declaration())
-        else:
-            signature = dialect.device_signature(
-                "void" if self.return_type is None else dialect.ctype(self.return_type),
-                self.cname, self._device_declarations(dialect))
-            prologue = []
-        lines = [signature + " {"]
-        lines += ["    " + line for line in prologue + self.declarations]
-        lines += [f"    {dialect.ctype(ty)} {c_identifier(name)};"
-                  for name, ty in self.local_variables]
-        lines += self.body
-        lines.append("}")
-        return "\n".join(lines)
-
-    def _device_declarations(self, dialect: Dialect) -> List[str]:
-        declarations: List[str] = []
-        for name, ty in zip(self.param_names, self.param_types):
-            cname = c_identifier(name)
-            if isinstance(ty, T.ArrayType):
-                declarations.append(f"{dialect.pointer_type(ty)} {cname}")
-                declarations.extend(f"int {shape_name(cname, d)}" for d in range(ty.ndim))
-            else:
-                declarations.append(f"{dialect.ctype(ty)} {cname}")
-        return declarations + dialect.device_geometry_parameters()
 
 
 @dataclass(frozen=True)
-class FunctionSpec:
-    """Function to translate: a Python function, for parameter types, in a role,
-    under a C name."""
+class FunctionRequest(FunctionSpec):
+    """Request for the translation of a function."""
 
     py_func: Callable[..., Any]
     param_types: Tuple[ParamType, ...]
@@ -156,6 +92,9 @@ class FunctionTranslatorFactory(FunctionTranslations):
 
 class FunctionTranslator(FunctionTranslation):
     """Translate a Python function for given parameter types, by inference passes."""
+
+    CODES: ClassVar[Dict[FunctionRole, Type[FunctionCode]]] = {
+        FunctionRole.KERNEL: KernelCode, FunctionRole.DEVICE: DeviceFunctionCode}
 
     def __init__(self, spec: FunctionSpec, ctx: FunctionContext, translators: PassTranslators):
         self.spec = spec
@@ -212,8 +151,8 @@ class FunctionTranslator(FunctionTranslation):
 
     def _result(self) -> TranslatedFunction:
         state, spec = self.ctx.state, self.spec
-        return TranslatedFunction(
-            role=spec.role, cname=spec.cname, param_names=self.ctx.source.param_names,
+        return self.CODES[spec.role](
+            cname=spec.cname, param_names=self.ctx.source.param_names,
             param_types=spec.param_types, return_type=self.ctx.return_type,
             body=state.writer.lines, declarations=list(state.declarations),
             local_variables=[(n, v.ty) for n, v in self.ctx.scope.local_variables()],

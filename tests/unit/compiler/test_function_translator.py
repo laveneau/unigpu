@@ -8,13 +8,14 @@ import pytest
 
 from unigpu.compiler import function as module
 from unigpu.compiler import types as T
-from unigpu.compiler.context import FunctionContext, FunctionRole, PassState
+from unigpu.compiler.context import FunctionContext, FunctionRole, InferencePass
 from unigpu.compiler.dialects.base import DYNAMIC_SHARED_BYTES, Dialect
-from unigpu.compiler.function import (FunctionSpec, FunctionTranslation, FunctionTranslations,
+from unigpu.compiler.function import (FunctionRequest, FunctionTranslation, FunctionTranslations,
                                       FunctionTranslator, FunctionTranslatorFactory)
 from unigpu.compiler.program import Program
 from unigpu.compiler.scope import Scope, SymbolTable
 from unigpu.compiler.source import FunctionSource, ParsedSource
+from unigpu.compiler.translated import DeviceFunctionCode
 from unigpu.compiler.translators import PassTranslators
 from unigpu.compiler.values import ArrayValue
 from unigpu.errors import TranslationError
@@ -30,7 +31,7 @@ def a_function(a, n):
 
 
 def spec(*param_types, role=FunctionRole.DEVICE):
-    return FunctionSpec(a_function, tuple(param_types), role, "a_function_2")
+    return FunctionRequest(a_function, tuple(param_types), role, "a_function_2")
 
 
 def context(param_names=("a", "n"), assigned=(), supports_float64=True, passes=1):
@@ -40,9 +41,9 @@ def context(param_names=("a", "n"), assigned=(), supports_float64=True, passes=1
     source.error.side_effect = lambda message, node=None: TranslationError(message)
     ctx = mock_of(FunctionContext, source=source, scope=mock_of(Scope), return_type=T.INT32,
                   dialect=mock_of(Dialect, name="Metal", supports_float64=supports_float64),
-                  state=PassState())
+                  state=InferencePass())
     ctx.error.side_effect = source.error.side_effect
-    states = [PassState(changed=True) for _ in range(passes - 1)] + [PassState()]
+    states = [InferencePass(changed=True) for _ in range(passes - 1)] + [InferencePass()]
     ctx.start_pass.side_effect = lambda: setattr(ctx, "state", states.pop(0))
     return ctx
 
@@ -63,8 +64,8 @@ def test_the_body_is_translated_once_per_pass_until_the_types_are_fixed(translat
     assert translators.call_count == ctx.start_pass.call_count == 3
     translators.assert_called_with(ctx)
     translators.return_value.body.assert_called_with(BODY)
-    assert (translated.role, translated.cname, translated.return_type) == (
-        FunctionRole.DEVICE, "a_function_2", T.INT32)
+    assert isinstance(translated, DeviceFunctionCode)
+    assert (translated.cname, translated.return_type) == ("a_function_2", T.INT32)
     assert translated.param_names == ("a", "n") and translated.param_types == (ARRAY, T.INT32)
 
 

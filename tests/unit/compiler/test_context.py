@@ -5,8 +5,8 @@ import ast
 import pytest
 
 from unigpu.compiler import types as T
-from unigpu.compiler.context import (DeviceFunctionContext, FunctionContext, KernelContext,
-                                     PassState)
+from unigpu.compiler.context import (DeviceFunctionContext, FunctionContext, InferencePass,
+                                     KernelContext)
 from unigpu.compiler.dialects.base import Dialect
 from unigpu.compiler.intrinsics import IntrinsicRegistry
 from unigpu.compiler.program import Program
@@ -75,9 +75,9 @@ def test_the_return_type_widens_and_asks_for_one_more_pass(program):
     ctx = context(program, DeviceFunctionContext)
     assert ctx.return_type is None
     assert ctx.merge_return(CExpression("1", T.INT32, weak=True)) is T.INT32 and ctx.state.changed
-    ctx.state = PassState()
+    ctx.state = InferencePass()
     assert ctx.merge_return(CExpression("x", T.INT32)) is T.INT32 and ctx.state.changed
-    ctx.state = PassState()
+    ctx.state = InferencePass()
     assert ctx.merge_return(CExpression("y", T.INT32)) is T.INT32 and not ctx.state.changed
     assert ctx.merge_return(CExpression("z", T.FLOAT32)) is T.FLOAT32 and ctx.state.changed
 

@@ -19,7 +19,7 @@ from .values import Expr
 from .writer import CodeWriter
 
 if TYPE_CHECKING:  # pragma: no cover
-    from .function import TranslatedFunction
+    from .translated import TranslatedFunction
     from .intrinsics.registry import IntrinsicRegistry
     from .program import Program
 
@@ -31,9 +31,26 @@ class FunctionRole(enum.Enum):
     DEVICE = "device function"
 
 
-@dataclass
-class PassState:
+class PassState(ABC):
     """State of a translation pass (recreated at each inference pass)."""
+
+    writer: CodeWriter
+    declarations: List[str]
+    helpers: List[str]
+    callees: List[TranslatedFunction]
+    names: UniqueNames
+    changed: bool
+    binding_hint: Optional[str]
+    uses_dynamic_shared: bool
+    uses_sync_counter: bool
+    #: Variables already assigned (in textual order) and loop depth.
+    assigned: Set[str]
+    loop_depth: int
+
+
+@dataclass
+class InferencePass(PassState):
+    """State of one inference pass over the body of a function."""
 
     writer: CodeWriter = field(default_factory=CodeWriter)
     declarations: List[str] = field(default_factory=list)
@@ -44,7 +61,6 @@ class PassState:
     binding_hint: Optional[str] = None
     uses_dynamic_shared: bool = False
     uses_sync_counter: bool = False
-    #: Variables already assigned (in textual order) and loop depth.
     assigned: Set[str] = field(default_factory=set)
     loop_depth: int = 0
 
@@ -150,7 +166,7 @@ class TranslationContext(FunctionContext):
         self.program = program
         self.dialect = program.dialect
         self.registry = program.registry
-        self.state = PassState()
+        self.state = InferencePass()
         self.invariant_names = frozenset()
         self.return_type = None
         self._return_weak = False
@@ -164,7 +180,7 @@ class TranslationContext(FunctionContext):
         return self.state.writer
 
     def start_pass(self) -> None:
-        self.state = PassState(assigned=set(self.source.param_names))
+        self.state = InferencePass(assigned=set(self.source.param_names))
         self.scope.start_pass()
 
     def mark_assigned(self, name: str) -> None:

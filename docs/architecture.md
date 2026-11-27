@@ -109,7 +109,9 @@ ProgramBuilder ──► specialized device functions, constants, helper functio
   composition root, gives it `translators_of` and gives the builder its
   `IntrinsicRegistry`. The context depends on the role: `KernelContext` accepts
   the features of the kernel itself (shared arrays, synchronization), which
-  `DeviceFunctionContext` refuses.
+  `DeviceFunctionContext` refuses. The code of the function depends on it too:
+  `KernelCode` follows the ABI of the dialect, `DeviceFunctionCode` receives
+  the dimensions and the geometry (`compiler/translated.py`).
 * **Type inference**: a function is translated several times until no type
   changes (`s = 0` then `s += a[i]` gives a float). Literals are "weak":
   they take the type of the other operand.
