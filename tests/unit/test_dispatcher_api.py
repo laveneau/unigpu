@@ -9,8 +9,10 @@ import pytest
 
 import unigpu as gpu
 from unigpu.backends import numba_backend as nb
+from unigpu.backends.numba_backend import discovery
 from unigpu.backends.sim.analysis import uses_barrier
 from unigpu.compiler import types as T
+from unigpu.core.provider import BackendUnavailableError
 from unigpu.core.registry import PlatformRegistry
 from unigpu.core.session import Session, set_session
 from unigpu.dispatcher import ConfiguredKernel, ForAll
@@ -105,7 +107,7 @@ def test_backend_imports_succeed_when_the_package_exists(monkeypatch, numba_pack
     monkeypatch.setattr(numba_package, "hip", fake_hip, raising=False)
     assert nb.import_numba_hip() is fake_hip
     monkeypatch.setitem(sys.modules, "pyopencl", None)
-    with pytest.raises(nb.BackendUnavailableError, match="PyOpenCL"):
+    with pytest.raises(BackendUnavailableError, match="PyOpenCL"):
         opencl.import_pyopencl()
 
 
@@ -121,14 +123,14 @@ def test_numba_import_errors(monkeypatch, name, loader):
         return real_import(module, *args, **kwargs)
 
     monkeypatch.setattr(builtins, "__import__", failing_import)
-    with pytest.raises(nb.BackendUnavailableError, match="unusable"):
+    with pytest.raises(BackendUnavailableError, match="unusable"):
         loader()
 
 
 def test_numba_cuda_not_installed(monkeypatch, numba_package):
     monkeypatch.setitem(sys.modules, "numba.cuda", None)
     monkeypatch.delattr(numba_package, "cuda", raising=False)
-    with pytest.raises(nb.BackendUnavailableError, match="not installed"):
+    with pytest.raises(BackendUnavailableError, match="not installed"):
         nb.import_numba_cuda()
 
 
@@ -146,7 +148,7 @@ def test_total_memory_through_the_context():
     module = SimpleNamespace(gpus={3: Context()},
                              current_context=lambda: SimpleNamespace(
                                  get_memory_info=lambda: (1, 4096)))
-    assert nb._total_memory(module, SimpleNamespace(id=3)) == 4096
+    assert discovery._total_memory(module, SimpleNamespace(id=3)) == 4096
 
 
 def test_numba_inspect_returns_the_assembly(monkeypatch, numba_package):

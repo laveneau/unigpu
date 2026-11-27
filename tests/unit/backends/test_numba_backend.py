@@ -17,6 +17,7 @@ import unigpu as gpu
 from unigpu import shared as block_memory
 from unigpu import syncthreads, threadIdx
 from unigpu.backends import numba_backend as nb
+from unigpu.backends.numba_backend import discovery, imports
 from unigpu.core.launch import LaunchConfig
 from unigpu.errors import CompilationError, UnigpuError
 
@@ -68,9 +69,9 @@ def test_device_info_survives_attributes_refused_by_the_driver():
 
 
 def test_runtime_version_fallback():
-    assert nb._runtime_version(SimpleNamespace()) == "?"
+    assert discovery._runtime_version(SimpleNamespace()) == "?"
     module = SimpleNamespace(runtime=SimpleNamespace(get_version=lambda: (12, 4)))
-    assert nb._runtime_version(module) == "12.4"
+    assert discovery._runtime_version(module) == "12.4"
 
 
 @gpu.jit(device=True)
@@ -384,6 +385,6 @@ class TestWithTheCudaSimulator:
 
 
 def test_numpy_incompatibility_is_explained():
-    message = nb._explain(AttributeError("module 'numpy' has no attribute 'row_stack'"))
+    message = imports._explain(AttributeError("module 'numpy' has no attribute 'row_stack'"))
     assert "numpy<2.5" in message
-    assert nb._explain(RuntimeError("other")) == "other"
+    assert imports._explain(RuntimeError("other")) == "other"

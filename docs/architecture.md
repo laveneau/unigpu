@@ -272,9 +272,8 @@ yet. What remains, in the order in which it is done:
 * Collaborators created where they are used: `FunctionTranslator` creates its
   `FunctionSource`, `Scope` and `FunctionContext`, `ProgramBuilder` its
   `FunctionTranslator`s, none of them behind an interface.
-* `backends/numba_backend.py` holds five responsibilities (limitations of
-  numba-hip, import of numba, discovery, rewriting of the kernels, driver),
-  and `benchmark.py` three (measurements, tables, charts).
+* `benchmark.py` holds three responsibilities (measurements, tables,
+  charts).
 * Most of `tests/unit` tests several real units together (the translator
   through `translate()`, the backends on the simulator): these tests move to
   `tests/integration`, and unit tests are written for each class.
