@@ -6,7 +6,10 @@ The driver is split into three interfaces (interface segregation):
 * :class:`StreamManager`: streams, events, synchronization;
 * :class:`KernelExecutor`: kernel launch and inspection.
 
-Each backend provides a :class:`Driver` class that implements all of them.
+The first two share :class:`DeviceContext` (the device, and the stream that a
+value designates): device arrays depend on a :class:`MemoryManager`, streams
+and events on a :class:`StreamManager`. Each backend provides a
+:class:`Driver` class that implements all of them.
 """
 
 from __future__ import annotations
@@ -38,16 +41,36 @@ class KernelSpec(Protocol):
         """Argument types (declared signature or inferred types)."""
 
 
-class MemoryManager(ABC):
+class DeviceContext(ABC):
+    """What the memory and the streams of a driver share: the device, and the
+    stream that a value designates."""
+
+    @property
+    @abstractmethod
+    def device(self) -> Device:
+        """Device of the driver."""
+
+    @abstractmethod
+    def resolve_stream(self, stream: Any) -> Stream:
+        """Stream designated by ``stream`` (``0`` or ``None``: default stream)."""
+
+
+class MemoryManager(DeviceContext):
     """Memory allocation and transfers."""
 
     @abstractmethod
     def allocate(self, nbytes: int) -> Buffer:
         """Allocate a buffer of at least ``nbytes`` bytes."""
 
-    @abstractmethod
-    def resolve_stream(self, stream: Any) -> Stream:
-        """Stream designated by ``stream`` (``0`` or ``None``: default stream)."""
+    def own(self, array: DeviceArray) -> DeviceArray:
+        """Check that ``array`` was allocated by this manager.
+
+        :raises UnigpuError: otherwise.
+        """
+        if array.driver is not self:
+            raise UnigpuError(f"this array was allocated on {array.driver.device.key}, not on "
+                              f"{self.device.key}")
+        return array
 
     def device_array(self, shape: Any, dtype: Any = np.float64) -> DeviceArray:
         """Uninitialized array (``cuda.device_array``)."""
@@ -64,7 +87,7 @@ class MemoryManager(ABC):
         return array
 
 
-class StreamManager(ABC):
+class StreamManager(DeviceContext):
     """Streams, events and synchronization."""
 
     @property
@@ -101,7 +124,11 @@ class Driver(MemoryManager, StreamManager, KernelExecutor):
     """Complete driver of a device."""
 
     def __init__(self, device: Device):
-        self.device = device
+        self._device = device
+
+    @property
+    def device(self) -> Device:
+        return self._device
 
     def resolve_stream(self, stream: Any) -> Stream:
         if stream is None or (isinstance(stream, int) and stream == 0):
@@ -110,16 +137,6 @@ class Driver(MemoryManager, StreamManager, KernelExecutor):
             raise UnigpuError("this stream does not belong to device "
                               f"{self.device.key} (create it with unigpu.stream())")
         return stream
-
-    def own(self, array: DeviceArray) -> DeviceArray:
-        """Check that ``array`` was allocated by this driver.
-
-        :raises UnigpuError: otherwise.
-        """
-        if array.driver is not self:
-            raise UnigpuError(f"this array was allocated on {array.device.key}, not on "
-                              f"{self.device.key}")
-        return array
 
     def __repr__(self) -> str:
         return f"<{type(self).__name__} {self.device.key}>"

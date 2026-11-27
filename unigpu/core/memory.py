@@ -8,7 +8,8 @@ from typing import TYPE_CHECKING, Any, Optional, Tuple
 import numpy as np
 
 if TYPE_CHECKING:  # pragma: no cover
-    from .driver import Driver
+    from .device import Device
+    from .driver import MemoryManager
     from .streams import Stream
 
 #: Minimum allocated size (some drivers refuse empty buffers).
@@ -21,6 +22,9 @@ class Buffer(ABC):
     Data exchanged with the host are contiguous NumPy ``uint8`` arrays of
     :attr:`nbytes` bytes.
     """
+
+    #: size in bytes
+    nbytes: int
 
     def __init__(self, nbytes: int):
         self.nbytes = int(nbytes)
@@ -68,9 +72,16 @@ class DeviceArray:
 
     Always contiguous, in C order. Several arrays can share the same
     :class:`Buffer` (:meth:`reshape`, :meth:`ravel`, :meth:`view`).
+
+    :param driver: memory manager that allocated the buffer.
     """
 
-    def __init__(self, driver: Driver, buffer: Buffer, shape: Any, dtype: Any):
+    driver: MemoryManager
+    buffer: Buffer
+    shape: Tuple[int, ...]
+    dtype: np.dtype
+
+    def __init__(self, driver: MemoryManager, buffer: Buffer, shape: Any, dtype: Any):
         self.driver = driver
         self.buffer = buffer
         self.shape = _as_shape(shape)
@@ -106,7 +117,7 @@ class DeviceArray:
         return tuple(reversed(strides))
 
     @property
-    def device(self):
+    def device(self) -> Device:
         """Owning device."""
         return self.driver.device
 

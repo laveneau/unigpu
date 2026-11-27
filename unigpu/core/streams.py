@@ -16,15 +16,20 @@ from typing import TYPE_CHECKING, Any, Iterator, Optional
 from ..errors import UnigpuError
 
 if TYPE_CHECKING:  # pragma: no cover
-    from .driver import Driver
+    from .driver import StreamManager
 
 NANOSECONDS_PER_MILLISECOND = 1e6
 
 
 class Stream(ABC):
-    """Command queue of a device."""
+    """Command queue of a device.
 
-    def __init__(self, driver: Driver):
+    :param driver: stream manager that created it.
+    """
+
+    driver: StreamManager
+
+    def __init__(self, driver: StreamManager):
         self.driver = driver
 
     @abstractmethod
@@ -46,10 +51,16 @@ class Stream(ABC):
 class Event(ABC):
     """Marker in a stream.
 
+    :param driver: stream manager that created it.
     :param timing: is the event used to measure durations?
     """
 
-    def __init__(self, driver: Driver, timing: bool = True):
+    driver: StreamManager
+    timing: bool
+    #: has :meth:`record` been called?
+    recorded: bool
+
+    def __init__(self, driver: StreamManager, timing: bool = True):
         self.driver = driver
         self.timing = timing
         self.recorded = False
@@ -113,7 +124,7 @@ class HostTimestampEvent(TimestampEvent):
     :meth:`record` waits for the stream's commands, then reads the clock.
     """
 
-    def __init__(self, driver: Driver, timing: bool = True):
+    def __init__(self, driver: StreamManager, timing: bool = True):
         super().__init__(driver, timing)
         self._timestamp: Optional[int] = None
 

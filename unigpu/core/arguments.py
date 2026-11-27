@@ -9,7 +9,7 @@ from typing import Any, List, Sequence, Tuple
 import numpy as np
 
 from ..errors import LaunchError, UnigpuError, UnigpuPerformanceWarning
-from .driver import Driver
+from .driver import MemoryManager
 from .memory import DeviceArray
 from .streams import Stream
 
@@ -33,10 +33,11 @@ class PreparedArguments:
                 device.copy_to_host(host, stream)
 
 
-def prepare_arguments(driver: Driver, args: Sequence[Any], stream: Stream) -> PreparedArguments:
-    """Convert user arguments for ``driver``.
+def prepare_arguments(memory: MemoryManager, args: Sequence[Any],
+                      stream: Stream) -> PreparedArguments:
+    """Convert user arguments for the device of ``memory``.
 
-    * a :class:`DeviceArray` is passed as is (it must belong to the driver);
+    * a :class:`DeviceArray` is passed as is (it must belong to ``memory``);
     * a NumPy array is copied to the device, then copied back after the
       kernel (with a :class:`UnigpuPerformanceWarning`, as numba does);
     * a scalar is passed by value.
@@ -47,12 +48,12 @@ def prepare_arguments(driver: Driver, args: Sequence[Any], stream: Stream) -> Pr
     prepared = PreparedArguments([])
     for position, arg in enumerate(args):
         if isinstance(arg, DeviceArray):
-            prepared.values.append(driver.own(arg))
+            prepared.values.append(memory.own(arg))
         elif isinstance(arg, np.ndarray):
             warnings.warn("NumPy array passed directly to the kernel: it is copied to the "
                           "device and back to the host at every launch",
                           UnigpuPerformanceWarning, stacklevel=3)
-            device = driver.to_device(arg, stream)
+            device = memory.to_device(arg, stream)
             prepared.values.append(device)
             prepared.writebacks.append((arg, device))
         elif isinstance(arg, _SCALARS):

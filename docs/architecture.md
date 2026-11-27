@@ -109,7 +109,7 @@ ProgramBuilder ──► specialized device functions, constants, helper functio
 | **S**ingle responsibility | One module = one responsibility: `source.py` (reading the code), `scope.py` (symbols), `operators.py` (operators), `statements.py`, `expressions.py`, `program.py` (assembly), `report.py` (output of `detect()`), `arguments.py` (automatic transfers)... |
 | **O**pen/closed | Primitives are `Intrinsic` objects registered in an `IntrinsicRegistry`: new ones are added without modifying the translator. Backends are `PlatformProvider`s added to a list (`backends/__init__.py`). The execution strategies of the simulator (`SequentialBlock`, `ThreadedBlock`) are interchangeable. |
 | **L**iskov substitution | Every driver honours the `Driver` contract: the functional tests run exactly the same code on the simulator, OpenCL and CUDA. `OpenCLDialect` and `MetalDialect` can replace each other wherever a `Dialect` is expected. |
-| **I**nterface segregation | The driver is made of `MemoryManager`, `StreamManager` and `KernelExecutor`; the compiler only sees `py_func` of a kernel (`KernelSpec` protocol). |
+| **I**nterface segregation | The driver is made of `MemoryManager`, `StreamManager` and `KernelExecutor`; a `DeviceArray` and `prepare_arguments` only depend on a `MemoryManager`, streams and events on a `StreamManager`; the compiler only sees `py_func` of a kernel (`KernelSpec` protocol). |
 | **D**ependency inversion | The primitives (`lang`) depend on the `KernelRuntime` abstraction, not on the simulator. The session receives its `PlatformRegistry`; the providers receive their import function (`loader`), which makes it possible to test Metal without a Mac and HIP without an AMD GPU (`tests/fakes`). |
 
 ## DRY: what is written only once
@@ -219,8 +219,6 @@ code and its tests.
 The rules above are the target; the code does not follow them everywhere
 yet. What remains, in the order in which it is done:
 
-* `DeviceArray`, `Stream`, `Event` and `prepare_arguments` receive the whole
-  `Driver` instead of the interface they use (`MemoryManager`, `StreamManager`).
 * The OpenCL and Metal drivers read attributes of their own buffers, streams
   and platforms through the abstract types (`stream.queue`, `buffer.handle`):
   the interfaces need type parameters.
@@ -236,8 +234,11 @@ yet. What remains, in the order in which it is done:
 * Most of `tests/unit` tests several real units together (the translator
   through `translate()`, the backends on the simulator): these tests move to
   `tests/integration`, and unit tests are written for each class.
-* `mypy unigpu` reports 123 errors; the unit tests alone cover 95 % of the
-  code (the whole suite: 99 % of the lines and branches).
+* `mypy unigpu` still reports errors (the `typing` job of the CI lists them),
+  and the unit tests alone do not cover the whole code yet (the whole suite
+  covers 99 % of the lines and branches).
+* `DeviceArray`, the only realization of numba's `DeviceNDArray` API, has no
+  interface of its own: the tests of its clients mock the class itself.
 
 ## Tests
 
