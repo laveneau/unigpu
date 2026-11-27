@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable, Iterator, List, Optional, Sequence
+from typing import Any, Callable, Iterator, List, Optional, Sequence, Tuple
 
 import numpy as np
 
 from .compiler import DIALECTS
+from .compiler.dialects import Dialect
 from .compiler import types as T
 from .core.device import Device, DeviceType, Platform
 from .core.memory import DeviceArray
@@ -32,9 +33,16 @@ def to_device(obj: Any, stream: Any = 0, copy: bool = True,
     :param copy: if false, only allocate an array of the same shape and type.
     :param to: existing device array to copy into.
     """
-    if to is not None:
-        to.copy_to_device(obj, stream)
-        return to
+    return _copy_into(to, obj, stream) if to is not None else _new_array(obj, stream, copy)
+
+
+def _copy_into(to: DeviceArray, obj: Any, stream: Any) -> DeviceArray:
+    to.copy_to_device(obj, stream)
+    return to
+
+
+def _new_array(obj: Any, stream: Any, copy: bool) -> DeviceArray:
+    """Array of the shape and the type of ``obj``, holding a copy of it if ``copy``."""
     host = np.asarray(obj)
     if not copy:
         return _driver().device_array(host.shape, host.dtype)
@@ -48,9 +56,14 @@ def device_array(shape: Any, dtype: Any = np.float64, strides: Any = None,
     As in numba, the default type is ``float64``; only C order is
     supported.
     """
+    return _driver().device_array(shape, _in_c_order(dtype, strides, order))
+
+
+def _in_c_order(dtype: Any, strides: Any, order: str) -> Any:
+    """``dtype``, once checked that the layout asked is the C order."""
     if order != "C" or strides is not None:
         raise UnigpuError("only contiguous arrays in C order are supported")
-    return _driver().device_array(shape, dtype)
+    return dtype
 
 
 def device_array_like(ary: Any, stream: Any = 0) -> DeviceArray:
@@ -183,17 +196,25 @@ def translate(kernel: Any, *args: Any, target: str = "opencl") -> str:
     """
     from .compiler import translate as translate_program
 
+    dialect = _dialect(target)
+    argtypes = _argument_types(kernel, args, dialect.default_float)
+    return translate_program(kernel.py_func, argtypes, dialect).source
+
+
+def _dialect(target: str) -> Dialect:
+    """Dialect of ``target``, whose floats are ``float64`` by default."""
     try:
-        dialect_class = DIALECTS[target]
+        return DIALECTS[target](default_float=T.FLOAT64)
     except KeyError:
         raise ValueError(f"unknown target: {target!r} "
                          f"(targets: {', '.join(DIALECTS)})") from None
-    dialect = dialect_class(default_float=T.FLOAT64)
+
+
+def _argument_types(kernel: Any, args: Sequence[Any], default_float: Any) -> Tuple[Any, ...]:
+    """Types of the example arguments, otherwise of the first declared signature."""
     if args:
-        argtypes = kernel.argument_types(args, dialect.default_float)
-    elif kernel.signatures:
-        argtypes = kernel.signatures[0].args
-    else:
-        raise UnigpuError("translate(): give example arguments or declare a "
-                          "signature in @jit(...)")
-    return translate_program(kernel.py_func, argtypes, dialect).source
+        return kernel.argument_types(args, default_float)
+    if kernel.signatures:
+        return kernel.signatures[0].args
+    raise UnigpuError("translate(): give example arguments or declare a "
+                      "signature in @jit(...)")
