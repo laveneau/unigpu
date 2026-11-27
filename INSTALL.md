@@ -76,7 +76,8 @@ update of the code (`git pull`) needs no new installation. From PyPI,
 | none | `pip install -e .` | NumPy | the simulator, on any machine |
 | `opencl` | `pip install -e ".[opencl]"` | PyOpenCL | a GPU or CPU whose OpenCL driver is installed |
 | `opencl-cpu` | `pip install -e ".[opencl-cpu]"` | PyOpenCL + POCL | OpenCL on the CPU, without a driver: **Linux x86-64 only** (elsewhere, PyOpenCL alone) |
-| `cuda` | `pip install -e ".[cuda]"` | numba-cuda and the CUDA libraries | an NVIDIA GPU, on Windows or Linux |
+| `cuda` | `pip install -e ".[cuda]"` | numba-cuda and the CUDA 12 libraries | an NVIDIA GPU, on Windows or Linux |
+| `cuda13` | `pip install -e ".[cuda13]"` | numba-cuda and the CUDA 13 libraries | the same, when `nvidia-smi` shows `CUDA Version: 13.0` or newer (Colab) |
 | `hip` | `pip install -e ".[hip]"` | numba-hip | an AMD GPU, on Linux with ROCm |
 | `metal` | `pip install -e ".[metal]"` | PyObjC (Metal) | a Mac |
 | `metal-rubicon` | `pip install -e ".[metal-rubicon]"` | rubicon-objc | a Mac, or an iPad app with pip |

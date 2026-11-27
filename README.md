@@ -77,7 +77,8 @@ the processor.
 **Level 2: GPU.**
 
 ```bash
-pip install "unigpu[cuda]"     # NVIDIA: numba-cuda
+pip install "unigpu[cuda]"     # NVIDIA: numba-cuda (CUDA 12)
+pip install "unigpu[cuda13]"   # NVIDIA, driver for CUDA 13 (Colab): numba-cuda (CUDA 13)
 pip install "unigpu[hip]"      # AMD, with ROCm installed: numba-hip
 pip install "unigpu[opencl]"   # AMD, Intel, NVIDIA: PyOpenCL + the GPU's OpenCL driver
 pip install "unigpu[metal]"    # Mac: PyObjC Metal
@@ -99,8 +100,8 @@ before compiling. The `opencl` backend, with ROCm's OpenCL runtime, supports
 them on the same GPU.
 
 > **Tip**: Google Colab provides an NVIDIA GPU for free (*Runtime → Change
-> runtime type → GPU*). Installing unigpu with the `cuda` backend is then
-> enough: `pip install "unigpu[cuda]"`.
+> runtime type → GPU*). Installing unigpu with the CUDA backend is then
+> enough: `pip install "unigpu[cuda13]"` (Colab already has CUDA 13).
 
 ---
 

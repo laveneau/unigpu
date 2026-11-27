@@ -25,6 +25,8 @@ Documentation = "https://unigpu.pages.xlim.fr/unigpu/docs/api.html"
 [project.optional-dependencies]
 # numba-cuda 0.30 uses np.row_stack, removed from NumPy 2.5
 cuda = ["numba-cuda[cu12]", "numpy<2.5"]
+# The same with CUDA 13, for a driver that supports it (Colab): a GPU from Turing on
+cuda13 = ["numba-cuda[cu13]", "numpy<2.5"]
 # AMD GPUs, on a machine where ROCm is installed (numba-hip requires numba < 0.64).
 # numba-hip only exists for Linux x86-64: elsewhere, PyPI only has an empty 0.0.2 package
 hip = ["numba-hip>=0.2; sys_platform == 'linux'"]

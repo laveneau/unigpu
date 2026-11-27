@@ -57,7 +57,10 @@ pip install -e .                     # the simulator: enough to start
     ```
 
     numba-cuda brings the CUDA libraries it needs: there is no CUDA toolkit
-    to install.
+    to install. If `nvidia-smi` shows `CUDA Version: 13.0` or newer, the
+    `cuda13` option installs those of CUDA 13 instead:
+    `pip install -e ".[cuda13]"`. CUDA 13 needs a GPU from the Turing
+    generation (GeForce 16 and RTX 20) or newer.
 
 3. Optionally, OpenCL on the same GPU, provided by the same driver:
     `pip install -e ".[opencl]"`.
