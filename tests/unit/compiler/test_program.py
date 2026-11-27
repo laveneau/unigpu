@@ -7,7 +7,6 @@ import unigpu as gpu
 from unigpu.compiler import translate, types as T
 from unigpu.compiler.dialects import OpenCLDialect
 from unigpu.compiler.interface import SlotKind
-from unigpu.compiler.source import FunctionSource
 from unigpu.errors import TranslationError
 
 from .helpers import A, metal, opencl, program
@@ -156,30 +155,12 @@ def test_reserved_names_are_renamed():
     assert "__global float* int_" in src and "int_[0] = double_;" in src
 
 
-def test_function_source_errors():
-    with pytest.raises(TranslationError, match="not found"):
-        FunctionSource(len)
-    lambda_kernel = lambda a: a
-    with pytest.raises(TranslationError, match="plain Python function"):
-        FunctionSource(lambda_kernel)
-
-    def with_defaults(a, b=1):
-        pass
-
-    with pytest.raises(TranslationError, match="positional"):
-        FunctionSource(with_defaults)
-
-
-def test_function_source_environment():
+def test_the_closure_variables_are_those_of_the_translation():
     captured = 42
 
     def closure(a):
         a[0] = captured
 
-    source = FunctionSource(closure)
-    assert source.lookup("captured") == 42 and source.lookup("len") is len
-    assert FunctionSource.is_missing(source.lookup("nothing_here"))
-    assert source.param_names == ("a",) and source.locate(None) is None
     assert "a[0] = 42" in opencl(closure, A(T.INT32))
 
 

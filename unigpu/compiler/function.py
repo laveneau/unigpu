@@ -19,7 +19,7 @@ from .dialects.base import DYNAMIC_SHARED, DYNAMIC_SHARED_BYTES, Dialect
 from .interface import KernelInterface, KernelParameter, SlotKind
 from .naming import c_identifier
 from .scope import Scope
-from .source import FunctionSource
+from .source import ParsedSource
 from .values import ArrayValue, Expr
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -148,7 +148,7 @@ class FunctionTranslatorFactory(FunctionTranslations):
 
     def __call__(self, program: Program, spec: FunctionSpec) -> FunctionTranslation:
         dialect = program.dialect
-        ctx = FunctionContext(FunctionSource(spec.py_func), dialect, program=program,
+        ctx = FunctionContext(ParsedSource(spec.py_func), dialect, program=program,
                               registry=self.registry, role=spec.role,
                               scope=Scope(dialect.default_float))
         return FunctionTranslator(spec, ctx, self.translators)

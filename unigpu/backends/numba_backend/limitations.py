@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping, Optional, Set
 
 from ... import lang
-from ...compiler.source import FunctionSource
+from ...compiler.source import FunctionSource, ParsedSource
 from ...core.code import code_names, names_with_callees, referenced
 from ...core.driver import KernelSpec
 from ...errors import CompilationError, UnigpuError
@@ -60,7 +60,7 @@ def uses_dynamic_shared(function: Callable[..., Any], seen: Optional[Set[int]] =
         return False
     seen.add(id(function))
     try:
-        source = FunctionSource(function)
+        source = ParsedSource(function)
     except UnigpuError:
         pass
     else:

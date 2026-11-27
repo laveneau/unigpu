@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 from ... import lang
-from ...compiler.source import FunctionSource
+from ...compiler.source import FunctionSource, ParsedSource
 from ...errors import DivergentBarrierError, UnigpuError
 from ...lang.runtime import activated
 from ...lang.stubs import check_predicate
@@ -162,7 +162,7 @@ class CooperativeCompiler(BarrierCompiler):
 
     def _build(self, py_func: Callable[..., Any]) -> Callable[..., Any]:
         try:
-            source = FunctionSource(py_func)
+            source = ParsedSource(py_func)
         except UnigpuError as error:
             raise CooperativeUnavailableError(str(error)) from None
         namespace: Dict[str, Any] = dict(source.environment)

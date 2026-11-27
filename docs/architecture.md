@@ -283,11 +283,11 @@ yet. What remains, in the order in which it is done:
 * `mypy unigpu` still reports errors (the `typing` job of the CI lists them),
   and the unit tests alone do not cover the whole code yet (the whole suite
   covers 99 % of the lines and branches).
-* `check_clean_code.py` reports 53 classes without an interface (the value
-  objects, the classes of the compiler, of the simulator, of the
-  dispatcher...), 9 classes longer than 100 lines (`StatementTranslator`,
-  `Dialect`, `ExpressionTranslator`...), 83 functions longer than 10 lines
-  and 38 functions with more than 3 parameters.
+* `check_clean_code.py` still reports classes without an interface (value
+  objects, classes of the simulator and of the dispatcher...), classes longer
+  than 100 lines (`StatementTranslator`, `Dialect`, `ExpressionTranslator`...),
+  functions longer than 10 lines and functions with more than 3 parameters:
+  the `clean-code` job of the CI lists them.
 
 ## Tests
 

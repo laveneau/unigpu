@@ -8,7 +8,7 @@ import types
 from typing import Any, Callable, Dict, List, Set
 
 from ... import lang
-from ...compiler.source import FunctionSource
+from ...compiler.source import ParsedSource
 from ...core.cache import WeakCompilationCache
 from ...core.code import code_names, loaded_names, referenced
 from ...core.driver import KernelSpec
@@ -115,7 +115,7 @@ class KernelRebinder:
         their own, it refuses them (``Untyped global name 'shared'``).
         """
         try:
-            source = FunctionSource(py_func)
+            source = ParsedSource(py_func)
         except UnigpuError as error:
             names = ", ".join(sorted(namespaces.values()))
             raise UnigpuError(

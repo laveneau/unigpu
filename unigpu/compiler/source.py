@@ -6,22 +6,16 @@ import ast
 import builtins
 import inspect
 import textwrap
-from typing import Any, Callable, Dict, FrozenSet, Optional, Tuple
+from abc import ABC, abstractmethod
+from typing import Any, Callable, Dict, FrozenSet, List, Optional, Tuple
 
 from ..errors import SourceLocation, TranslationError
 
 _MISSING = object()
 
 
-class FunctionSource:
-    """Syntax tree, environment and error location of a function.
-
-    The environment (global variables of the module and closure variables)
-    is frozen when it is built, as numba does at compile time.
-
-    :raises TranslationError: if the source cannot be found or if the
-        signature uses unsupported parameters (``*args``, default values...).
-    """
+class FunctionSource(ABC):
+    """Syntax tree, environment and error location of a function to translate."""
 
     py_func: Callable[..., Any]
     name: str
@@ -31,6 +25,49 @@ class FunctionSource:
     environment: Dict[str, Any]
     param_names: Tuple[str, ...]
     assigned_names: FrozenSet[str]
+
+    @property
+    @abstractmethod
+    def body(self) -> List[ast.stmt]:
+        """Statements of the body of the function."""
+
+    @abstractmethod
+    def rebuild(self, tree: ast.FunctionDef, namespace: Dict[str, Any]) -> Callable[..., Any]:
+        """Function defined by ``tree`` (a rewritten copy of :attr:`tree`) in ``namespace``.
+
+        The decorators are dropped; the line numbers and the file name stay
+        those of the original source, which errors (and tracebacks) designate.
+
+        :raises SyntaxError: if the rewritten code is not valid Python.
+        """
+
+    @abstractmethod
+    def locate(self, node: Optional[ast.AST]) -> Optional[SourceLocation]:
+        """Position (file, line, function) of a node of the syntax tree."""
+
+    @abstractmethod
+    def error(self, message: str, node: Optional[ast.AST] = None) -> TranslationError:
+        """Build a :class:`TranslationError` located on ``node``."""
+
+    @abstractmethod
+    def lookup(self, name: str) -> Any:
+        """Value of a global, closure or built-in name; ``_MISSING`` otherwise."""
+
+    @staticmethod
+    def is_missing(value: Any) -> bool:
+        """True if :meth:`lookup` found nothing."""
+        return value is _MISSING
+
+
+class ParsedSource(FunctionSource):
+    """Source of a function read from its file, with its environment.
+
+    The environment (global variables of the module and closure variables)
+    is frozen when it is built, as numba does at compile time.
+
+    :raises TranslationError: if the source cannot be found or if the
+        signature uses unsupported parameters (``*args``, default values...).
+    """
 
     def __init__(self, py_func: Callable[..., Any]):
         self.py_func = py_func
@@ -74,18 +111,10 @@ class FunctionSource:
         return tuple(a.arg for a in args.args)
 
     @property
-    def body(self):
-        """Statements of the body of the function."""
+    def body(self) -> List[ast.stmt]:
         return self.tree.body
 
     def rebuild(self, tree: ast.FunctionDef, namespace: Dict[str, Any]) -> Callable[..., Any]:
-        """Function defined by ``tree`` (a rewritten copy of :attr:`tree`) in ``namespace``.
-
-        The decorators are dropped; the line numbers and the file name stay
-        those of the original source, which errors (and tracebacks) designate.
-
-        :raises SyntaxError: if the rewritten code is not valid Python.
-        """
         tree.decorator_list = []
         ast.increment_lineno(tree, self.firstline - 1)
         module = ast.fix_missing_locations(ast.Module(body=[tree], type_ignores=[]))
@@ -93,22 +122,14 @@ class FunctionSource:
         return namespace[tree.name]
 
     def locate(self, node: Optional[ast.AST]) -> Optional[SourceLocation]:
-        """Position (file, line, function) of a node of the syntax tree."""
         if node is None or not hasattr(node, "lineno"):
             return None
         return SourceLocation(self.filename, self.firstline + node.lineno - 1, self.name)
 
     def error(self, message: str, node: Optional[ast.AST] = None) -> TranslationError:
-        """Build a :class:`TranslationError` located on ``node``."""
         return TranslationError(message, self.locate(node))
 
     def lookup(self, name: str) -> Any:
-        """Value of a global, closure or built-in name; ``_MISSING`` otherwise."""
         if name in self.environment:
             return self.environment[name]
         return getattr(builtins, name, _MISSING)
-
-    @staticmethod
-    def is_missing(value: Any) -> bool:
-        """True if :meth:`lookup` found nothing."""
-        return value is _MISSING
