@@ -35,6 +35,8 @@ class Session:
     :param environ: environment read for ``UNIGPU_DEVICE``.
     """
 
+    registry: PlatformRegistry
+
     def __init__(self, registry: PlatformRegistry,
                  environ: Optional[Mapping[str, str]] = None):
         self.registry = registry

@@ -129,6 +129,8 @@ gpu.select_device(2)                 # rank in gpu.list_devices()
 
 with gpu.gpus[1]:                    # temporarily (like "with cuda.gpus[1]:")
     ...
+with gpu.device_scope(device):       # the same, for a Device of gpu.list_devices()
+    ...
 ```
 
 The environment works too: `UNIGPU_DEVICE=sim python lab1.py`.

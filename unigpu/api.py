@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Iterator, List, Optional, Sequence
+from typing import Any, Callable, Iterator, List, Optional, Sequence
 
 import numpy as np
 
@@ -12,7 +12,8 @@ from .core.device import Device, DeviceType, Platform
 from .core.memory import DeviceArray
 from .core.registry import DeviceSpec
 from .core.report import describe
-from .core.session import get_session
+from .core.scope import DeviceScope
+from .core.session import Session, get_session
 from .core.streams import Event, Stream, event_elapsed_time  # noqa: F401 (re-export)
 from .errors import DeviceNotFoundError, UnigpuError
 
@@ -129,33 +130,44 @@ def detect() -> bool:
     return True
 
 
+def device_scope(device: Device) -> DeviceScope:
+    """``with device_scope(device):`` makes ``device`` current inside the block."""
+    return DeviceScope(device, get_session())
+
+
 class DeviceList(Sequence):
     """List of devices (``cuda.gpus``); ``gpus.current`` is the current device.
 
-    ``with gpus[1]:`` temporarily makes device 1 the current one.
+    Each element is a :class:`DeviceScope`: ``with gpus[1]:`` temporarily
+    makes device 1 the current one, ``gpus[1].name`` is the name of the device.
+
+    :param session: gives the session whose devices are listed.
     """
 
-    def _devices(self) -> List[Device]:
-        return list_devices()
+    def __init__(self, session: Callable[[], Session]):
+        self._session = session
 
-    def __getitem__(self, index):
-        return self._devices()[index]
+    def _devices(self) -> List[Device]:
+        return self._session().registry.list_devices()
+
+    def __getitem__(self, index: int) -> DeviceScope:  # type: ignore[override]
+        return DeviceScope(self._devices()[index], self._session())
 
     def __len__(self) -> int:
         return len(self._devices())
 
-    def __iter__(self) -> Iterator[Device]:
-        return iter(self._devices())
+    def __iter__(self) -> Iterator[DeviceScope]:
+        return (DeviceScope(device, self._session()) for device in self._devices())
 
     @property
     def current(self) -> Device:
-        return get_current_device()
+        return self._session().current_device()
 
     def __repr__(self) -> str:
         return f"<DeviceList {self._devices()!r}>"
 
 
-gpus = DeviceList()
+gpus = DeviceList(get_session)
 
 
 # ---------------------------------------------------------------------------

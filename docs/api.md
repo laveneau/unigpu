@@ -255,9 +255,14 @@ Current device (chosen automatically on first use).
 
 List of devices (``cuda.gpus``); ``gpus.current`` is the current device.
 
-``with gpus[1]:`` temporarily makes device 1 the current one.
+Each element is a :class:`DeviceScope`: ``with gpus[1]:`` temporarily
+makes device 1 the current one, ``gpus[1].name`` is the name of the device.
 
 Members: `gpus.count`, `gpus.current`, `gpus.index`
+
+### `device_scope(device)`
+
+``with device_scope(device):`` makes ``device`` current inside the block.
 
 ### `detect()`
 
@@ -279,10 +284,7 @@ A vendor's implementation, grouping devices.
 
 ### `Device`
 
-Compute device.
-
-Usable as a context manager to make it the current device temporarily
-(like ``with numba.cuda.gpus[1]:``).
+Compute device (``with gpus[1]:`` makes it current: :class:`DeviceScope`).
 
 * `id` — Rank of the device within its platform (numba's ``device.id``).
 * `name`

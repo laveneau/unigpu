@@ -75,7 +75,7 @@ def test_arrays_cannot_cross_devices(device):
     others = [d for d in gpu.list_devices() if d is not device]
     if not others:
         pytest.skip("a single device")
-    with others[0]:
+    with gpu.device_scope(others[0]):
         foreign = gpu.device_array(4, np.float32)
     with pytest.raises(gpu.UnigpuError, match="allocated on"):
         K.vadd[1, 4](foreign, foreign, foreign)

@@ -6,7 +6,8 @@ from unigpu import __version__
 from unigpu.core.device import DeviceType
 from unigpu.core.registry import PlatformRegistry
 from unigpu.core.report import describe
-from unigpu.core.session import DEVICE_ENVIRONMENT_VARIABLE, Session, get_session, set_session
+from unigpu.core.scope import DeviceScope
+from unigpu.core.session import DEVICE_ENVIRONMENT_VARIABLE, Session, get_session
 from unigpu.errors import DeviceNotFoundError
 
 from fakes.platforms import BrokenProvider, FakeDevice, FakePlatform, FakeProvider
@@ -175,12 +176,10 @@ class TestSession:
         session.close()
         assert session.driver() is not driver
 
-    def test_device_context_manager_uses_the_global_session(self, isolated_session):
+    def test_the_session_is_the_stack_of_the_current_devices(self):
         session = Session(make_registry(), environ={})
-        set_session(session)
-        assert get_session() is session
         device = session.registry.find("sim")
-        with device as entered:
+        with DeviceScope(device, session) as entered:
             assert entered is device and session.current_device() is device
         assert session.current_device().key == "opencl:0:1"
 

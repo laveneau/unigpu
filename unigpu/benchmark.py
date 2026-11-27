@@ -150,7 +150,7 @@ def run(case: Case, sizes: Optional[Sequence[int]] = None, *, device: Optional[D
     """
     device = device or api.get_current_device()
     chosen = case.sizes_for(device, limit) if sizes is None else list(sizes)
-    with device:
+    with api.device_scope(device):
         return [_measure(case, size, device, repeats, budget_ms) for size in chosen]
 
 

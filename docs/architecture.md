@@ -268,8 +268,7 @@ yet. What remains, in the order in which it is done:
 * Collaborators created where they are used: `FunctionTranslator` creates its
   `Scope`, `StatementTranslator` and `ExpressionTranslator` (which creates
   its `OperatorLowering`), none of them behind an interface; `GridExecutor`
-  creates its `CooperativeCompiler`; `Device` (as a context manager) fetches
-  the global session.
+  creates its `CooperativeCompiler`.
 * `backends/numba_backend.py` holds five responsibilities (limitations of
   numba-hip, import of numba, discovery, rewriting of the kernels, driver),
   and `benchmark.py` three (measurements, tables, charts).

@@ -261,7 +261,7 @@ def run_checks(device: Device, checks: Sequence[Callable[[], None]] = CHECKS,
     """Run ``checks`` on ``device`` and print one line per check."""
     out(f"Self-test of {device.name} [{device.key}]")
     results = []
-    with device:
+    with api.device_scope(device):
         for check in checks:
             title = (check.__doc__ or check.__name__).strip().splitlines()[0].replace("``", "")
             begin = time.perf_counter()

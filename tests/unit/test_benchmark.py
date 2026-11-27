@@ -119,15 +119,12 @@ def test_repetitions_stop_at_the_budget():
 
 
 class BrokenDevice:
-    """Device whose driver fails as soon as it is made current."""
+    """Device whose driver cannot be created."""
 
     name, device_type = "broken GPU", DeviceType.GPU
 
-    def __enter__(self):
+    def create_driver(self):
         raise RuntimeError("missing driver")
-
-    def __exit__(self, *exc_info):
-        return False
 
 
 def test_compare_runs_every_device_and_reports_failures(sim_device, monkeypatch):

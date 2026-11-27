@@ -19,7 +19,7 @@ def test_print_in_simulator(sim_device, capsys):
 
 @requires_opencl
 def test_print_in_opencl(capfd):
-    with devices_of("opencl")[0]:
+    with gpu.device_scope(devices_of("opencl")[0]):
         K.print_values[1, 2](np.array([1.5, 2.5], np.float32))
         gpu.synchronize()
     output = capfd.readouterr().out

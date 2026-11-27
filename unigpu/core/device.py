@@ -105,11 +105,7 @@ class Platform(ABC):
 
 
 class Device(ABC, Generic[PlatformT]):
-    """Compute device.
-
-    Usable as a context manager to make it the current device temporarily
-    (like ``with numba.cuda.gpus[1]:``).
-    """
+    """Compute device (``with gpus[1]:`` makes it current: :class:`DeviceScope`)."""
 
     def __init__(self, platform: PlatformT, index: int, info: DeviceInfo):
         self.platform = platform
@@ -153,15 +149,6 @@ class Device(ABC, Generic[PlatformT]):
             raise DeviceMemoryError(
                 f"cannot allocate {format_bytes(nbytes)} on {self.name}: its driver allows "
                 f"at most {format_bytes(limit)} per array")
-
-    def __enter__(self) -> Device[PlatformT]:
-        from .session import get_session
-        get_session().push(self)
-        return self
-
-    def __exit__(self, *exc_info) -> None:
-        from .session import get_session
-        get_session().pop()
 
     def __repr__(self) -> str:
         return f"<Device {self.key} {self.name!r} ({self.device_type.label})>"

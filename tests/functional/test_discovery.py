@@ -42,12 +42,15 @@ def test_select_device_by_name_index_type_and_object():
 
 def test_gpus_list_and_context_manager():
     assert len(gpu.gpus) == len(gpu.list_devices())
-    assert list(gpu.gpus) == gpu.list_devices()
+    assert [scope.device for scope in gpu.gpus] == gpu.list_devices()
     sim = gpu.list_devices(gpu.DeviceType.SIMULATOR)[0]
-    other = gpu.select_device(gpu.gpus[0])
-    with sim:
-        assert gpu.gpus.current is sim
+    other = gpu.select_device(gpu.gpus[0].device)
+    with gpu.gpus[gpu.list_devices().index(sim)] as entered:
+        assert entered is sim and gpu.gpus.current is sim
     assert gpu.gpus.current is other
+    with gpu.device_scope(sim):
+        assert gpu.get_current_device() is sim
+    assert gpu.gpus[0].name == gpu.list_devices()[0].name
     assert "DeviceList" in repr(gpu.gpus)
 
 

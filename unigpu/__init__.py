@@ -32,7 +32,8 @@ Example ::
 """
 
 from .api import (
-    DeviceList, close, default_stream, detect, device_array, device_array_like, event,
+    DeviceList, close, default_stream, detect, device_array, device_array_like, device_scope,
+    event,
     event_elapsed_time, get_current_device, get_platforms, gpus, is_available, list_devices,
     select_device, stream, synchronize, to_device, translate,
 )
@@ -65,8 +66,8 @@ __all__ = [
     "default_stream", "event", "event_elapsed_time", "Stream", "Event",
     # platforms and devices
     "get_platforms", "list_devices", "select_device", "get_current_device", "gpus",
-    "DeviceList", "detect", "is_available", "close", "Platform", "Device", "DeviceInfo",
-    "DeviceType",
+    "DeviceList", "device_scope", "detect", "is_available", "close", "Platform", "Device",
+    "DeviceInfo", "DeviceType",
     # errors
     "UnigpuError", "DeviceNotFoundError", "KernelContextError", "LaunchError",
     "DeviceMemoryError", "TranslationError", "CompilationError", "DivergentBarrierError",
