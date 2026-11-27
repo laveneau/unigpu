@@ -9,6 +9,7 @@ from ...core.device import Device, DeviceInfo, DeviceType, Platform
 from ...core.dims import Dim3
 from ...core.provider import PlatformProvider
 from .driver import SimDriver
+from .executor import GridExecutor
 
 #: Limits of the simulator (those of a common NVIDIA GPU).
 MAX_THREADS_PER_BLOCK = 1024
@@ -27,7 +28,7 @@ class SimDevice(Device["SimPlatform"]):
     """The CPU, seen as a simulated GPU."""
 
     def create_driver(self) -> SimDriver:
-        return SimDriver(self)
+        return SimDriver(self, GridExecutor())
 
 
 class SimPlatform(Platform):

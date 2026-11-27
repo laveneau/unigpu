@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import itertools
 import threading
+from abc import ABC, abstractmethod
 from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
 
 from ...core.dims import Dim3
@@ -96,7 +97,15 @@ class ThreadedBlock(BlockStrategy):
         return threads
 
 
-class GridExecutor:
+class GridRunner(ABC):
+    """Runs a kernel on the whole grid of a launch."""
+
+    @abstractmethod
+    def run(self, kernel: Callable[..., Any], config: LaunchConfig, args: Sequence[Any]) -> None:
+        """Run ``kernel`` on the whole grid of ``config``."""
+
+
+class GridExecutor(GridRunner):
     """Run a complete launch, block by block.
 
     :param compiler: cooperative rewriting of kernels with barriers (shared, cached).
@@ -115,7 +124,6 @@ class GridExecutor:
             return kernel, ThreadedBlock()
 
     def run(self, kernel: Callable[..., Any], config: LaunchConfig, args: Sequence[Any]) -> None:
-        """Run ``kernel`` on the whole grid of ``config``."""
         body, strategy = self.plan(kernel)
         atomic_lock = threading.Lock()
         threads = _thread_indices(config.blockdim)

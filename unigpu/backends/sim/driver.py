@@ -12,7 +12,7 @@ from ...core.launch import LaunchConfig
 from ...core.memory import Buffer, DeviceArray
 from ...core.streams import HostTimestampEvent, Stream
 from .checked import checked
-from .executor import GridExecutor
+from .executor import GridRunner
 
 if TYPE_CHECKING:  # pragma: no cover
     from ...core.device import Device
@@ -27,6 +27,9 @@ class SimStream(Stream["SimDriver"]):
 
 class SimBuffer(Buffer[SimStream]):
     """Buffer in host memory."""
+
+    #: the bytes of the buffer.
+    data: np.ndarray
 
     def __init__(self, nbytes: int):
         super().__init__(nbytes)
@@ -47,12 +50,15 @@ SimEvent = HostTimestampEvent["SimDriver", SimStream]
 
 
 class SimDriver(Driver[SimBuffer, SimStream, SimEvent]):
-    """Simulator driver."""
+    """Simulator driver.
 
-    def __init__(self, device: Device[Any]):
+    :param runner: runs the kernels in Python.
+    """
+
+    def __init__(self, device: Device[Any], runner: GridRunner):
         super().__init__(device)
         self._default_stream = SimStream(self)
-        self._executor = GridExecutor()
+        self._runner = runner
 
     def allocate(self, nbytes: int) -> SimBuffer:
         return SimBuffer(nbytes)
@@ -68,7 +74,7 @@ class SimDriver(Driver[SimBuffer, SimStream, SimEvent]):
         return SimEvent(self, timing)
 
     def launch(self, kernel: KernelSpec, config: LaunchConfig, args: Sequence[Any]) -> None:
-        self._executor.run(kernel.py_func, config, [self._kernel_value(a) for a in args])
+        self._runner.run(kernel.py_func, config, [self._kernel_value(a) for a in args])
 
     def inspect(self, kernel: KernelSpec, args: Sequence[Any]) -> str:
         return inspect.getsource(kernel.py_func)
