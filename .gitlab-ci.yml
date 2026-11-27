@@ -41,6 +41,19 @@ typing:
   script:
     - mypy unigpu
 
+# Rules of clean code (docs/architecture.md): classes behind an interface,
+# small classes and functions. Allowed to fail until they are all followed.
+clean-code:
+  stage: test
+  image: python:3.12
+  allow_failure: true
+  script:
+    - python tests/tools/check_clean_code.py --strict > clean-code-report.json
+  artifacts:
+    when: always
+    paths:
+      - clean-code-report.json
+
 # Whole test suite: simulator, OpenCL on the CPU (POCL), CUDA through numba's
 # simulator, generated OpenCL C and Metal code checked by clang.
 tests:

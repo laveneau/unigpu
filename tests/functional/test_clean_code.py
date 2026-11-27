@@ -1,0 +1,100 @@
+"""The checker of the rules of clean code (tests/tools/check_clean_code.py)."""
+
+import sys
+import textwrap
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import check_clean_code as checker
+
+
+def report_of(tmp_path, source):
+    path = tmp_path / "module.py"
+    path.write_text(textwrap.dedent(source), encoding="utf-8")
+    return checker.check([str(path)])
+
+
+def names(entries):
+    return [entry.split(" ", 1)[1] for entry in entries]
+
+
+def test_interfaces_and_their_realizations_are_accepted(tmp_path):
+    report = report_of(tmp_path, """
+        from abc import ABC, abstractmethod
+        from typing import Protocol
+
+        class Interface(ABC):
+            @abstractmethod
+            def run(self): ...
+
+        class Realization(Interface):
+            def run(self): ...
+
+        class Derived(Realization): ...
+
+        class Callable_(Protocol):
+            def __call__(self): ...
+
+        class Alone: ...
+
+        class Data(dict): ...
+    """)
+    assert names(report["without_interface"]) == ["Alone", "Data"]
+
+
+def test_long_classes_are_reported(tmp_path):
+    body = "\n".join(f"    a{i} = {i}" for i in range(checker.MAX_CLASS_LINES))
+    report = report_of(tmp_path, f"class Long:\n{body}\n\nclass Short:\n    a = 1\n")
+    assert names(report["long_classes"]) == [f"Long ({checker.MAX_CLASS_LINES + 1} lines)"]
+
+
+def test_the_body_of_functions_is_measured_without_the_docstring(tmp_path):
+    lines = "\n".join(f"    a{i} = {i}" for i in range(checker.MAX_FUNCTION_LINES))
+    report = report_of(tmp_path, f'''
+def fits():
+    """A docstring
+    on two lines."""
+{lines}
+
+def too_long():
+{lines}
+    return 0
+
+def empty():
+    """Only a docstring."""
+''')
+    assert names(report["long_functions"]) == [
+        f"too_long ({checker.MAX_FUNCTION_LINES + 1} lines)"]
+
+
+def test_parameters_are_counted_without_self_and_cls(tmp_path):
+    report = report_of(tmp_path, """
+        class A:
+            def method(self, a, b, c): ...
+
+            @classmethod
+            def build(cls, a, b, c): ...
+
+        def function(a, b, *, c, d): ...
+
+        def positional(a, b, /, c, d): ...
+    """)
+    assert names(report["many_parameters"]) == [
+        "function (4 parameters)", "positional (4 parameters)"]
+
+
+@pytest.mark.parametrize("strict, expected", [(False, 0), (True, 1)])
+def test_strict_mode_fails_when_a_rule_is_broken(tmp_path, capsys, strict, expected):
+    path = tmp_path / "module.py"
+    path.write_text("class Alone: ...\n", encoding="utf-8")
+    assert checker.main([str(path), *(["--strict"] if strict else [])]) == expected
+    assert capsys.readouterr().err.strip() == "1 without_interface"
+
+
+def test_clean_code_passes_in_strict_mode(tmp_path, capsys):
+    path = tmp_path / "module.py"
+    path.write_text("def small(a):\n    return a\n", encoding="utf-8")
+    assert checker.main([str(path), "--strict"]) == 0
+    assert capsys.readouterr().err.strip() == "clean"
