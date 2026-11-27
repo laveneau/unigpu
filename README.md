@@ -346,7 +346,7 @@ ruff check .
 * Every kernel of the project (tests, self-test, examples, benchmarks) is
   compiled to PTX by numba-cuda's real compiler, without a GPU, when
   numba-cuda is installed (`tests/tools/check_cuda_ptx.py`).
-* The generated OpenCL C code is compiled by `clang -cl-std=CL1.2 -Werror`.
+* The generated OpenCL C code is compiled by `clang -cl-std=CL1.2 -target spir64 -Werror`.
   The generated Metal code is compiled by `clang++` against a stand-in
   `<metal_stdlib>` header, which checks syntax and types without a Mac.
 * The Metal backend is tested with fake PyObjC and rubicon-objc/objc_util

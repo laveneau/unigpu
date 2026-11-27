@@ -1,6 +1,6 @@
 """clang check of the syntax of the generated OpenCL C and Metal code.
 
-The OpenCL C code is compiled with ``clang -x cl -cl-std=CL1.2``. The Metal
+The OpenCL C code is compiled with ``clang -x cl -cl-std=CL1.2 -target spir64``. The Metal
 code is compiled as C++17 with a stand-in ``<metal_stdlib>`` header
 (``tests/fakes/metal_include``): the ``[[...]]`` attributes are removed, the
 rest (types, qualifiers, atomics, ``as_type``...) is checked. This validates
@@ -36,7 +36,9 @@ def _compile(command, source: str, suffix: str, tmp_path: Path) -> None:
 def test_opencl_c_compiles(name, tmp_path):
     kernel, args = TRANSLATION_CASES[name]
     source = gpu.translate(kernel, *args, target="opencl")
-    _compile([CLANG, "-x", "cl", "-cl-std=CL1.2", "-fsyntax-only", "-Werror",
+    # A fixed target: the OpenCL extensions that clang accepts (cl_khr_fp64,
+    # cl_khr_fp16...) depend on it; SPIR accepts all of them, on any host.
+    _compile([CLANG, "-x", "cl", "-cl-std=CL1.2", "-target", "spir64", "-fsyntax-only", "-Werror",
               "-Wno-unused-variable", "-Xclang", "-finclude-default-header"],
              source, ".cl", tmp_path)
 
