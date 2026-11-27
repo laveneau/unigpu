@@ -1,0 +1,56 @@
+"""The "unigpu" platform: the CPU simulator, available everywhere without dependencies."""
+
+from __future__ import annotations
+
+import os
+from typing import List
+
+from ...core.device import Device, DeviceInfo, DeviceType, Platform
+from ...core.dims import Dim3
+from ...core.provider import PlatformProvider
+from .driver import SimDriver
+
+#: Limits of the simulator (those of a common NVIDIA GPU).
+MAX_THREADS_PER_BLOCK = 1024
+MAX_BLOCK_DIMS = Dim3(1024, 1024, 64)
+SHARED_MEMORY_PER_BLOCK = 48 * 1024
+
+
+def _physical_memory() -> int:
+    try:
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except (AttributeError, ValueError, OSError):
+        return 0
+
+
+class SimDevice(Device):
+    """The CPU, seen as a simulated GPU."""
+
+    def create_driver(self) -> SimDriver:
+        return SimDriver(self)
+
+
+class SimPlatform(Platform):
+    """Platform of the simulator (a single device)."""
+
+    def __init__(self):
+        super().__init__("sim", 0, "unigpu simulator", "unigpu", "Python")
+
+    def _discover_devices(self) -> List[Device]:
+        info = DeviceInfo(
+            name="CPU simulator (Python)", vendor="unigpu",
+            device_type=DeviceType.SIMULATOR, compute_units=os.cpu_count() or 1,
+            max_threads_per_block=MAX_THREADS_PER_BLOCK, max_block_dims=MAX_BLOCK_DIMS,
+            shared_memory_per_block=SHARED_MEMORY_PER_BLOCK, global_memory=_physical_memory(),
+            supports_float64=True, driver_version="simulator")
+        return [SimDevice(self, 0, info)]
+
+
+class SimProvider(PlatformProvider):
+    """Provide the platform of the simulator (always available)."""
+
+    backend = "sim"
+    label = "CPU simulator (pure Python, no dependency)"
+
+    def _discover_platforms(self) -> List[Platform]:
+        return [SimPlatform()]

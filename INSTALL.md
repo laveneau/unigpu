@@ -1,0 +1,117 @@
+# Installing unigpu
+
+unigpu is written in pure Python. With NumPy alone, it runs everywhere on its
+simulator. Each GPU backend adds one Python package, and the GPU's driver.
+
+## Choose your machine
+
+| Machine | Backends you can get | Instructions |
+|---------|----------------------|--------------|
+| Windows, with an NVIDIA, AMD or Intel GPU, or without a GPU | `cuda`, `opencl`, `sim` | [docs/install/windows.md](docs/install/windows.md) |
+| macOS, Apple Silicon or Intel | `metal`, `sim` (`opencl` with conda) | [docs/install/macos.md](docs/install/macos.md) |
+| Linux, with an NVIDIA, AMD or Intel GPU, or without a GPU | `cuda`, `hip`, `opencl`, `sim` | [docs/install/linux.md](docs/install/linux.md) |
+| Chromebook (Linux development environment) | `opencl` on the CPU, `sim` | [docs/install/chromebook.md](docs/install/chromebook.md) |
+| iPad | `metal`, `sim` | [docs/testing-ipad-colab.md](docs/testing-ipad-colab.md) (sections 1 to 5) |
+| Nothing to install: Google Colab, free NVIDIA GPU in the browser | `cuda`, `opencl` | [docs/testing-ipad-colab.md](docs/testing-ipad-colab.md#6-google-colab-nvidia-gpu-also-works-from-safari-on-an-ipad) |
+| Nothing to install: GitHub Codespaces, no GPU | `opencl` on the CPU, `sim` | [docs/testing-ipad-colab.md](docs/testing-ipad-colab.md#7-github-codespaces-from-safari-on-an-ipad-every-test-without-a-gpu) |
+
+Every page follows the same steps, described in general terms below:
+Python, the code, a virtual environment, the option for your hardware, then
+a check.
+
+## 1. Python
+
+Python 3.10 or newer; **3.12 is recommended** (every option is available for
+it). unigpu alone works from Python 3.9, which is enough on an iPad.
+
+## 2. Get the code
+
+With git:
+
+```bash
+git clone https://github.com/laveneau/Numba-GPU.git
+cd Numba-GPU
+```
+
+Without git: on the page of the repository, **Code → Download ZIP**, then
+unzip it. The folder is named `Numba-GPU-<branch>`; open a terminal in it.
+
+* **Private repository**, or restricted to an organization: sign in to
+  GitHub before downloading the ZIP. To clone it, use the GitHub CLI
+  (`gh auth login`, then `gh repo clone laveneau/Numba-GPU`), or give a
+  personal access token as the password.
+* If the repository has moved, use its new address: GitHub redirects the old
+  one.
+
+## 3. Virtual environment
+
+A virtual environment keeps the packages of unigpu apart from the rest of
+the machine. It needs no administrator rights.
+
+```bash
+python3 -m venv .venv            # Windows: py -3.12 -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install -e .                 # unigpu + NumPy: the simulator
+```
+
+Activate the environment again in every new terminal. `-e` installs the
+folder itself: the examples and notebooks stay next to the code, and an
+update of the code (`git pull`) needs no new installation.
+
+## 4. The option for your hardware
+
+| Option | Command | Installs | For |
+|--------|---------|----------|-----|
+| none | `pip install -e .` | NumPy | the simulator, on any machine |
+| `opencl` | `pip install -e ".[opencl]"` | PyOpenCL | a GPU or CPU whose OpenCL driver is installed |
+| `opencl-cpu` | `pip install -e ".[opencl-cpu]"` | PyOpenCL + POCL | OpenCL on the CPU, without a driver: **Linux x86-64 only** (elsewhere, PyOpenCL alone) |
+| `cuda` | `pip install -e ".[cuda]"` | numba-cuda and the CUDA libraries | an NVIDIA GPU, on Windows or Linux |
+| `hip` | `pip install -e ".[hip]"` | numba-hip | an AMD GPU, on Linux with ROCm |
+| `metal` | `pip install -e ".[metal]"` | PyObjC (Metal) | a Mac |
+| `metal-rubicon` | `pip install -e ".[metal-rubicon]"` | rubicon-objc | a Mac, or an iPad app with pip |
+| `notebooks` | `pip install -e ".[notebooks]"` | matplotlib, JupyterLab | the notebooks and their charts |
+| `test`, `dev` | `pip install -e ".[dev]"` | pytest, ruff... | running the tests |
+
+Options can be combined: `pip install -e ".[cuda,opencl,notebooks]"`.
+
+## 5. Check
+
+```bash
+python -m unigpu.selftest all
+```
+
+Each detected device runs eleven small kernels, compared with NumPy. The
+expected result ends, for each device, with a line such as:
+
+```
+11/11 checks passed on CPU simulator (Python)
+```
+
+`python examples/00_discovery.py` lists the platforms and devices found, like
+`clinfo` or `numba.cuda.detect()`. Its last part, **Unavailable backends**,
+gives the reason why each missing backend is missing:
+
+```
+Unavailable backends:
+  cuda    NVIDIA CUDA (numba-cuda): numba-cuda is not installed (pip install "numba-cuda[cu12]")
+```
+
+The examples take the device as an argument: `sim`, `opencl`, `cuda`, `hip`,
+`metal`, or a precise device such as `opencl:0:1` (platform 0, device 1).
+
+```bash
+python examples/01_vector_addition.py opencl
+```
+
+The `UNIGPU_DEVICE` environment variable chooses the device of every program
+the same way (`export UNIGPU_DEVICE=opencl`; in PowerShell,
+`$env:UNIGPU_DEVICE = "opencl"`).
+
+## If something goes wrong
+
+* Read the **Unavailable backends** part of `python examples/00_discovery.py`:
+  it says what is missing (package, driver, GPU).
+* Each page has a "Problems" section for its system.
+* To ask for help, send the output of `python -m unigpu.selftest all` and of
+  `python examples/00_discovery.py`.

@@ -1,0 +1,27 @@
+line-length = 100
+target-version = "py39"
+
+[lint]
+select = ["E", "F", "W", "B", "SIM", "C90", "N", "UP", "RUF", "PL"]
+# "512 × 512" and "12.3×" in the benchmarks: the multiplication sign is meant
+allowed-confusables = ["×"]
+ignore = [
+    "N802",    # names imposed by numba/CUDA (threadIdx...) and by ast.NodeVisitor (visit_If)
+    "N801", "N815", "N816",
+    "PLR0913", # signatures imposed by the numba API (jit, device_array...)
+    "PLR2004", # explicit numeric constants in the tests
+    "UP006", "UP007", "UP035", "UP045",  # Python 3.9 compatibility
+    "PLC0415", # deliberately deferred imports (optional dependencies, cycles)
+    "SIM105",
+    "PLW0603", # deliberate global state of the session
+    "N812",    # "import types as T" alias (convention of the compiler)
+    "SIM905",
+    "RUF022",  # __all__ grouped by theme rather than sorted
+]
+
+[lint.mccabe]
+max-complexity = 10
+
+[lint.per-file-ignores]
+"tests/**" = ["PLR", "B", "SIM", "N", "E731", "RUF012", "PLW"]
+"examples/**" = ["PLR", "N"]

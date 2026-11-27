@@ -1,0 +1,282 @@
+"""Primitives usable inside a kernel.
+
+The names and signatures are exactly those of ``numba.cuda``, restricted to
+the **common core** of CUDA, ROCm/HIP, OpenCL and Metal:
+
+=============================  ===================  ====================  =========================
+unigpu                         CUDA C               OpenCL C              Metal
+=============================  ===================  ====================  =========================
+``threadIdx.x``                ``threadIdx.x``      ``get_local_id(0)``   position in the group
+``blockIdx.x``                 ``blockIdx.x``       ``get_group_id(0)``   position of the group
+``blockDim.x``                 ``blockDim.x``       ``get_local_size(0)`` size of the group
+``gridDim.x``                  ``gridDim.x``        ``get_num_groups(0)`` number of groups
+``grid(1)``                    global index         ``get_global_id(0)``  position in the grid
+``syncthreads()``              ``__syncthreads()``  ``barrier()``         ``threadgroup_barrier()``
+``shared.array(shape, dtype)`` ``__shared__``       ``__local``           ``threadgroup``
+``local.array(shape, dtype)``  local array          private array         ``thread`` array
+``const.array_like(ary)``      ``__constant__``     ``__constant``        ``constant``
+``atomic.add(ary, i, v)``      ``atomicAdd``        ``atomic_add``        ``atomic_fetch_add``
+=============================  ===================  ====================  =========================
+
+Each primitive delegates its execution to the active
+:class:`~unigpu.lang.runtime.KernelRuntime` (simulator); compiled backends
+recognize it by its identity.
+"""
+
+from __future__ import annotations
+
+import math
+import sys
+from typing import Any, Callable, Dict, Tuple, Union
+
+import numpy as np
+
+from ..core.dims import Dim3
+from .runtime import AtomicUpdate, Geometry, current_runtime
+
+ShapeLike = Union[int, Tuple[int, ...]]
+
+
+# ---------------------------------------------------------------------------
+# Thread position
+# ---------------------------------------------------------------------------
+class GeometryStub:
+    """``threadIdx``, ``blockIdx``, ``blockDim`` or ``gridDim`` (components x, y, z)."""
+
+    def __init__(self, kind: Geometry):
+        self.kind = kind
+
+    def __repr__(self) -> str:
+        return f"unigpu.{self.kind.value}"
+
+    def _value(self) -> Dim3:
+        return current_runtime().geometry(self.kind)
+
+    @property
+    def x(self) -> int:
+        """Component x."""
+        return self._value().x
+
+    @property
+    def y(self) -> int:
+        """Component y."""
+        return self._value().y
+
+    @property
+    def z(self) -> int:
+        """Component z."""
+        return self._value().z
+
+
+threadIdx = GeometryStub(Geometry.THREAD_IDX)
+blockIdx = GeometryStub(Geometry.BLOCK_IDX)
+blockDim = GeometryStub(Geometry.BLOCK_DIM)
+gridDim = GeometryStub(Geometry.GRID_DIM)
+
+
+def _per_axis(ndim: int, combine: Callable[[int], int]) -> Union[int, Tuple[int, ...]]:
+    values = tuple(combine(axis) for axis in range(ndim))
+    return values[0] if ndim == 1 else values
+
+
+def grid(ndim: int) -> Union[int, Tuple[int, ...]]:
+    """Global index of the thread: ``blockIdx * blockDim + threadIdx``.
+
+    ``grid(1)`` returns an integer; ``grid(2)`` and ``grid(3)`` a tuple ``(x, y[, z])``.
+    """
+    rt = current_runtime()
+    tid, bid, bdim = (rt.geometry(g) for g in (Geometry.THREAD_IDX, Geometry.BLOCK_IDX,
+                                                Geometry.BLOCK_DIM))
+    return _per_axis(ndim, lambda k: bid[k] * bdim[k] + tid[k])
+
+
+def gridsize(ndim: int) -> Union[int, Tuple[int, ...]]:
+    """Total number of threads of the grid per axis: ``gridDim * blockDim``.
+
+    Used by "grid-stride" loops: ``for i in range(grid(1), n, gridsize(1))``.
+    """
+    rt = current_runtime()
+    gdim, bdim = rt.geometry(Geometry.GRID_DIM), rt.geometry(Geometry.BLOCK_DIM)
+    return _per_axis(ndim, lambda k: gdim[k] * bdim[k])
+
+
+# ---------------------------------------------------------------------------
+# Synchronization
+# ---------------------------------------------------------------------------
+def syncthreads() -> None:
+    """Barrier: each thread waits until every thread of the block reaches it.
+
+    Makes the writes to shared memory visible to the whole block. It must be
+    reached by *every* thread of the block (never in a divergent branch).
+    """
+    current_runtime().syncthreads()
+
+
+#: Message shared by the simulator and the translator (numba-cuda's rule).
+PREDICATE_MESSAGE = ("the predicate of {name}() must be an integer, as in numba-cuda: "
+                     "write {name}(int(condition))")
+
+
+def check_predicate(name: str, predicate: Any) -> None:
+    """Check that ``predicate`` is an integer (numba-cuda rejects booleans and floats).
+
+    :raises TypeError: otherwise.
+    """
+    if isinstance(predicate, (bool, np.bool_)) or not isinstance(predicate, (int, np.integer)):
+        raise TypeError(PREDICATE_MESSAGE.format(name=name))
+
+
+def syncthreads_count(predicate: int) -> int:
+    """Barrier that returns the number of threads of the block whose predicate is non-zero.
+
+    As in numba-cuda, ``predicate`` is an integer: ``syncthreads_count(int(x > 0))``.
+    """
+    check_predicate("syncthreads_count", predicate)
+    return current_runtime().syncthreads_count(predicate != 0)
+
+
+def syncthreads_and(predicate: int) -> int:
+    """Barrier that returns 1 if the (integer) predicate is non-zero for every thread."""
+    check_predicate("syncthreads_and", predicate)
+    count = current_runtime().syncthreads_count(predicate != 0)
+    return int(count == current_runtime().geometry(Geometry.BLOCK_DIM).size)
+
+
+def syncthreads_or(predicate: int) -> int:
+    """Barrier that returns 1 if the (integer) predicate is non-zero for at least one thread."""
+    check_predicate("syncthreads_or", predicate)
+    return int(current_runtime().syncthreads_count(predicate != 0) > 0)
+
+
+# ---------------------------------------------------------------------------
+# Memory spaces
+# ---------------------------------------------------------------------------
+class Namespace:
+    """Group primitives under a name (``shared.array``, ``atomic.add``...).
+
+    The attributes are ordinary functions: their identity is stable, which
+    lets the compiler recognize them.
+    """
+
+    def __init__(self, name: str, **functions: Callable[..., Any]):
+        self._name = name
+        self._functions: Dict[str, Callable[..., Any]] = dict(functions)
+        for attr, function in functions.items():
+            setattr(self, attr, function)
+
+    def __repr__(self) -> str:
+        return f"unigpu.{self._name}"
+
+    def __iter__(self):
+        return iter(self._functions.items())
+
+
+def _normalize_shape(shape: ShapeLike) -> Tuple[int, ...]:
+    if isinstance(shape, (int, np.integer)):
+        return (int(shape),)
+    return tuple(int(s) for s in shape)
+
+
+def shared_array(shape: ShapeLike, dtype: Any, alignment: Any = None) -> np.ndarray:
+    """Array in the block's **shared memory** (``__shared__`` in CUDA).
+
+    ``shape`` and ``dtype`` must be constants known at compile time.
+    ``shape=0`` designates *dynamic* shared memory, whose size (in bytes) is
+    the 4th launch parameter: ``kernel[grid, block, stream, nbytes](...)``.
+    As in CUDA, all the dynamic arrays of a kernel share the same memory
+    area. ``alignment`` is accepted for compatibility with numba and ignored.
+    """
+    runtime = current_runtime()
+    if _normalize_shape(shape) == (0,):
+        return runtime.dynamic_shared_array(np.dtype(dtype))
+    caller = sys._getframe(1)
+    return runtime.shared_array(_normalize_shape(shape), np.dtype(dtype),
+                                site=(caller.f_code, caller.f_lasti))
+
+
+def local_array(shape: ShapeLike, dtype: Any, alignment: Any = None) -> np.ndarray:
+    """Small array **private** to the thread (registers / local memory)."""
+    return current_runtime().local_array(_normalize_shape(shape), np.dtype(dtype))
+
+
+def const_array_like(ndarray: np.ndarray) -> np.ndarray:
+    """Copy of a *global* NumPy array in **constant memory** (read-only).
+
+    The values are frozen when the kernel is compiled.
+    """
+    current_runtime()
+    frozen = np.array(ndarray, copy=True)
+    frozen.flags.writeable = False
+    return frozen
+
+
+shared = Namespace("shared", array=shared_array)
+local = Namespace("local", array=local_array)
+const = Namespace("const", array_like=const_array_like)
+
+
+# ---------------------------------------------------------------------------
+# Atomic operations
+# ---------------------------------------------------------------------------
+def _python_max(old: Any, value: Any) -> Any:
+    return value if value > old else old
+
+
+def _python_min(old: Any, value: Any) -> Any:
+    return value if value < old else old
+
+
+def _is_nan(value: Any) -> bool:
+    return isinstance(value, (float, np.floating)) and math.isnan(value)
+
+
+def _nan_aware(choose: Callable[[Any, Any], Any]) -> Callable[[Any, Any], Any]:
+    """Variant that ignores NaNs (semantics of ``fmax`` / ``fmin``)."""
+    def update(old: Any, value: Any) -> Any:
+        if _is_nan(old):
+            return value
+        if _is_nan(value):
+            return old
+        return choose(old, value)
+    return update
+
+
+#: Semantics of each atomic operation: new value = f(old value, value).
+ATOMIC_UPDATES: Dict[str, Callable[[Any, Any], Any]] = {
+    "add": lambda old, v: old + v,
+    "sub": lambda old, v: old - v,
+    "and_": lambda old, v: old & v,
+    "or_": lambda old, v: old | v,
+    "xor": lambda old, v: old ^ v,
+    "exch": lambda old, v: v,
+    "inc": lambda old, v: 0 if old >= v else old + 1,
+    "dec": lambda old, v: v if (old == 0 or old > v) else old - 1,
+    "max": _python_max,
+    "min": _python_min,
+    "nanmax": _nan_aware(_python_max),
+    "nanmin": _nan_aware(_python_min),
+}
+
+
+def _make_atomic(name: str, combine: Callable[[Any, Any], Any]) -> Callable[..., Any]:
+    def atomic_operation(ary: np.ndarray, idx: Any, val: Any) -> Any:
+        update: AtomicUpdate = lambda old: combine(old, val)  # noqa: E731
+        return current_runtime().atomic_update(ary, idx, update)
+
+    atomic_operation.__name__ = name
+    atomic_operation.__qualname__ = f"atomic.{name}"
+    atomic_operation.__doc__ = (f"``atomic.{name}(ary, idx, val)``: updates ``ary[idx]`` "
+                                "atomically and returns the old value.")
+    return atomic_operation
+
+
+def atomic_cas(ary: np.ndarray, idx: Any, old: Any, val: Any) -> Any:
+    """Compare-and-swap: if ``ary[idx] == old`` then ``ary[idx] = val``.
+
+    Returns the value read before the operation (like ``atomicCAS``).
+    """
+    return current_runtime().atomic_update(ary, idx, lambda cur: val if cur == old else cur)
+
+
+atomic = Namespace("atomic", cas=atomic_cas,
+                   **{name: _make_atomic(name, fn) for name, fn in ATOMIC_UPDATES.items()})

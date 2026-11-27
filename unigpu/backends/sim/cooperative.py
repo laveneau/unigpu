@@ -1,0 +1,223 @@
+"""Cooperative execution of blocks: one generator per GPU thread, without system threads.
+
+A kernel containing barriers is rewritten (once, then cached) as a
+**generator**: each ``syncthreads()`` becomes a ``yield`` that gives control
+back to the simulator, each call of a device function with barriers becomes
+a ``yield from``. The simulator advances every thread of the block up to the
+next barrier, then resumes them together.
+
+Advantages over one system thread per GPU thread:
+
+* works where threads do not exist (Pyodide: JupyterLite, iPad apps based on
+  WebAssembly...);
+* deterministic execution, reproducible from one launch to the next;
+* detection of **divergent** barriers (threads of the same block stopped at
+  different barriers), which hang a real GPU or make its results wrong.
+"""
+
+from __future__ import annotations
+
+import ast
+import copy
+import inspect
+import weakref
+from dataclasses import dataclass
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
+
+from ... import lang
+from ...compiler.source import FunctionSource
+from ...errors import DivergentBarrierError, UnigpuError
+from ...lang.runtime import activated
+from ...lang.stubs import check_predicate
+from .analysis import uses_barrier
+from .diagnostics import annotate, describe_thread
+from .runtime import ThreadRuntime
+from .strategy import BlockStrategy
+
+#: Name, in the rewritten code, of the function that builds a barrier request.
+REQUEST_FUNCTION = "_ug_barrier_request"
+
+_BARRIER_KINDS = {
+    id(lang.syncthreads): (lang.syncthreads, "syncthreads"),
+    id(lang.syncthreads_count): (lang.syncthreads_count, "syncthreads_count"),
+    id(lang.syncthreads_and): (lang.syncthreads_and, "syncthreads_and"),
+    id(lang.syncthreads_or): (lang.syncthreads_or, "syncthreads_or"),
+}
+_MISSING = object()
+
+
+class CooperativeUnavailableError(UnigpuError):
+    """The kernel cannot be run cooperatively (source missing...)."""
+
+
+@dataclass(frozen=True)
+class BarrierRequest:
+    """Barrier reached by a thread: kind, contribution to the vote, source line."""
+
+    kind: str
+    contribution: int
+    line: int
+
+    def reply(self, count: int, threads: int) -> Optional[int]:
+        """Value returned to the thread when the whole block has reached the barrier."""
+        if self.kind == "syncthreads_count":
+            return count
+        if self.kind == "syncthreads_and":
+            return int(count == threads)
+        if self.kind == "syncthreads_or":
+            return int(count > 0)
+        return None
+
+
+def barrier_request(kind: str, predicate: Any, line: int) -> BarrierRequest:
+    """Build the request emitted by ``yield`` in place of a barrier."""
+    if kind == "syncthreads":
+        return BarrierRequest(kind, 0, line)
+    check_predicate(kind, predicate)
+    return BarrierRequest(kind, int(predicate != 0), line)
+
+
+class BarrierRewriter(ast.NodeTransformer):
+    """Replace barriers with ``yield`` and calls of device functions with barriers
+    with ``yield from`` (on their generator version).
+
+    :param source: source of the rewritten function (to resolve names).
+    :param generator_name: gives the name, in the namespace of the rewritten
+        code, of the generator version of a device function.
+    """
+
+    def __init__(self, source: FunctionSource, generator_name: Callable[[Any], Optional[str]]):
+        self._source = source
+        self._generator_name = generator_name
+        self.rewritten = 0
+
+    def visit_Call(self, node: ast.Call) -> ast.AST:
+        self.generic_visit(node)
+        target = self._resolve(node.func)
+        barrier = _BARRIER_KINDS.get(id(target))
+        if barrier is not None and barrier[0] is target:
+            return self._barrier(node, barrier[1])
+        name = self._generator_name(target)
+        if name is None:
+            return node
+        self.rewritten += 1
+        call = ast.Call(ast.Name(name, ast.Load()), node.args, node.keywords)
+        return ast.copy_location(ast.YieldFrom(call), node)
+
+    def _barrier(self, node: ast.Call, kind: str) -> ast.AST:
+        self.rewritten += 1
+        predicate = node.args[0] if node.args else ast.Constant(None)
+        line = self._source.firstline + node.lineno - 1
+        request = ast.Call(ast.Name(REQUEST_FUNCTION, ast.Load()),
+                           [ast.Constant(kind), predicate, ast.Constant(line)], [])
+        return ast.copy_location(ast.Yield(request), node)
+
+    def _resolve(self, node: ast.AST) -> Any:
+        """Object designated by ``node`` if it is known without running the kernel."""
+        if isinstance(node, ast.Name):
+            if node.id in self._source.assigned_names:
+                return _MISSING  # local variable
+            return self._source.lookup(node.id)
+        if isinstance(node, ast.Attribute):
+            base = self._resolve(node.value)
+            return _MISSING if base is _MISSING else getattr(base, node.attr, _MISSING)
+        return _MISSING
+
+
+class CooperativeCompiler:
+    """Build (and cache) the generator version of kernels with barriers."""
+
+    def __init__(self) -> None:
+        self._cache: weakref.WeakKeyDictionary[Callable, Callable] = \
+            weakref.WeakKeyDictionary()
+        self._in_progress: Set[int] = set()
+
+    def compile(self, py_func: Callable[..., Any]) -> Callable[..., Any]:
+        """Generator version of ``py_func``.
+
+        :raises CooperativeUnavailableError: if the source cannot be found, if
+            a barrier is in a construct where ``yield`` is forbidden, or in
+            case of recursion.
+        """
+        cached = self._cache.get(py_func)
+        if cached is not None:
+            return cached
+        if id(py_func) in self._in_progress:
+            raise CooperativeUnavailableError("recursion between functions with barriers")
+        self._in_progress.add(id(py_func))
+        try:
+            generator = self._build(py_func)
+        finally:
+            self._in_progress.discard(id(py_func))
+        self._cache[py_func] = generator
+        return generator
+
+    def _build(self, py_func: Callable[..., Any]) -> Callable[..., Any]:
+        try:
+            source = FunctionSource(py_func)
+        except UnigpuError as error:
+            raise CooperativeUnavailableError(str(error)) from None
+        namespace: Dict[str, Any] = dict(source.environment)
+        namespace[REQUEST_FUNCTION] = barrier_request
+        rewriter = BarrierRewriter(source, lambda target: self._device_generator(target,
+                                                                                  namespace))
+        try:
+            generator = source.rebuild(rewriter.visit(copy.deepcopy(source.tree)), namespace)
+        except SyntaxError as error:  # yield forbidden here (comprehension...)
+            raise CooperativeUnavailableError(str(error)) from None
+        if not inspect.isgeneratorfunction(generator):
+            raise CooperativeUnavailableError("barrier not found in the source")
+        return generator
+
+    def _device_generator(self, target: Any, namespace: Dict[str, Any]) -> Optional[str]:
+        """Name of the generator version of a device function with barriers (else ``None``)."""
+        if not getattr(target, "__unigpu_device__", False) or not uses_barrier(target.py_func):
+            return None
+        name = f"_ug_generator_{target.py_func.__name__}_{id(target)}"
+        namespace[name] = self.compile(target.py_func)
+        return name
+
+
+class CooperativeBlock(BlockStrategy):
+    """Run the threads of a block in steps, from one barrier to the next."""
+
+    def run(self, kernel: Callable[..., Any], args: Sequence[Any],
+            runtimes: Sequence[ThreadRuntime]) -> None:
+        """Run the generator version ``kernel`` for each thread of the block."""
+        threads = len(runtimes)
+        pending: List[Tuple[ThreadRuntime, Any, Optional[int]]] = [
+            (runtime, kernel(*args), None) for runtime in runtimes]
+        while pending:
+            waiting = []
+            for runtime, generator, reply in pending:
+                request = self._advance(runtime, generator, reply)
+                if request is not None:
+                    waiting.append((runtime, generator, request))
+            if not waiting:
+                return
+            self._check_convergence([request for _, _, request in waiting])
+            count = sum(request.contribution for _, _, request in waiting)
+            pending = [(runtime, generator, request.reply(count, threads))
+                       for runtime, generator, request in waiting]
+
+    @staticmethod
+    def _advance(runtime: ThreadRuntime, generator: Any,
+                 reply: Optional[int]) -> Optional[BarrierRequest]:
+        with activated(runtime):
+            try:
+                return generator.send(reply)
+            except StopIteration:
+                return None
+            except Exception as error:
+                annotate(error, describe_thread(runtime))
+                raise
+
+    @staticmethod
+    def _check_convergence(requests: Sequence[BarrierRequest]) -> None:
+        sites = sorted({(request.line, request.kind) for request in requests})
+        if len(sites) > 1:
+            lines = ", ".join(f"line {line} ({kind})" for line, kind in sites)
+            raise DivergentBarrierError(
+                f"divergent barrier: threads of the same block wait at different "
+                f"barriers ({lines}). On a real GPU, the kernel hangs or gives an undefined "
+                "result: each barrier must be reached by every thread of the block.")

@@ -1,0 +1,112 @@
+"""Registry of the primitives recognized by the translator (open/closed principle).
+
+Each primitive (``syncthreads``, ``math.sqrt``, ``atomic.add``...) is
+translated by an :class:`Intrinsic` object registered under the identity of
+the matching Python object. Adding a primitive means registering a new
+translator, without modifying the rest of the compiler.
+"""
+
+from __future__ import annotations
+
+import ast
+from abc import ABC, abstractmethod
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Dict, Optional, Tuple
+
+from ...errors import TranslationError
+from ..values import Expr, Value
+
+if TYPE_CHECKING:  # pragma: no cover
+    from ..context import FunctionContext
+    from ..expressions import ExpressionTranslator
+
+
+@dataclass
+class CallSite:
+    """Call of a primitive: AST node and translation services."""
+
+    node: ast.Call
+    name: str
+    ctx: FunctionContext
+    expressions: ExpressionTranslator
+
+    @property
+    def args(self) -> Tuple[ast.expr, ...]:
+        return tuple(self.node.args)
+
+    def keyword_args(self) -> Dict[str, ast.expr]:
+        """Keyword arguments of the call."""
+        return {k.arg: k.value for k in self.node.keywords}
+
+    def error(self, message: str) -> TranslationError:
+        """Error located on the call."""
+        return self.ctx.error(message, self.node)
+
+    def expect_arity(self, *counts: int) -> None:
+        """Check the number of positional arguments (and the absence of keyword arguments)."""
+        if self.node.keywords:
+            raise self.error(f"{self.name}() does not accept keyword arguments")
+        if len(self.node.args) not in counts:
+            expected = " or ".join(str(c) for c in counts)
+            raise self.error(f"{self.name}() expects {expected} argument(s), "
+                             f"{len(self.node.args)} given")
+
+    def value(self, index: int) -> Value:
+        """Value of the ``index``-th argument."""
+        return self.expressions.value(self.node.args[index])
+
+    def scalar(self, index: int) -> Expr:
+        """Scalar value of the ``index``-th argument."""
+        return self.expressions.scalar(self.node.args[index],
+                                       f"a scalar value (argument of {self.name})")
+
+    def scalars(self) -> Tuple[Expr, ...]:
+        """Scalar values of every positional argument."""
+        return tuple(self.scalar(i) for i in range(len(self.node.args)))
+
+    def const_int(self, index: int, what: str) -> int:
+        """Integer constant of the ``index``-th argument."""
+        return self.expressions.const_int(self.node.args[index], what)
+
+
+class Intrinsic(ABC):
+    """Translator of a primitive call."""
+
+    @abstractmethod
+    def lower(self, site: CallSite) -> Value:
+        """C value of the call."""
+
+
+class AttributeIntrinsic(ABC):
+    """Translator of an attribute access on a primitive (``threadIdx.x``...)."""
+
+    @abstractmethod
+    def lower_attribute(self, obj: Any, attr: str, ctx: FunctionContext,
+                        node: ast.AST) -> Value:
+        """C value of ``obj.attr``."""
+
+
+class IntrinsicRegistry:
+    """Associate Python objects with their translators."""
+
+    def __init__(self) -> None:
+        self._calls: Dict[int, Tuple[Any, Intrinsic]] = {}
+        self._attributes: Dict[int, Tuple[Any, AttributeIntrinsic]] = {}
+
+    def register(self, obj: Any, intrinsic: Intrinsic) -> None:
+        """Register the translator of the calls of ``obj``."""
+        self._calls[id(obj)] = (obj, intrinsic)
+
+    def register_attribute(self, obj: Any, intrinsic: AttributeIntrinsic) -> None:
+        """Register the translator of the attribute accesses of ``obj``."""
+        self._attributes[id(obj)] = (obj, intrinsic)
+
+    def call(self, obj: Any) -> Optional[Intrinsic]:
+        """Translator of the calls of ``obj`` (or ``None``)."""
+        entry = self._calls.get(id(obj))
+        return entry[1] if entry is not None and entry[0] is obj else None
+
+    def attribute(self, obj: Any) -> Optional[AttributeIntrinsic]:
+        """Translator of the attributes of ``obj`` (or ``None``)."""
+        entry = self._attributes.get(id(obj))
+        return entry[1] if entry is not None and entry[0] is obj else None

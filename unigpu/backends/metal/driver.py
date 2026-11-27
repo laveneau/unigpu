@@ -1,0 +1,246 @@
+"""Metal driver: Apple GPUs (Mac and iPad), kernels translated to Metal Shading Language.
+
+Memory uses shared storage (unified memory of Apple chips): copies are plain
+memory copies after synchronization. Metal does not support ``float64``.
+The driver goes through an :class:`ObjCBridge` (PyObjC, rubicon-objc or
+objc_util) to talk to Objective-C.
+"""
+
+from __future__ import annotations
+
+import platform
+from typing import Any, List
+
+import numpy as np
+
+from ...compiler.dialects import MetalDialect
+from ...compiler.interface import SlotKind, TranslatedProgram
+from ...core.device import Device, DeviceInfo, DeviceType, Platform, format_bytes
+from ...core.dims import Dim3
+from ...core.launch import LaunchConfig
+from ...core.memory import MIN_ALLOCATION, Buffer
+from ...core.options import JitOptions
+from ...core.streams import Event, HostTimestampEvent, Stream
+from ...errors import CompilationError, DeviceMemoryError, LaunchError, UnigpuError
+from ..translated import BoundArgument, CompiledProgram, TranslatingDriver
+from .bridge import STORAGE_MODE_SHARED, ObjCBridge, objc_property, objc_send, size_tuple
+
+#: Maximum number of buffers bound to a Metal kernel.
+MAX_BUFFER_BINDINGS = 31
+#: Dynamic threadgroup memory must be a multiple of 16 bytes.
+THREADGROUP_MEMORY_ALIGNMENT = 16
+#: Threadgroup size of Apple GPUs, if the bridge cannot read ``MTLSize``.
+DEFAULT_THREADGROUP = Dim3(1024, 1024, 1024)
+
+
+def _round_up(value: int, alignment: int) -> int:
+    return -(-value // alignment) * alignment
+
+
+#: Apple mobile systems, by prefix of the model identifier. Python ≥ 3.13
+#: names them in ``platform.system()``; earlier versions (Pythonista,
+#: Code App...) call themselves "Darwin", but ``platform.machine()`` gives the
+#: model of the device (for instance "iPad16,3").
+MOBILE_SYSTEMS = {"iPad": "iPadOS", "iPhone": "iOS"}
+
+
+def _system_version() -> str:
+    """Readable host system: "macOS 15.1", "iPadOS 18.1"..."""
+    if platform.system() in MOBILE_SYSTEMS.values():
+        return f"{platform.system()} {platform.release()}"
+    release = platform.mac_ver()[0]
+    for prefix, system in MOBILE_SYSTEMS.items():
+        if platform.machine().startswith(prefix):
+            return f"{system} {release}".rstrip()
+    return f"macOS {release}" if release else platform.platform()
+
+
+def _optional_size(mtl_device: Any, name: str) -> int:
+    """Size property that older systems lack (``recommendedMaxWorkingSetSize``...); 0 then."""
+    try:
+        return int(objc_property(mtl_device, name))
+    except AttributeError:
+        return 0
+
+
+def _max_threadgroup(mtl_device: Any) -> Dim3:
+    """Maximum size of a threadgroup.
+
+    Some bridges (``objc_util``) cannot always return a C structure: the value
+    of Apple GPUs is then used. The real limit of each kernel is checked by
+    its pipeline at launch anyway.
+    """
+    try:
+        return Dim3(*size_tuple(objc_property(mtl_device, "maxThreadsPerThreadgroup")))
+    except Exception:
+        return DEFAULT_THREADGROUP
+
+
+def device_info(mtl_device: Any) -> DeviceInfo:
+    """Characteristics of an ``MTLDevice``."""
+    block = _max_threadgroup(mtl_device)
+    return DeviceInfo(
+        name=str(objc_property(mtl_device, "name")), vendor="Apple",
+        device_type=DeviceType.GPU, compute_units=0, max_threads_per_block=block.x,
+        max_block_dims=block,
+        shared_memory_per_block=int(objc_property(mtl_device, "maxThreadgroupMemoryLength")),
+        global_memory=_optional_size(mtl_device, "recommendedMaxWorkingSetSize"),
+        supports_float64=False, driver_version=_system_version(),
+        max_allocation=_optional_size(mtl_device, "maxBufferLength"))
+
+
+class MetalDevice(Device):
+    """GPU Metal."""
+
+    def __init__(self, platform_: MetalPlatform, index: int, mtl_device: Any):
+        super().__init__(platform_, index, device_info(mtl_device))
+        self.mtl_device = mtl_device
+
+    def create_driver(self) -> MetalDriver:
+        return MetalDriver(self, self.platform.bridge, self.mtl_device)
+
+
+class MetalPlatform(Platform):
+    """Apple Metal platform."""
+
+    def __init__(self, bridge: ObjCBridge):
+        super().__init__("metal", 0, "Apple Metal", "Apple", f"via {bridge.name}")
+        self.bridge = bridge
+
+    def _discover_devices(self) -> List[Device]:
+        return [MetalDevice(self, i, d) for i, d in enumerate(self.bridge.devices())]
+
+
+class MetalStream(Stream):
+    """Metal stream = ``MTLCommandQueue``; the command buffers in flight are kept."""
+
+    def __init__(self, driver: MetalDriver, queue: Any):
+        super().__init__(driver)
+        self.queue = queue
+        self._pending: List[Any] = []
+
+    def submit(self, command_buffer: Any) -> None:
+        """Commit a command buffer and remember it until synchronization."""
+        objc_send(command_buffer, "commit")
+        self._pending.append(command_buffer)
+
+    def synchronize(self) -> None:
+        pending, self._pending = self._pending, []
+        for command_buffer in pending:
+            objc_send(command_buffer, "waitUntilCompleted")
+            error = objc_property(command_buffer, "error")
+            if error is not None:
+                description = objc_property(error, "localizedDescription")
+                raise UnigpuError(f"Metal execution error: {description}")
+
+
+class MetalBuffer(Buffer):
+    """``MTLBuffer`` in storage shared by CPU and GPU."""
+
+    def __init__(self, driver: MetalDriver, nbytes: int):
+        super().__init__(nbytes)
+        driver.device.check_allocation(nbytes)
+        self.driver = driver
+        self.handle = driver.mtl_device.newBufferWithLength_options_(
+            max(nbytes, MIN_ALLOCATION), STORAGE_MODE_SHARED)
+        if self.handle is None:
+            raise DeviceMemoryError(f"Metal could not allocate {format_bytes(nbytes)} on "
+                                    f"{driver.device.name}: not enough memory")
+
+    def host_view(self) -> np.ndarray:
+        """Useful bytes of the buffer, seen from the host (no copy)."""
+        return self.driver.bridge.host_view(self.handle)[:self.nbytes]
+
+    def write(self, data: np.ndarray, stream: Stream) -> None:
+        self.driver.synchronize()
+        self.host_view()[:data.size] = data
+
+    def read(self, out: np.ndarray, stream: Stream) -> None:
+        self.driver.synchronize()
+        out[:] = self.host_view()[:out.size]
+
+    def copy_from(self, other: Buffer, stream: Stream) -> None:
+        self.driver.synchronize()
+        self.host_view()[:other.nbytes] = other.host_view()[:other.nbytes]
+
+
+class MetalDriver(TranslatingDriver):
+    """Metal driver."""
+
+    def __init__(self, device: MetalDevice, bridge: ObjCBridge, mtl_device: Any):
+        super().__init__(device)
+        self.bridge = bridge
+        self.mtl_device = mtl_device
+        self._default = MetalStream(self, objc_send(mtl_device, "newCommandQueue"))
+        self.dialect = MetalDialect()
+
+    def allocate(self, nbytes: int) -> Buffer:
+        return MetalBuffer(self, nbytes)
+
+    @property
+    def default_stream(self) -> Stream:
+        return self._default
+
+    def create_stream(self) -> Stream:
+        return self.register_stream(MetalStream(self, objc_send(self.mtl_device,
+                                                                "newCommandQueue")))
+
+    def create_event(self, timing: bool = True) -> Event:
+        return HostTimestampEvent(self, timing)
+
+    def _build(self, program: TranslatedProgram, options: JitOptions) -> Any:
+        compile_options = self.bridge.compile_options()
+        compile_options.setFastMathEnabled_(bool(options.fastmath))
+        library, error = self.bridge.new_library(self.mtl_device, program.source,
+                                                 compile_options)
+        if library is None:
+            raise CompilationError(f"the Metal compiler rejected the kernel:\n{error or '?'}",
+                                   program.source)
+        function = library.newFunctionWithName_(program.kernel_name)
+        pipeline, error = self.bridge.new_pipeline(self.mtl_device, function)
+        if pipeline is None:
+            raise CompilationError(f"cannot create the Metal pipeline:\n{error or '?'}",
+                                   program.source)
+        return pipeline
+
+    def _enqueue(self, compiled: CompiledProgram, config: LaunchConfig, stream: Stream,
+                 arguments: List[BoundArgument]) -> None:
+        pipeline = compiled.handle
+        self._check_pipeline_limits(pipeline, config, arguments)
+        command_buffer = objc_send(stream.queue, "commandBuffer")
+        encoder = objc_send(command_buffer, "computeCommandEncoder")
+        encoder.setComputePipelineState_(pipeline)
+        for argument in arguments:
+            self._bind(encoder, argument)
+        encoder.dispatchThreadgroups_threadsPerThreadgroup_(self.bridge.size(*config.griddim),
+                                                            self.bridge.size(*config.blockdim))
+        objc_send(encoder, "endEncoding")
+        stream.submit(command_buffer)
+
+    @staticmethod
+    def _bind(encoder: Any, argument: BoundArgument) -> None:
+        slot, value = argument.slot, argument.value
+        if slot.kind is SlotKind.BUFFER:
+            encoder.setBuffer_offset_atIndex_(value.handle, 0, slot.binding)
+        elif slot.kind is SlotKind.DYNAMIC_SHARED:
+            length = _round_up(max(value, 1), THREADGROUP_MEMORY_ALIGNMENT)
+            encoder.setThreadgroupMemoryLength_atIndex_(length, slot.binding)
+        else:
+            data = value.tobytes()
+            encoder.setBytes_length_atIndex_(data, len(data), slot.binding)
+
+    def _check_pipeline_limits(self, pipeline: Any, config: LaunchConfig,
+                               arguments: List[BoundArgument]) -> None:
+        limit = objc_property(pipeline, "maxTotalThreadsPerThreadgroup")
+        if config.threads_per_block > limit:
+            raise LaunchError(f"this kernel accepts at most {limit} threads per threadgroup "
+                              f"({config.threads_per_block} requested)")
+        buffers = sum(a.slot.kind is not SlotKind.DYNAMIC_SHARED for a in arguments)
+        if buffers > MAX_BUFFER_BINDINGS:
+            raise LaunchError(f"too many arguments for Metal: {buffers} > "
+                              f"{MAX_BUFFER_BINDINGS} (each array counts as 1 + ndim)")
+        static = objc_property(pipeline, "staticThreadgroupMemoryLength")
+        available = self.device.info.shared_memory_per_block
+        if static + config.sharedmem > available:
+            raise LaunchError(f"not enough threadgroup memory: {static} + "
+                              f"{config.sharedmem} bytes requested, {available} available")

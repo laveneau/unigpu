@@ -1,0 +1,131 @@
+"""Execution of a grid of blocks in the simulator.
+
+Three strategies to run a block (Strategy pattern):
+
+* :class:`SequentialBlock`: the threads run one after the other. Exact when
+  the kernel contains no barrier, and the fastest;
+* :class:`~unigpu.backends.sim.cooperative.CooperativeBlock`: kernel rewritten
+  as a generator, the threads advance together from barrier to barrier,
+  without system threads (see ``cooperative.py``);
+* :class:`ThreadedBlock`: one Python thread per GPU thread. Fallback when the
+  kernel cannot be rewritten (source not found...).
+"""
+
+from __future__ import annotations
+
+import itertools
+import threading
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
+
+from ...core.dims import Dim3
+from ...core.launch import LaunchConfig
+from ...lang.runtime import Geometry, activated
+from .analysis import uses_barrier
+from .barrier import BarrierAbortedError
+from .cooperative import CooperativeBlock, CooperativeCompiler, CooperativeUnavailableError
+from .diagnostics import annotate, describe_thread
+from .runtime import BlockState, ThreadRuntime
+from .strategy import BlockStrategy
+
+#: Stack of the Python threads simulating GPU threads (kernels are shallow).
+THREAD_STACK_SIZE = 512 * 1024
+
+
+def _thread_indices(blockdim: Dim3) -> List[Dim3]:
+    return [Dim3(x, y, z) for z in range(blockdim.z) for y in range(blockdim.y)
+            for x in range(blockdim.x)]
+
+
+def _block_indices(griddim: Dim3) -> Iterator[Dim3]:
+    for z, y, x in itertools.product(range(griddim.z), range(griddim.y), range(griddim.x)):
+        yield Dim3(x, y, z)
+
+
+class SequentialBlock(BlockStrategy):
+    """Threads run one after the other (kernels without barriers)."""
+
+    def run(self, kernel, args, runtimes) -> None:
+        for runtime in runtimes:
+            with activated(runtime):
+                try:
+                    kernel(*args)
+                except Exception as error:
+                    annotate(error, describe_thread(runtime))
+                    raise
+
+
+class ThreadedBlock(BlockStrategy):
+    """One Python thread per GPU thread (fallback for kernels with barriers not rewritten)."""
+
+    def run(self, kernel, args, runtimes) -> None:
+        errors: List[BaseException] = []
+
+        def body(runtime: ThreadRuntime) -> None:
+            with activated(runtime):
+                try:
+                    kernel(*args)
+                except BarrierAbortedError:
+                    pass
+                except BaseException as error:
+                    annotate(error, describe_thread(runtime))
+                    errors.append(error)
+                    runtime.block.barrier.abort()
+                finally:
+                    runtime.block.barrier.leave()
+
+        threads = self._spawn(body, runtimes)
+        for thread in threads:
+            thread.join()
+        if errors:
+            raise errors[0]
+
+    @staticmethod
+    def _spawn(body, runtimes) -> List[threading.Thread]:
+        previous = threading.stack_size()
+        try:
+            threading.stack_size(THREAD_STACK_SIZE)
+        except (ValueError, RuntimeError):  # size imposed by the platform (iOS...)
+            previous = None
+        try:
+            threads = [threading.Thread(target=body, args=(r,), daemon=True) for r in runtimes]
+            for thread in threads:
+                thread.start()
+        finally:
+            if previous is not None:
+                threading.stack_size(previous)
+        return threads
+
+
+class GridExecutor:
+    """Run a complete launch, block by block.
+
+    :param compiler: cooperative rewriting of kernels with barriers (shared, cached).
+    """
+
+    def __init__(self, compiler: Optional[CooperativeCompiler] = None):
+        self._compiler = compiler or CooperativeCompiler()
+
+    def plan(self, kernel: Callable[..., Any]) -> Tuple[Callable[..., Any], BlockStrategy]:
+        """Function to run and block strategy suited to ``kernel``."""
+        if not uses_barrier(kernel):
+            return kernel, SequentialBlock()
+        try:
+            return self._compiler.compile(kernel), CooperativeBlock()
+        except CooperativeUnavailableError:
+            return kernel, ThreadedBlock()
+
+    def run(self, kernel: Callable[..., Any], config: LaunchConfig, args: Sequence[Any]) -> None:
+        """Run ``kernel`` on the whole grid of ``config``."""
+        body, strategy = self.plan(kernel)
+        atomic_lock = threading.Lock()
+        threads = _thread_indices(config.blockdim)
+        for block_index in _block_indices(config.griddim):
+            block = BlockState(len(threads), config.sharedmem)
+            runtimes = [ThreadRuntime(self._geometry(t, block_index, config), block,
+                                      atomic_lock) for t in threads]
+            strategy.run(body, args, runtimes)
+
+    @staticmethod
+    def _geometry(thread: Dim3, block: Dim3, config: LaunchConfig) -> Dict[Geometry, Dim3]:
+        return {Geometry.THREAD_IDX: thread, Geometry.BLOCK_IDX: block,
+                Geometry.BLOCK_DIM: config.blockdim, Geometry.GRID_DIM: config.griddim}

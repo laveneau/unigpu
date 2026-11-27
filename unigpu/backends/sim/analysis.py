@@ -1,0 +1,16 @@
+"""Static analysis of a kernel: does it contain barriers?"""
+
+from __future__ import annotations
+
+from typing import Any, Callable
+
+from ...core.code import names_with_callees
+
+#: Primitives that synchronize the threads of a block.
+BARRIER_PRIMITIVES = frozenset({"syncthreads", "syncthreads_count", "syncthreads_and",
+                                "syncthreads_or"})
+
+
+def uses_barrier(function: Callable[..., Any]) -> bool:
+    """Does the kernel, or a device function it calls, use a barrier?"""
+    return bool(names_with_callees(function) & BARRIER_PRIMITIVES)

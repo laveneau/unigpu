@@ -1,0 +1,85 @@
+"""Metal backend: Apple GPUs, on a Mac (macOS) as well as on an iPad (iPadOS).
+
+Kernels are translated to Metal Shading Language. To talk to Objective-C,
+the backend uses the first available library:
+
+1. PyObjC (``pip install pyobjc-framework-Metal``, macOS);
+2. rubicon-objc (``pip install rubicon-objc``, pure Python: macOS, iPadOS);
+3. ``objc_util``, shipped with the Pythonista app (iPadOS).
+"""
+
+from __future__ import annotations
+
+import platform
+import sys
+from typing import Callable, List, Sequence
+
+from ...core.provider import BackendUnavailableError, PlatformProvider
+from .bridge import (
+    CtypesBridge, ObjCBridge, PyObjCBridge, objc_property, pythonista_bridge, rubicon_bridge,
+)
+from .driver import MetalDevice, MetalDriver, MetalPlatform, device_info
+
+#: Apple systems where Metal exists ("ios": iPadOS/iOS, Python ≥ 3.13).
+APPLE_PLATFORMS = ("darwin", "ios")
+#: Names returned by ``platform.system()``, depending on the Python app for iPad.
+APPLE_SYSTEMS = ("Darwin", "iOS", "iPadOS")
+
+
+def is_apple_platform() -> bool:
+    """True on macOS, iPadOS and iOS (whatever the way Python names them)."""
+    return sys.platform in APPLE_PLATFORMS or platform.system() in APPLE_SYSTEMS
+
+
+def _pyobjc_bridge() -> ObjCBridge:
+    import Metal
+    return PyObjCBridge(Metal)
+
+
+#: Bridges tried in order.
+BRIDGE_FACTORIES: Sequence[Callable[[], ObjCBridge]] = (_pyobjc_bridge, rubicon_bridge,
+                                                         pythonista_bridge)
+
+
+def load_bridge(factories: Sequence[Callable[[], ObjCBridge]] = BRIDGE_FACTORIES) -> ObjCBridge:
+    """First usable Objective-C bridge.
+
+    :raises BackendUnavailableError: outside macOS/iPadOS, or without an
+        Objective-C library; the message then gives the reason of each failure
+        (for instance "No module named '_ctypes'" if Python has no ``ctypes``).
+    """
+    if not is_apple_platform():
+        raise BackendUnavailableError("Metal only exists on Apple devices "
+                                      "(macOS, iPadOS)")
+    reasons = []
+    for factory in factories:
+        try:
+            return factory()
+        except ImportError as error:
+            reasons.append(str(error))
+    raise BackendUnavailableError("no Objective-C library: install "
+                                  "pyobjc-framework-Metal (macOS) or rubicon-objc "
+                                  f"(macOS, iPadOS) [{'; '.join(reasons)}]")
+
+
+class MetalProvider(PlatformProvider):
+    """Discover the Metal GPUs.
+
+    :param loader: function returning the Objective-C bridge (replaceable in tests).
+    """
+
+    backend = "metal"
+    label = "Apple Metal (PyObjC, rubicon-objc or Pythonista)"
+
+    def __init__(self, loader: Callable[[], ObjCBridge] = load_bridge):
+        super().__init__()
+        self._loader = loader
+
+    def _discover_platforms(self) -> List[MetalPlatform]:
+        return [MetalPlatform(self._loader())]
+
+
+__all__ = ["APPLE_PLATFORMS", "APPLE_SYSTEMS", "BRIDGE_FACTORIES", "CtypesBridge", "MetalDevice",
+           "MetalDriver", "MetalPlatform", "MetalProvider", "ObjCBridge", "PyObjCBridge",
+           "device_info", "is_apple_platform", "load_bridge", "objc_property",
+           "pythonista_bridge", "rubicon_bridge"]

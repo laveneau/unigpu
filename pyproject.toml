@@ -1,0 +1,51 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "unigpu"
+dynamic = ["version"]  # read from unigpu/_version.py (single source)
+description = "GPU programming in Python with the numba-cuda API, on CUDA, ROCm, Metal, OpenCL and a CPU simulator"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MIT"
+license-files = ["LICENSE"]
+# tested with NumPy 1.19 to 2.x (the Python apps for iPad sometimes ship an old NumPy)
+dependencies = ["numpy>=1.19"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Topic :: Education",
+    "Topic :: Scientific/Engineering",
+]
+
+[project.optional-dependencies]
+# numba-cuda 0.30 uses np.row_stack, removed from NumPy 2.5
+cuda = ["numba-cuda[cu12]", "numpy<2.5"]
+# AMD GPUs, on a machine where ROCm is installed (numba-hip requires numba < 0.64)
+hip = ["numba-hip"]
+opencl = ["pyopencl"]
+# OpenCL on the CPU (without a GPU), handy for lab rooms and laptops. pip only
+# distributes POCL for Linux x86-64: elsewhere, this option installs PyOpenCL alone.
+opencl-cpu = ["pyopencl",
+              "pocl-binary-distribution; sys_platform == 'linux' and platform_machine == 'x86_64'"]
+metal = ["pyobjc-framework-Metal"]
+# Metal without PyObjC (iPadOS, or macOS): pure-Python bridge to Objective-C
+metal-rubicon = ["rubicon-objc"]
+# charts of the benchmarks, and Jupyter to open the notebooks outside Colab
+notebooks = ["matplotlib", "jupyterlab"]
+# nbclient and ipykernel: the tests run the notebook of the examples
+test = ["pytest", "pytest-cov", "matplotlib", "nbclient", "ipykernel"]
+dev = ["pytest", "pytest-cov", "matplotlib", "nbclient", "ipykernel", "ruff"]
+
+[tool.setuptools.packages.find]
+include = ["unigpu*"]
+
+[tool.setuptools.dynamic]
+version = { attr = "unigpu._version.__version__" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "tests"]
+filterwarnings = [
+    "ignore:The 'generic' unit for NumPy timedelta:DeprecationWarning",
+]
