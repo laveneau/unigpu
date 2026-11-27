@@ -1,8 +1,16 @@
 # Continuous integration on GitLab: Docker runners, Linux x86-64 (ROCm, POCL
 # and the CUDA wheels only exist there). No GPU needed.
+#
+# Publication on PyPI, when a tag vX.Y.Z is pushed (X.Y.Z: the version of
+# unigpu/_version.py). CI/CD variables to define in the project, masked and
+# protected (and the v* tags protected):
+#   TEST_PYPI_TOKEN  API token of test.pypi.org (manual job, to try first)
+#   PYPI_TOKEN       API token of pypi.org
 
 stages:
   - test
+  - build
+  - publish
 
 variables:
   PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
@@ -71,3 +79,42 @@ hip-codeobj:
     paths:
       - hip-report.json
 
+# Source archive and wheel, checked as PyPI will (README rendering, metadata).
+package:
+  stage: build
+  image: python:3.12
+  script:
+    - pip install -q build twine
+    - python -m build
+    - twine check --strict dist/*
+  artifacts:
+    paths:
+      - dist/
+
+.publish:
+  stage: publish
+  image: python:3.12
+  needs: [package]
+  variables:
+    TWINE_USERNAME: __token__
+  before_script:
+    - pip install -q twine
+    - VERSION=$(python -c 'import runpy; print(runpy.run_path("unigpu/_version.py")["__version__"])')
+    - test "$CI_COMMIT_TAG" = "v$VERSION" ||
+      { echo "tag $CI_COMMIT_TAG does not match the version $VERSION"; exit 1; }
+
+publish-testpypi:
+  extends: .publish
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/
+      when: manual
+      allow_failure: true
+  script:
+    - TWINE_PASSWORD="$TEST_PYPI_TOKEN" twine upload --repository testpypi dist/*
+
+publish-pypi:
+  extends: .publish
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/
+  script:
+    - TWINE_PASSWORD="$PYPI_TOKEN" twine upload dist/*
