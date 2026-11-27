@@ -3,6 +3,11 @@
 unigpu is written in pure Python. With NumPy alone, it runs everywhere on its
 simulator. Each GPU backend adds one Python package, and the GPU's driver.
 
+**In short**: `pip install unigpu`, or `pip install "unigpu[cuda]"` with the
+option of your hardware (section 4), in a virtual environment (section 3).
+To get the examples, the notebooks and the tests too, clone the repository
+(section 2) and install its folder instead (`pip install -e .`).
+
 ## Choose your machine
 
 | Machine | Backends you can get | Instructions |
@@ -26,7 +31,8 @@ it). unigpu alone works from Python 3.9, which is enough on an iPad.
 
 ## 2. Get the code
 
-With git:
+Only needed for the examples, the notebooks and the tests: unigpu alone
+comes from PyPI (section 3). With git:
 
 ```bash
 git clone https://github.com/laveneau/Numba-GPU.git
@@ -52,12 +58,14 @@ the machine. It needs no administrator rights.
 python3 -m venv .venv            # Windows: py -3.12 -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip
-pip install -e .                 # unigpu + NumPy: the simulator
+pip install unigpu               # unigpu + NumPy, from PyPI: the simulator
+pip install -e .                 # or, in the folder of the code: the same, from that folder
 ```
 
 Activate the environment again in every new terminal. `-e` installs the
 folder itself: the examples and notebooks stay next to the code, and an
-update of the code (`git pull`) needs no new installation.
+update of the code (`git pull`) needs no new installation. From PyPI,
+`pip install --upgrade unigpu` updates unigpu.
 
 ## 4. The option for your hardware
 
@@ -73,7 +81,10 @@ update of the code (`git pull`) needs no new installation.
 | `notebooks` | `pip install -e ".[notebooks]"` | matplotlib, JupyterLab | the notebooks and their charts |
 | `test`, `dev` | `pip install -e ".[dev]"` | pytest, ruff... | running the tests |
 
-Options can be combined: `pip install -e ".[cuda,opencl,notebooks]"`.
+From PyPI, the options are the same: `pip install "unigpu[cuda]"`. Options
+can be combined: `pip install "unigpu[cuda,opencl,notebooks]"`, or
+`pip install -e ".[cuda,opencl,notebooks]"` in the folder of the code. The
+quotes keep the brackets from the shell (zsh, PowerShell).
 
 ## 5. Check
 
@@ -88,16 +99,18 @@ expected result ends, for each device, with a line such as:
 11/11 checks passed on CPU simulator (Python)
 ```
 
-`python examples/00_discovery.py` lists the platforms and devices found, like
-`clinfo` or `numba.cuda.detect()`. Its last part, **Unavailable backends**,
-gives the reason why each missing backend is missing:
+`python -c "import unigpu; unigpu.detect()"` lists the platforms and devices
+found, like `clinfo` or `numba.cuda.detect()`; so does
+`python examples/00_discovery.py`, in the folder of the code. Its last part,
+**Unavailable backends**, gives the reason why each missing backend is
+missing:
 
 ```
 Unavailable backends:
   cuda    NVIDIA CUDA (numba-cuda): numba-cuda is not installed (pip install "numba-cuda[cu12]")
 ```
 
-The examples take the device as an argument: `sim`, `opencl`, `cuda`, `hip`,
+The examples (in the folder of the code) take the device as an argument: `sim`, `opencl`, `cuda`, `hip`,
 `metal`, or a precise device such as `opencl:0:1` (platform 0, device 1).
 
 ```bash
@@ -110,8 +123,8 @@ the same way (`export UNIGPU_DEVICE=opencl`; in PowerShell,
 
 ## If something goes wrong
 
-* Read the **Unavailable backends** part of `python examples/00_discovery.py`:
-  it says what is missing (package, driver, GPU).
+* Read the **Unavailable backends** part of `unigpu.detect()`: it says what
+  is missing (package, driver, GPU).
 * Each page has a "Problems" section for its system.
 * To ask for help, send the output of `python -m unigpu.selftest all` and of
-  `python examples/00_discovery.py`.
+  `python -c "import unigpu; unigpu.detect()"`.

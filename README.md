@@ -39,6 +39,10 @@ c = d_c.copy_to_host()                                   # device → host
 
 ## Installation: three levels of equipment
 
+unigpu is on PyPI: `pip install unigpu`, with the backend's option in
+brackets (`pip install "unigpu[cuda]"`). The examples, the notebooks and the
+tests are in the repository: clone it, then install that folder with
+`pip install -e .`, with the same options (`pip install -e ".[cuda]"`).
 Step-by-step instructions for each kind of machine (Windows, macOS, Linux,
 Chromebook, iPad, Google Colab): [INSTALL.md](INSTALL.md).
 
@@ -46,7 +50,7 @@ Chromebook, iPad, Google Colab): [INSTALL.md](INSTALL.md).
 Python 3.9+ and NumPy are enough:
 
 ```bash
-pip install -e .
+pip install unigpu
 ```
 
 The simulator runs kernels on any computer (Windows, macOS, Linux,
@@ -61,7 +65,7 @@ data.
 **Level 1: fast CPU through OpenCL.** No GPU, but real parallelism:
 
 ```bash
-pip install -e ".[opencl-cpu]"     # PyOpenCL + POCL (OpenCL on the CPU), Linux x86-64
+pip install "unigpu[opencl-cpu]"     # PyOpenCL + POCL (OpenCL on the CPU), Linux x86-64
 ```
 
 pip distributes POCL for Linux on x86-64 only (also WSL 2, Codespaces). For
@@ -73,11 +77,11 @@ the processor.
 **Level 2: GPU.**
 
 ```bash
-pip install -e ".[cuda]"     # NVIDIA: numba-cuda
-pip install -e ".[hip]"      # AMD, with ROCm installed: numba-hip
-pip install -e ".[opencl]"   # AMD, Intel, NVIDIA: PyOpenCL + the GPU's OpenCL driver
-pip install -e ".[metal]"    # Mac: PyObjC Metal
-pip install -e ".[metal-rubicon]"   # iPad (or Mac): Metal through rubicon-objc, pure Python
+pip install "unigpu[cuda]"     # NVIDIA: numba-cuda
+pip install "unigpu[hip]"      # AMD, with ROCm installed: numba-hip
+pip install "unigpu[opencl]"   # AMD, Intel, NVIDIA: PyOpenCL + the GPU's OpenCL driver
+pip install "unigpu[metal]"    # Mac: PyObjC Metal
+pip install "unigpu[metal-rubicon]"   # iPad (or Mac): Metal through rubicon-objc, pure Python
 ```
 
 On iPad, the Pythonista app already provides `objc_util`, which unigpu can
@@ -95,7 +99,7 @@ them on the same GPU.
 
 > **Tip**: Google Colab provides an NVIDIA GPU for free (*Runtime → Change
 > runtime type → GPU*). Installing unigpu with the `cuda` backend is then
-> enough: `pip install "unigpu[cuda] @ git+https://github.com/laveneau/Numba-GPU"`.
+> enough: `pip install "unigpu[cuda]"`.
 
 ---
 
