@@ -98,15 +98,19 @@ def collect(failures):
     for kernel, args in TRANSLATION_CASES.values():
         signature = tuple(numba.typeof(a) for a in args)
         cases[case_name(kernel, signature)] = (kernel, signature)
-    with recorded_launches(cases):
-        run_quietly(lambda: selftest.main(["sim"]), failures, "selftest")
-        for path in sorted(EXAMPLES.glob("[0-9][0-9]_*.py")):
-            sys.argv = [str(path), "sim"]
-            run_quietly(lambda p=path: runpy.run_path(str(p), run_name="__main__"),
-                        failures, f"run {path.name}")
-        sys.argv = [str(EXAMPLES / "benchmarks.py"), "sim", "--quick"]
-        run_quietly(lambda: runpy.run_path(sys.argv[0], run_name="__main__"),
-                    failures, "run benchmarks.py")
+    argv = sys.argv  # the examples read their arguments there
+    try:
+        with recorded_launches(cases):
+            run_quietly(lambda: selftest.main(["sim"]), failures, "selftest")
+            for path in sorted(EXAMPLES.glob("[0-9][0-9]_*.py")):
+                sys.argv = [str(path), "sim"]
+                run_quietly(lambda p=path: runpy.run_path(str(p), run_name="__main__"),
+                            failures, f"run {path.name}")
+            sys.argv = [str(EXAMPLES / "benchmarks.py"), "sim", "--quick"]
+            run_quietly(lambda: runpy.run_path(sys.argv[0], run_name="__main__"),
+                        failures, "run benchmarks.py")
+    finally:
+        sys.argv = argv
     return cases
 
 
@@ -133,9 +137,10 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--strict", action="store_true",
                         help="exit code 1 if numba-cuda is unavailable or a kernel fails")
+    strict = parser.parse_args(argv).strict
     report = check()
     print(json.dumps(report))
-    return strict_status(report) if parser.parse_args(argv).strict else 0
+    return strict_status(report) if strict else 0
 
 
 def check():
