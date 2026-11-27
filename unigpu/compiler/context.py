@@ -55,6 +55,14 @@ class FunctionContext:
     built and the state of the current pass.
     """
 
+    source: FunctionSource
+    dialect: Dialect
+    program: ProgramBuilder
+    registry: IntrinsicRegistry
+    role: FunctionRole
+    scope: Scope
+    state: PassState
+
     def __init__(self, source: FunctionSource, dialect: Dialect, *, program: ProgramBuilder,
                  registry: IntrinsicRegistry, role: FunctionRole, scope: Scope):
         self.source = source

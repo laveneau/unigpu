@@ -13,17 +13,24 @@ from .text import is_identifier, strip_parens
 from .context import FunctionContext
 from .expressions import ExpressionTranslator, binary_operator
 from .naming import c_identifier
+from .operators import Operators
 from .values import ArrayValue, Expr, StaticValue, TupleValue, Value
 
 _COMPACT_OPERATORS = ("+", "-", "*", "/")
 
 
 class StatementTranslator:
-    """Statement visitor: writes the C code to ``ctx.writer``."""
+    """Statement visitor: writes the C code to ``ctx.writer``.
 
-    def __init__(self, ctx: FunctionContext, expressions: ExpressionTranslator):
+    :param expressions: translates the expressions of the statements.
+    :param operators: lowers the operator of the augmented assignments.
+    """
+
+    def __init__(self, ctx: FunctionContext, expressions: ExpressionTranslator,
+                 operators: Operators):
         self.ctx = ctx
         self.expressions = expressions
+        self.operators = operators
 
     @property
     def writer(self):
@@ -206,7 +213,7 @@ class StatementTranslator:
         current = self.expressions.scalar(load)
         operand = self.expressions.scalar(node.value)
         op = binary_operator(node.op)
-        result = self.expressions.operators.binary(op, current, operand)
+        result = self.operators.binary(op, current, operand)
         if self._compact(op, current, operand, result):
             if isinstance(target, ast.Name) and self.ctx.scope.assign(target.id, result.ty,
                                                                       result.weak):

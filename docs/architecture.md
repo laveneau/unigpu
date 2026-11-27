@@ -87,8 +87,8 @@ FunctionSource ──► FunctionTranslator ──► passes until the types rea
  (source, AST,        │                         │
   environment)        ├── StatementTranslator ──┤ statements → CodeWriter
                       ├── ExpressionTranslator ─┤ expressions → Expr/ArrayValue/...
-                      │     ├── OperatorLowering   (Python semantics of //, %, **)
                       │     └── IntrinsicRegistry  (primitives, math, built-in functions)
+                      ├── Operators: OperatorLowering (Python semantics of //, %, **)
                       └── Scope                    (typed variables, arrays)
 ProgramBuilder ──► specialized device functions, constants, helper functions
                ──► Dialect (OpenCLDialect / MetalDialect): syntax of the target language
@@ -266,9 +266,9 @@ The rules above are the target; the code does not follow them everywhere
 yet. What remains, in the order in which it is done:
 
 * Collaborators created where they are used: `FunctionTranslator` creates its
-  `Scope`, `StatementTranslator` and `ExpressionTranslator` (which creates
-  its `OperatorLowering`), none of them behind an interface; `GridExecutor`
-  creates its `CooperativeCompiler`.
+  `Scope`, `OperatorLowering`, `StatementTranslator` and
+  `ExpressionTranslator` (the last three behind no interface but
+  `Operators`); `GridExecutor` creates its `CooperativeCompiler`.
 * `backends/numba_backend.py` holds five responsibilities (limitations of
   numba-hip, import of numba, discovery, rewriting of the kernels, driver),
   and `benchmark.py` three (measurements, tables, charts).
@@ -278,7 +278,7 @@ yet. What remains, in the order in which it is done:
 * `mypy unigpu` still reports errors (the `typing` job of the CI lists them),
   and the unit tests alone do not cover the whole code yet (the whole suite
   covers 99 % of the lines and branches).
-* `check_clean_code.py` reports 58 classes without an interface (the value
+* `check_clean_code.py` reports 57 classes without an interface (the value
   objects, the classes of the compiler, of the simulator, of the
   dispatcher...), 9 classes longer than 100 lines (`StatementTranslator`,
   `Dialect`, `ExpressionTranslator`...), 84 functions longer than 10 lines

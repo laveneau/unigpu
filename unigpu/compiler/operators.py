@@ -11,7 +11,8 @@ Python / C differences handled here:
 from __future__ import annotations
 
 import operator
-from typing import Callable, ClassVar, Dict, Optional
+from abc import ABC, abstractmethod
+from typing import Callable, ClassVar, Dict, Optional, Sequence
 
 from . import types as T
 from .coerce import python_value
@@ -70,8 +71,43 @@ def _power_of_two_exponent(value) -> Optional[int]:
     return None
 
 
-class OperatorLowering:
-    """Translate unary, binary, comparison and logical operators."""
+class Operators(ABC):
+    """Unary, binary, comparison and logical operators, on scalar values."""
+
+    @abstractmethod
+    def binary(self, op: str, a: Expr, b: Expr) -> Expr:
+        """Expression ``a op b``.
+
+        :raises TranslationError: for a bitwise operator on floats.
+        """
+
+    @abstractmethod
+    def negate(self, v: Expr) -> Expr:
+        """``-v``."""
+
+    @abstractmethod
+    def logical_not(self, v: Expr) -> Expr:
+        """``not v``."""
+
+    @abstractmethod
+    def invert(self, v: Expr) -> Expr:
+        """``~v`` (integers only)."""
+
+    @abstractmethod
+    def compare(self, op: str, a: Expr, b: Expr) -> Expr:
+        """``a op b`` (op ∈ <, <=, >, >=, ==, !=), in the common type of the operands."""
+
+    @abstractmethod
+    def conjunction(self, parts: Sequence[Expr], joiner: str = " && ") -> Expr:
+        """Logical combination of comparisons or conditions."""
+
+    @abstractmethod
+    def conditional(self, condition: Expr, a: Expr, b: Expr) -> Expr:
+        """``a if condition else b``."""
+
+
+class OperatorLowering(Operators):
+    """Operators lowered to C, in the dialect of the function."""
 
     def __init__(self, ctx: FunctionContext):
         self.ctx = ctx
@@ -79,10 +115,6 @@ class OperatorLowering:
 
     # -- binary --------------------------------------------------------------------
     def binary(self, op: str, a: Expr, b: Expr) -> Expr:
-        """Expression ``a op b``.
-
-        :raises TranslationError: for a bitwise operator on floats.
-        """
         ty, weak = T.unify(a.ty, a.weak, b.ty, b.weak, self.ctx.default_float)
         folded = self._fold(op, a, b, ty, weak)
         if folded is not None:
@@ -153,7 +185,6 @@ class OperatorLowering:
 
     # -- unary ---------------------------------------------------------------------
     def negate(self, v: Expr) -> Expr:
-        """``-v``."""
         ty = T.INT32 if v.ty.is_bool else v.ty
         if v.is_const:
             value = -python_value(v.const, ty)
@@ -161,12 +192,10 @@ class OperatorLowering:
         return Expr(f"(-{self.ctx.coerce(v, ty)})", ty, v.weak)
 
     def logical_not(self, v: Expr) -> Expr:
-        """``not v``."""
         value = None if not v.is_const else (not v.const)
         return Expr(f"(!{v.code})", T.BOOL, const=value)
 
     def invert(self, v: Expr) -> Expr:
-        """``~v`` (integers only)."""
         ty = T.INT32 if v.ty.is_bool else v.ty
         if not ty.is_int:
             raise self.ctx.error("~ only applies to integers")
@@ -174,18 +203,14 @@ class OperatorLowering:
 
     # -- comparisons and logic ----------------------------------------------------------
     def compare(self, op: str, a: Expr, b: Expr) -> Expr:
-        """``a op b`` (op ∈ <, <=, >, >=, ==, !=), in the common type of the operands."""
         ty, _ = T.unify(a.ty, a.weak, b.ty, b.weak, self.ctx.default_float)
         return Expr(f"({self.ctx.coerce(a, ty)} {op} {self.ctx.coerce(b, ty)})", T.BOOL)
 
-    @staticmethod
-    def conjunction(parts, joiner: str = " && ") -> Expr:
-        """Logical combination of comparisons or conditions."""
+    def conjunction(self, parts: Sequence[Expr], joiner: str = " && ") -> Expr:
         codes = [p.code for p in parts]
         return Expr(codes[0] if len(codes) == 1 else "(" + joiner.join(codes) + ")", T.BOOL)
 
     def conditional(self, condition: Expr, a: Expr, b: Expr) -> Expr:
-        """``a if condition else b``."""
         ty, weak = T.unify(a.ty, a.weak, b.ty, b.weak, self.ctx.default_float)
         if a.ty.is_bool and b.ty.is_bool:
             ty = T.BOOL

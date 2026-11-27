@@ -18,6 +18,7 @@ from .dialects.base import DYNAMIC_SHARED, DYNAMIC_SHARED_BYTES, Dialect
 from .expressions import ExpressionTranslator
 from .interface import KernelInterface, KernelParameter, SlotKind
 from .naming import c_identifier
+from .operators import OperatorLowering
 from .scope import Scope
 from .source import FunctionSource
 from .statements import StatementTranslator
@@ -165,7 +166,9 @@ class FunctionTranslator:
 
     def _run_pass(self) -> None:
         self.ctx.start_pass()
-        StatementTranslator(self.ctx, ExpressionTranslator(self.ctx)).body(self.source.body)
+        operators = OperatorLowering(self.ctx)
+        expressions = ExpressionTranslator(self.ctx, operators)
+        StatementTranslator(self.ctx, expressions, operators).body(self.source.body)
 
     def _result(self) -> TranslatedFunction:
         state = self.ctx.state

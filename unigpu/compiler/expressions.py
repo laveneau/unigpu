@@ -13,7 +13,7 @@ from .text import parenthesize, strip_parens
 from .context import FunctionContext
 from .intrinsics.registry import CallSite
 from .naming import c_identifier
-from .operators import OperatorLowering
+from .operators import Operators
 from .values import ArrayValue, Expr, StaticValue, TupleValue, Value
 
 _BINARY = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Div: "/", ast.FloorDiv: "//",
@@ -40,11 +40,14 @@ def is_kernel(obj: Any) -> bool:
 
 
 class ExpressionTranslator:
-    """Expression visitor: each AST node becomes a :class:`Value`."""
+    """Expression visitor: each AST node becomes a :class:`Value`.
 
-    def __init__(self, ctx: FunctionContext):
+    :param operators: lowers the operators of the expressions.
+    """
+
+    def __init__(self, ctx: FunctionContext, operators: Operators):
         self.ctx = ctx
-        self.operators = OperatorLowering(ctx)
+        self.operators = operators
 
     # -- entry points -------------------------------------------------------------------
     def value(self, node: ast.expr) -> Value:

@@ -1,0 +1,66 @@
+"""The expression translator delegates the operators (unit: the context, the dialect and
+the operators are mocked)."""
+
+import ast
+
+import pytest
+
+from unigpu.compiler import types as T
+from unigpu.compiler.context import FunctionContext
+from unigpu.compiler.dialects.base import Dialect
+from unigpu.compiler.expressions import ExpressionTranslator
+from unigpu.compiler.operators import OperatorLowering, Operators
+from unigpu.compiler.values import Expr
+
+from ..mocks import mock_of
+
+
+@pytest.fixture
+def operators():
+    return mock_of(Operators)
+
+
+@pytest.fixture
+def unit(operators):
+    dialect = mock_of(Dialect, default_float=T.FLOAT32)
+    dialect.literal.side_effect = lambda value, ty: str(value)
+    return ExpressionTranslator(mock_of(FunctionContext, dialect=dialect), operators)
+
+
+def expression(text):
+    return ast.parse(text, mode="eval").body
+
+
+def literal(value):
+    return Expr(str(value), T.INT32, True, const=value)
+
+
+def test_the_operator_lowering_realizes_the_operators():
+    assert issubclass(OperatorLowering, Operators)
+
+
+@pytest.mark.parametrize("text, method, arguments", [
+    ("1 + 2", "binary", ("+", literal(1), literal(2))),
+    ("1 // 2", "binary", ("//", literal(1), literal(2))),
+    ("-1", "negate", (literal(1),)),
+    ("not 1", "logical_not", (literal(1),)),
+    ("~1", "invert", (literal(1),)),
+    ("1 if 2 else 3", "conditional", (literal(2), literal(1), literal(3))),
+])
+def test_each_operator_is_delegated(unit, operators, text, method, arguments):
+    delegate = getattr(operators, method)
+    assert unit.value(expression(text)) is delegate.return_value
+    delegate.assert_called_once_with(*arguments)
+
+
+def test_a_chained_comparison_is_a_conjunction_of_comparisons(unit, operators):
+    operators.compare.side_effect = ["first", "second"]
+    assert unit.value(expression("1 < 2 <= 3")) is operators.conjunction.return_value
+    assert [c.args for c in operators.compare.call_args_list] == [
+        ("<", literal(1), literal(2)), ("<=", literal(2), literal(3))]
+    operators.conjunction.assert_called_once_with(["first", "second"])
+
+
+def test_a_boolean_operation_is_a_conjunction_of_its_operands(unit, operators):
+    unit.value(expression("1 or 2"))
+    operators.conjunction.assert_called_once_with([literal(1), literal(2)], " || ")
