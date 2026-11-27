@@ -161,11 +161,11 @@ class TestPoclDriver:
 
     def test_kernel_specific_limits(self, driver):
         with pytest.raises(LaunchError, match="at most 8 threads"):
-            driver._check_kernel_limits(ocl.OpenCLKernel(None, 8, 0),
+            driver._check_kernel_limits(ocl.MeasuredKernel(None, 8, 0),
                                         LaunchParameters.create((1, 16)))
         static = driver.device.info.shared_memory_per_block
         with pytest.raises(LaunchError, match="not enough shared memory"):
-            driver._check_kernel_limits(ocl.OpenCLKernel(None, 64, static),
+            driver._check_kernel_limits(ocl.MeasuredKernel(None, 64, static),
                                         LaunchParameters.create((1, 16), sharedmem=4))
 
     def test_dynamic_shared_memory_of_a_launch_is_not_counted_twice(self, driver, monkeypatch):

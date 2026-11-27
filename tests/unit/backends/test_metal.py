@@ -232,7 +232,7 @@ def test_pipeline_limits(driver, metal_device):
 
 
 def test_too_many_buffers(driver):
-    from unigpu.backends.translated import BoundArgument
+    from unigpu.backends.translated import SlotValue
     from unigpu.compiler.interface import DriverSlot, SlotKind
 
     class Pipeline:
@@ -242,7 +242,7 @@ def test_too_many_buffers(driver):
         def staticThreadgroupMemoryLength(self):
             return 0
 
-    arguments = [BoundArgument(DriverSlot(SlotKind.SHAPE, i), np.int32(1)) for i in range(40)]
+    arguments = [SlotValue(DriverSlot(SlotKind.SHAPE, i), np.int32(1)) for i in range(40)]
     with pytest.raises(LaunchError, match="too many arguments"):
         driver._check_pipeline_limits(Pipeline(), LaunchParameters.create((1, 1)), arguments)
 

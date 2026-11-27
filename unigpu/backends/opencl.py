@@ -6,6 +6,7 @@ Kernels are translated to OpenCL C 1.2.
 
 from __future__ import annotations
 
+from abc import ABC
 from dataclasses import dataclass
 from typing import Any, List, Optional
 
@@ -185,13 +186,21 @@ class OpenCLBuffer(Buffer[OpenCLStream]):
                                     byte_count=other.nbytes)
 
 
-@dataclass(frozen=True)
-class OpenCLKernel:
+class OpenCLKernel(ABC):
     """Compiled kernel, with its limits read before any argument is set.
 
     Afterwards, ``CL_KERNEL_LOCAL_MEM_SIZE`` also counts, on the drivers that
     follow the specification, the dynamic local memory of the previous launch.
     """
+
+    kernel: Any
+    max_threads: int
+    static_shared: int
+
+
+@dataclass(frozen=True)
+class MeasuredKernel(OpenCLKernel):
+    """OpenCL kernel measured right after its build."""
 
     kernel: Any
     max_threads: int
@@ -257,9 +266,9 @@ class OpenCLDriver(TranslatingDriver[OpenCLBuffer, OpenCLStream, OpenCLEvent]):
                                    program.source) from None
         kernel = self.cl.Kernel(built, program.kernel_name)
         info = self.cl.kernel_work_group_info
-        return OpenCLKernel(kernel,
-                            kernel.get_work_group_info(info.WORK_GROUP_SIZE, self.cl_device),
-                            kernel.get_work_group_info(info.LOCAL_MEM_SIZE, self.cl_device))
+        return MeasuredKernel(kernel,
+                              kernel.get_work_group_info(info.WORK_GROUP_SIZE, self.cl_device),
+                              kernel.get_work_group_info(info.LOCAL_MEM_SIZE, self.cl_device))
 
     def _enqueue(self, compiled: CompiledProgram, config: LaunchConfig, stream: OpenCLStream,
                  arguments: List[BoundArgument]) -> None:

@@ -9,9 +9,9 @@ the submission to the sub-backend.
 from __future__ import annotations
 
 import weakref
-from abc import abstractmethod
+from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, List, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Sequence
 
 import numpy as np
 
@@ -26,8 +26,7 @@ if TYPE_CHECKING:  # pragma: no cover
     from ..core.device import Device
 
 
-@dataclass(frozen=True)
-class BoundArgument:
+class BoundArgument(ABC):
     """Value to pass for a parameter of the kernel.
 
     ``value`` is a :class:`Buffer` (``BUFFER``), a number of bytes
@@ -38,24 +37,29 @@ class BoundArgument:
     value: Any
 
 
+@dataclass(frozen=True)
+class SlotValue(BoundArgument):
+    """Value bound to a slot of the ABI."""
+
+    slot: ParamSlot
+    value: Any
+
+
+#: Value of a slot, read from the arguments of the launch and its dynamic shared memory.
+_SLOT_VALUES: Dict[SlotKind, Callable[[ParamSlot, Sequence[Any], int], Any]] = {
+    SlotKind.BUFFER: lambda slot, args, sharedmem: args[slot.arg_index].buffer,
+    SlotKind.SHAPE: lambda slot, args, sharedmem: np.int32(args[slot.arg_index].shape[slot.dim]),
+    SlotKind.SCALAR: lambda slot, args, sharedmem: np.array(
+        args[slot.arg_index]).astype(slot.dtype)[()],
+    SlotKind.DYNAMIC_SHARED: lambda slot, args, sharedmem: sharedmem,
+    SlotKind.DYNAMIC_SHARED_SIZE: lambda slot, args, sharedmem: np.int32(sharedmem),
+}
+
+
 def bind_arguments(slots: Sequence[ParamSlot], args: Sequence[Any],
                    sharedmem: int) -> List[BoundArgument]:
     """Associate with each slot of the ABI the value taken from the launch's arguments."""
-    bound = []
-    for slot in slots:
-        kind = slot.kind
-        if kind is SlotKind.BUFFER:
-            value: Any = args[slot.arg_index].buffer
-        elif kind is SlotKind.SHAPE:
-            value = np.int32(args[slot.arg_index].shape[slot.dim])
-        elif kind is SlotKind.SCALAR:
-            value = np.array(args[slot.arg_index]).astype(slot.dtype)[()]
-        elif kind is SlotKind.DYNAMIC_SHARED:
-            value = sharedmem
-        else:  # SlotKind.DYNAMIC_SHARED_SIZE
-            value = np.int32(sharedmem)
-        bound.append(BoundArgument(slot, value))
-    return bound
+    return [SlotValue(slot, _SLOT_VALUES[slot.kind](slot, args, sharedmem)) for slot in slots]
 
 
 class TranslatingDriver(Driver[BufferT, StreamT, EventT]):

@@ -8,7 +8,7 @@ import pytest
 import unigpu as gpu
 from unigpu.backends.sim.driver import SimBuffer, SimStream
 from unigpu.backends.translated import BoundArgument, TranslatingDriver, bind_arguments
-from unigpu.backends.translation import CachedTranslation, CompiledProgram, KernelTranslation
+from unigpu.backends.translation import BuiltProgram, CachedTranslation, KernelTranslation
 from unigpu.compiler import translate
 from unigpu.compiler import types as T
 from unigpu.compiler.dialects import OpenCLDialect
@@ -146,7 +146,7 @@ class TestTranslatingDriver:
 
     def test_launch_enqueues_the_compiled_program_on_the_stream(
             self, unit, translation, stream, kernel):
-        compiled = CompiledProgram(mock_of(TranslatedProgram, slots=()), "handle")
+        compiled = BuiltProgram(mock_of(TranslatedProgram, slots=()), "handle")
         translation.compiled.return_value = compiled
         config = mock_of(LaunchConfig, stream=0, sharedmem=0)
         unit.launch(kernel, config, ["args"])
@@ -155,7 +155,7 @@ class TestTranslatingDriver:
 
     def test_the_driver_builds_the_programs_with_the_options_of_the_kernel(
             self, unit, translation, kernel):
-        translation.compiled.return_value = CompiledProgram(
+        translation.compiled.return_value = BuiltProgram(
             mock_of(TranslatedProgram, slots=()), "handle")
         unit.launch(kernel, mock_of(LaunchConfig, stream=0, sharedmem=0), [])
         build = translation.compiled.call_args.args[2]

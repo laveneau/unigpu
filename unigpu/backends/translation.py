@@ -21,9 +21,16 @@ from ..core.driver import KernelSpec
 Build = Callable[[TranslatedProgram], Any]
 
 
-@dataclass(frozen=True)
-class CompiledProgram:
+class CompiledProgram(ABC):
     """Program translated and compiled by the driver (``handle`` depends on the backend)."""
+
+    program: TranslatedProgram
+    handle: Any
+
+
+@dataclass(frozen=True)
+class BuiltProgram(CompiledProgram):
+    """Program with the handle that its driver built."""
 
     program: TranslatedProgram
     handle: Any
@@ -62,7 +69,7 @@ class CachedTranslation(KernelTranslation):
 
         def compile_() -> CompiledProgram:
             program = self._program(kernel, argtypes)
-            return CompiledProgram(program, build(program))
+            return BuiltProgram(program, build(program))
 
         return self._cache.get_or_compile(kernel, argtypes, compile_)
 

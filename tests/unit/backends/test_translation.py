@@ -4,7 +4,7 @@ from unittest import mock
 
 import pytest
 
-from unigpu.backends.translation import CachedTranslation, CompiledProgram, KernelTranslation
+from unigpu.backends.translation import BuiltProgram, CachedTranslation, KernelTranslation
 from unigpu.compiler.dialects.base import Dialect
 from unigpu.compiler.interface import TranslatedProgram, Translator
 from unigpu.core.cache import CompilationCache
@@ -71,7 +71,7 @@ def test_the_source_is_translated_for_the_dialect_without_cache(
 def test_a_program_is_translated_and_built_in_the_cache(
         translation, kernel, dialect, translate, cache, program):
     build = mock.Mock(return_value="handle")
-    assert translation.compiled(kernel, ARGS, build) == CompiledProgram(program, "handle")
+    assert translation.compiled(kernel, ARGS, build) == BuiltProgram(program, "handle")
     cache.get_or_compile.assert_called_once_with(kernel, TYPES, mock.ANY)
     translate.assert_called_once_with(kernel.py_func, TYPES, dialect)
     build.assert_called_once_with(program)
