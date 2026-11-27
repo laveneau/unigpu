@@ -15,13 +15,25 @@ from unigpu.compiler import types as T
 from unigpu.core.provider import BackendUnavailableError
 from unigpu.core.registry import ProviderRegistry
 from unigpu.core.session import CachingSession, set_session
-from unigpu.dispatcher import ConfiguredKernel, ForAll
+from unigpu.dispatcher import (CompiledFunction, ConfiguredKernel, DecoratedFunction,
+                               DeviceSizedLaunch, ForAll, JitDeviceFunction, JitKernel,
+                               SessionLaunch)
 
 from fakes.platforms import FakeProvider
+
+from .mocks import realizes
 
 
 def body(a):
     a[0] = 1
+
+
+@pytest.mark.parametrize("realization, interface", [
+    (DecoratedFunction, CompiledFunction), (JitKernel, gpu.Kernel),
+    (JitDeviceFunction, gpu.DeviceFunction), (SessionLaunch, ConfiguredKernel),
+    (DeviceSizedLaunch, ForAll)])
+def test_the_realizations_of_the_dispatcher(realization, interface):
+    assert realizes(realization, interface)
 
 
 def test_jit_forms():

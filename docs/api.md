@@ -114,7 +114,7 @@ Used like ``numba.cuda.jit`` ::
     @unigpu.jit(device=True)
     def square(x): return x * x
 
-### `Kernel(py_func, options, signatures=None)`
+### `Kernel`
 
 GPU kernel (``__global__`` in CUDA).
 
@@ -129,12 +129,12 @@ Launched with a configuration, exactly as with numba-cuda ::
 * `forall(ntasks, tpb=0, stream=0, sharedmem=0)` — 1D configuration covering ``ntasks`` tasks.
 * `inspect_code(*args, device=None)` — Code generated for these arguments on the current device (or ``device``).
 
-### `ConfiguredKernel(kernel, config)`
+### `ConfiguredKernel`
 
 Kernel bound to a launch configuration.
 
 
-### `DeviceFunction(py_func, options, signatures=None)`
+### `DeviceFunction`
 
 Function callable from a kernel (``__device__`` in CUDA).
 
