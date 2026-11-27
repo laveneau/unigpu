@@ -12,8 +12,10 @@ docs_dir: .
 site_dir: public
 use_directory_urls: false
 
+# Only these files of the repository are served; assets/ holds the files of the theme.
 exclude_docs: |
   /*
+  !/assets/
   !/README.md
   !/INSTALL.md
   !/LICENSE

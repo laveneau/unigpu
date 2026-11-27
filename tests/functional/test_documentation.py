@@ -128,6 +128,8 @@ def test_the_site_builds_without_warnings(tmp_path):
                            env={**os.environ, "NO_MKDOCS_2_WARNING": "1"})
     assert build.returncode == 0, build.stderr
     assert (tmp_path / "index.html").exists()
+    assert list((tmp_path / "assets" / "stylesheets").glob("main.*.css"))  # the theme
+    assert list((tmp_path / "assets" / "javascripts").glob("bundle.*.js"))
     assert (tmp_path / "examples" / "benchmarks.py").exists()
     assert (tmp_path / "notebooks" / "colab_gpu.ipynb").exists()
     with zipfile.ZipFile(tmp_path / "examples.zip") as examples:
