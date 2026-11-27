@@ -18,7 +18,10 @@ from unigpu import shared as block_memory
 from unigpu import syncthreads, threadIdx
 from unigpu.backends import numba_backend as nb
 from unigpu.backends.numba_backend import discovery, imports
+from unigpu.backends.numba_backend.limitations import Limitations, PackageLimitations
 from unigpu.backends.numba_backend.rebinding import NamespaceRewriter
+from unigpu.backends.numba_backend.simulator import (CallableScalarType, KernelContextProxy,
+                                                     SimulatorPrimitive, SimulatorScalarType)
 from unigpu.compiler.source import TreeRewriter
 from unigpu.core.launch import LaunchParameters
 from unigpu.errors import CompilationError, UnigpuError
@@ -394,5 +397,8 @@ def test_numpy_incompatibility_is_explained():
     assert imports._explain(RuntimeError("other")) == "other"
 
 
-def test_the_namespace_rewriter_realizes_a_rewriting_of_the_tree():
-    assert realizes(NamespaceRewriter, TreeRewriter)
+@pytest.mark.parametrize("realization, interface", [
+    (NamespaceRewriter, TreeRewriter), (PackageLimitations, Limitations),
+    (CallableScalarType, SimulatorScalarType), (KernelContextProxy, SimulatorPrimitive)])
+def test_the_realizations_of_the_numba_backend(realization, interface):
+    assert realizes(realization, interface)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from typing import Any, Dict
 
 import numpy as np
@@ -14,12 +15,23 @@ def is_cuda_simulator(module: Any) -> bool:
     return hasattr(module, "FakeCUDAKernel")
 
 
-class SimulatorScalarType:
+class SimulatorScalarType(ABC):
     """Scalar type usable by numba's simulator.
 
     It converts to a NumPy dtype (``dtype`` attribute) and stays callable like
     ``np.float32`` (``gpu.float32(x)``).
     """
+
+    dtype: np.dtype
+    itemsize: int
+
+    @abstractmethod
+    def __call__(self, *args: Any) -> Any:
+        """Value of this type (``gpu.float32(x)``)."""
+
+
+class CallableScalarType(SimulatorScalarType):
+    """Scalar type made from a NumPy scalar type, which it calls."""
 
     def __init__(self, np_type: Any):
         self._np_type = np_type
@@ -33,12 +45,24 @@ class SimulatorScalarType:
         return f"<simulation type {self.dtype}>"
 
 
-class SimulatorPrimitive:
+class SimulatorPrimitive(ABC):
     """Primitive imported on its own (``from unigpu import grid``), for the simulator.
 
     numba's simulator only creates ``threadIdx``, ``grid``... while a kernel
     runs, in a fake module: this proxy fetches them there at call time.
     """
+
+    @abstractmethod
+    def __getattr__(self, attribute: str) -> Any:
+        """Attribute of the primitive (``threadIdx.x``)."""
+
+    @abstractmethod
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        """Call of the primitive (``grid(1)``)."""
+
+
+class KernelContextProxy(SimulatorPrimitive):
+    """Proxy that fetches the primitive in the context of the running kernel."""
 
     def __init__(self, name: str):
         self._name = name
@@ -55,8 +79,8 @@ class SimulatorPrimitive:
 
 
 def simulator_objects() -> Dict[int, Any]:
-    objects = {id(getattr(lang, name)): SimulatorPrimitive(name) for name in lang.PRIMITIVE_NAMES}
-    objects.update({id(getattr(lang, name)): SimulatorScalarType(getattr(lang, name))
+    objects = {id(getattr(lang, name)): KernelContextProxy(name) for name in lang.PRIMITIVE_NAMES}
+    objects.update({id(getattr(lang, name)): CallableScalarType(getattr(lang, name))
                     for name in lang.DTYPE_NAMES})
     return objects
 
@@ -86,4 +110,4 @@ def patch_cuda_simulator(module: Any) -> None:
 
     for name in lang.DTYPE_NAMES:
         if not isinstance(getattr(kernelapi.FakeCUDAModule, name, None), SimulatorScalarType):
-            setattr(kernelapi.FakeCUDAModule, name, SimulatorScalarType(getattr(lang, name)))
+            setattr(kernelapi.FakeCUDAModule, name, CallableScalarType(getattr(lang, name)))

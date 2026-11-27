@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping, Optional, Set
 
@@ -13,9 +14,22 @@ from ...core.driver import KernelSpec
 from ...errors import CompilationError, UnigpuError
 
 
+class Limitations(ABC):
+    """Features of the kernel language that a numba package does not provide."""
+
+    library: str
+    features: Mapping[str, str]
+    advice: str
+    dynamic_shared: str
+
+    @abstractmethod
+    def check(self, kernel: KernelSpec) -> None:
+        """:raises CompilationError: if ``kernel`` (or a device function) uses one of them."""
+
+
 @dataclass(frozen=True)
-class Limitations:
-    """Features of the kernel language that a numba package does not provide.
+class PackageLimitations(Limitations):
+    """Limitations listed for one numba package.
 
     :param library: name of the package, for the messages.
     :param features: name revealing the feature in a kernel → description.
@@ -29,7 +43,6 @@ class Limitations:
     dynamic_shared: str = ""
 
     def check(self, kernel: KernelSpec) -> None:
-        """:raises CompilationError: if ``kernel`` (or a device function) uses one of them."""
         used = names_with_callees(kernel.py_func)
         missing = [text for name, text in self.features.items() if name in used]
         if self.dynamic_shared and uses_dynamic_shared(kernel.py_func):
@@ -40,10 +53,10 @@ class Limitations:
 
 
 #: numba-cuda provides the whole kernel language.
-NO_LIMITATIONS = Limitations()
+NO_LIMITATIONS = PackageLimitations()
 
 #: Limitations listed by numba-hip itself (README, "Numba HIP: Limitations").
-HIP_LIMITATIONS = Limitations(
+HIP_LIMITATIONS = PackageLimitations(
     library="numba-hip",
     features={"atomic": "atomic operations on arrays (gpu.atomic...)",
               "print": "print() in a kernel", "float16": "float16 (half precision)"},
