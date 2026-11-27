@@ -22,6 +22,7 @@ import numpy as np
 
 from ..errors import UnigpuError
 from .families import BufferT, EventT, StreamT
+from .layout import CLayout
 from .memory import MIN_ALLOCATION, ContiguousDeviceArray, DeviceArray
 from .options import JitOptions
 from .streams import Stream
@@ -76,10 +77,9 @@ class MemoryManager(DeviceContext[StreamT], Generic[BufferT, StreamT]):
 
     def device_array(self, shape: Any, dtype: Any = np.float64) -> DeviceArray[BufferT, StreamT]:
         """Uninitialized array (``cuda.device_array``)."""
-        dtype = np.dtype(dtype)
-        size = int(np.prod(shape, dtype=np.int64))
-        buffer = self.allocate(max(size * dtype.itemsize, MIN_ALLOCATION))
-        return ContiguousDeviceArray(self, buffer, shape, dtype)
+        layout = CLayout.create(shape, dtype)
+        buffer = self.allocate(max(layout.nbytes, MIN_ALLOCATION))
+        return ContiguousDeviceArray(self, buffer, layout)
 
     def to_device(self, ary: Any, stream: Any = 0) -> DeviceArray[BufferT, StreamT]:
         """Allocate an array and copy ``ary`` into it (``cuda.to_device``)."""

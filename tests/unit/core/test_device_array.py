@@ -1,11 +1,12 @@
-"""Unit tests of Buffer and ContiguousDeviceArray: the memory manager, the buffers
-and the streams are mocks."""
+"""Unit tests of Buffer and ContiguousDeviceArray: the memory manager, the buffers,
+the streams and the layouts are mocks."""
 
 import numpy as np
 import pytest
 
 from unigpu.core.device import Device
 from unigpu.core.driver import MemoryManager
+from unigpu.core.layout import ArrayLayout
 from unigpu.core.memory import Buffer, ContiguousDeviceArray, DeviceArray
 from unigpu.core.streams import Stream
 
@@ -28,10 +29,18 @@ def buffer_of(nbytes):
     return mock_of(Buffer, nbytes=nbytes)
 
 
+def layout_of(shape, dtype=np.float32):
+    """Mock of the layout of a NumPy array of this shape and type."""
+    model = np.empty(shape, dtype)
+    return mock_of(ArrayLayout, shape=model.shape, dtype=model.dtype, ndim=model.ndim,
+                   size=model.size, itemsize=model.itemsize, nbytes=model.nbytes,
+                   strides=model.strides)
+
+
 def array(manager, shape, dtype=np.float32, nbytes=None):
-    size = int(np.prod(shape, dtype=np.int64)) * np.dtype(dtype).itemsize
-    return ContiguousDeviceArray(manager, buffer_of(size if nbytes is None else nbytes),
-                                 shape, dtype)
+    layout = layout_of(shape, dtype)
+    return ContiguousDeviceArray(manager, buffer_of(layout.nbytes if nbytes is None else nbytes),
+                                 layout)
 
 
 def fill_with(values):
@@ -50,21 +59,25 @@ class TestBuffer:
 class TestDeviceArray:
     def test_is_an_interface(self):
         assert DeviceArray.__abstractmethods__ >= {
-            "driver", "buffer", "shape", "dtype", "ndim", "size", "itemsize", "nbytes",
-            "strides", "device", "__len__", "is_c_contiguous", "copy_to_host",
-            "copy_to_device", "reshape", "ravel", "view"}
+            "driver", "buffer", "layout", "device", "__len__", "is_c_contiguous",
+            "copy_to_host", "copy_to_device", "reshape", "ravel", "view"}
         assert issubclass(ContiguousDeviceArray, DeviceArray)
+
+    @pytest.mark.parametrize("name", [
+        "shape", "dtype", "ndim", "size", "itemsize", "nbytes", "strides"])
+    def test_the_properties_of_numpy_are_those_of_the_layout(self, name):
+        layout = mock_of(ArrayLayout, **{name: "value"})
+        array = realization_of(DeviceArray, properties={
+            "driver": None, "buffer": None, "layout": layout, "device": None})
+        assert getattr(array, name) == "value"
 
 
 class TestProperties:
-    def test_those_of_numpy(self, manager):
-        a = array(manager, (2, 3), np.int16)
-        assert (a.shape, a.ndim, a.size, a.itemsize, a.nbytes, a.strides, len(a)) == \
-            ((2, 3), 2, 6, 2, 12, (6, 2), 2)
+    def test_those_of_the_layout(self, manager):
+        layout = layout_of((2, 3), np.int16)
+        a = ContiguousDeviceArray(manager, buffer_of(12), layout)
+        assert a.layout is layout and (a.shape, len(a)) == ((2, 3), 2)
         assert a.is_c_contiguous() and a.dtype == np.int16
-
-    def test_an_integer_shape_is_one_dimensional(self, manager):
-        assert array(manager, 5).shape == (5,)
 
     def test_a_scalar_has_no_length(self, manager):
         with pytest.raises(TypeError):
@@ -75,11 +88,9 @@ class TestProperties:
         assert a.device is manager.device
         assert repr(a) == "<DeviceArray shape=(2, 3) dtype=float32 on fake:0:0>"
 
-    @pytest.mark.parametrize("shape, nbytes, message", [
-        ((-1,), 8, "negative"), ((3,), 8, "exceeds")])
-    def test_invalid_arrays_are_refused(self, manager, shape, nbytes, message):
-        with pytest.raises(ValueError, match=message):
-            array(manager, shape, nbytes=nbytes)
+    def test_an_array_larger_than_its_buffer_is_refused(self, manager):
+        with pytest.raises(ValueError, match="exceeds"):
+            array(manager, (3,), nbytes=8)
 
 
 class TestCopyToHost:
@@ -169,35 +180,26 @@ class TestCopyToDevice:
 
 class TestViews:
     @pytest.mark.parametrize("arguments, shape", [
-        ((3, -1), (3, 4)), (((2, 6),), (2, 6)), ((-1,), (12,))])
-    def test_reshape_shares_the_buffer(self, manager, arguments, shape):
+        ((3, -1), (3, -1)), (((2, 6),), (2, 6)), ((-1,), (-1,))])
+    def test_reshape_shares_the_buffer_with_the_reshaped_layout(self, manager, arguments,
+                                                                 shape):
         a = array(manager, (12,))
+        a.layout.reshaped.return_value = reshaped = layout_of((3, 4))
         view = a.reshape(*arguments)
-        assert view.shape == shape
-        assert isinstance(view, ContiguousDeviceArray)
-        assert view.buffer is a.buffer and view.driver is manager and view.dtype == a.dtype
+        a.layout.reshaped.assert_called_once_with(shape)
+        assert isinstance(view, ContiguousDeviceArray) and view.layout is reshaped
+        assert view.buffer is a.buffer and view.driver is manager
 
-    @pytest.mark.parametrize("shape, message", [
-        ((-1, -1), "only one"), ((5, -1), "cannot reshape"), ((0, -1), "cannot reshape"),
-        ((5,), "cannot reshape")])
-    def test_reshape_refuses_impossible_shapes(self, manager, shape, message):
-        with pytest.raises(ValueError, match=message):
-            array(manager, (12,)).reshape(shape)
-
-    def test_ravel(self, manager):
+    def test_ravel_is_the_reshape_to_one_dimension(self, manager):
         a = array(manager, (3, 4))
-        view = a.ravel()
-        assert isinstance(view, ContiguousDeviceArray)
-        assert view.shape == (12,) and view.buffer is a.buffer
+        a.layout.reshaped.return_value = layout_of((12,))
+        assert a.ravel().shape == (12,)
+        a.layout.reshaped.assert_called_once_with((12,))
 
-    @pytest.mark.parametrize("shape, dtype, expected", [
-        ((2, 4), np.int8, (2, 16)), ((2, 4), np.float64, (2, 2)), ((), np.int16, (2,))])
-    def test_view_reinterprets_the_last_dimension(self, manager, shape, dtype, expected):
-        a = array(manager, shape)
-        view = a.view(dtype)
-        assert isinstance(view, ContiguousDeviceArray)
-        assert view.shape == expected and view.dtype == dtype and view.buffer is a.buffer
-
-    def test_view_refuses_an_incompatible_type(self, manager):
-        with pytest.raises(ValueError, match="not compatible"):
-            array(manager, (3,)).view(np.float64)
+    def test_view_shares_the_buffer_with_the_viewed_layout(self, manager):
+        a = array(manager, (2, 4))
+        a.layout.viewed_as.return_value = viewed = layout_of((2, 16), np.int8)
+        view = a.view(np.int8)
+        a.layout.viewed_as.assert_called_once_with(np.int8)
+        assert isinstance(view, ContiguousDeviceArray) and view.layout is viewed
+        assert view.buffer is a.buffer and view.driver is manager

@@ -9,6 +9,7 @@ import pytest
 from unigpu.core import driver as driver_module
 from unigpu.core.device import Device
 from unigpu.core.driver import Driver, MemoryManager, StreamManager
+from unigpu.core.layout import ArrayLayout, CLayout
 from unigpu.core.memory import MIN_ALLOCATION, ContiguousDeviceArray, DeviceArray
 from unigpu.core.streams import Stream
 from unigpu.errors import UnigpuError
@@ -34,34 +35,43 @@ def arrays(monkeypatch):
     return arrays
 
 
+@pytest.fixture
+def layouts(monkeypatch):
+    """The layouts made by the drivers: their factory is a mock."""
+    layouts = mock.create_autospec(CLayout)
+    monkeypatch.setattr(driver_module, "CLayout", layouts)
+    return layouts
+
+
 def a_driver(device, default_stream):
     return realization_of(Driver, device, properties={"default_stream": default_stream})
 
 
 class TestMemoryManager:
-    @pytest.mark.parametrize("shape, dtype, nbytes", [
-        ((2, 3), np.float32, 24), (5, np.int8, 5), ((0,), np.float64, MIN_ALLOCATION),
-        ((), np.int16, MIN_ALLOCATION)])
+    @pytest.mark.parametrize("nbytes, allocated", [
+        (24, 24), (5, 5), (0, MIN_ALLOCATION), (2, MIN_ALLOCATION)])
     def test_device_array_allocates_a_buffer_of_at_least_a_few_bytes(
-            self, arrays, shape, dtype, nbytes):
+            self, arrays, layouts, nbytes, allocated):
         manager = realization_of(MemoryManager, properties={"device": None})
-        buffer = manager.allocate.return_value
-        assert manager.device_array(shape, dtype) is arrays.return_value
-        manager.allocate.assert_called_once_with(nbytes)
-        arrays.assert_called_once_with(manager, buffer, shape, np.dtype(dtype))
+        layout = layouts.create.return_value = mock_of(ArrayLayout, nbytes=nbytes)
+        assert manager.device_array((2, 3), np.float32) is arrays.return_value
+        layouts.create.assert_called_once_with((2, 3), np.float32)
+        manager.allocate.assert_called_once_with(allocated)
+        arrays.assert_called_once_with(manager, manager.allocate.return_value, layout)
 
-    def test_device_array_is_of_float64_by_default(self, arrays):
+    def test_device_array_is_of_float64_by_default(self, arrays, layouts):
         manager = realization_of(MemoryManager, properties={"device": None})
+        layouts.create.return_value = mock_of(ArrayLayout, nbytes=16)
         manager.device_array(2)
-        arrays.assert_called_once_with(manager, manager.allocate.return_value, 2,
-                                       np.dtype(np.float64))
+        layouts.create.assert_called_once_with(2, np.float64)
 
-    def test_to_device_copies_into_a_new_array(self, arrays):
+    def test_to_device_copies_into_a_new_array(self, arrays, layouts):
         manager = realization_of(MemoryManager, properties={"device": None})
+        layouts.create.return_value = mock_of(ArrayLayout, nbytes=24)
         host = np.arange(6, dtype=np.int32).reshape(2, 3)[:, ::-1]
         array = manager.to_device(host, stream="mine")
         assert array is arrays.return_value
-        assert arrays.call_args.args[2:] == ((2, 3), np.dtype(np.int32))
+        layouts.create.assert_called_once_with((2, 3), np.dtype(np.int32))
         copied, stream = array.copy_to_device.call_args.args
         assert stream == "mine" and copied.flags.c_contiguous
         np.testing.assert_array_equal(copied, host)

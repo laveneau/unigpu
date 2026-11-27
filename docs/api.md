@@ -169,13 +169,11 @@ Allocate an array with the same shape and type as ``ary``.
 
 ### `DeviceArray`
 
-Array in device memory (numba's ``DeviceNDArray``): the interface.
-
-The drivers create :class:`ContiguousDeviceArray` instances; everything
-else depends on this interface.
+Array in device memory (numba's ``DeviceNDArray``), with the properties of NumPy.
 
 * `driver` — Memory manager that allocated the buffer.
 * `buffer` — Device memory holding the elements (possibly shared with other arrays).
+* `layout` — Shape and type of the elements.
 * `shape` — Extent of each dimension.
 * `dtype` — Type of the elements.
 * `ndim` — Number of dimensions.

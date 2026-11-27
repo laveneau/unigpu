@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Generic, Optional, Tuple
 import numpy as np
 
 from .families import BufferT, StreamT
+from .layout import ArrayLayout
 
 if TYPE_CHECKING:  # pragma: no cover
     from .device import Device
@@ -43,37 +44,12 @@ class Buffer(ABC, Generic[StreamT]):
         """Device → device copy, from a buffer of the same backend."""
 
 
-def _as_shape(shape: Any) -> Tuple[int, ...]:
-    if isinstance(shape, (int, np.integer)):
-        return (int(shape),)
-    return tuple(int(s) for s in shape)
-
-
-def _resolve_shape(shape: Tuple[int, ...], size: int) -> Tuple[int, ...]:
-    """Replace a possible ``-1`` dimension and check the number of elements."""
-    unknown = [axis for axis, extent in enumerate(shape) if extent == -1]
-    if len(unknown) > 1:
-        raise ValueError("only one dimension can be -1")
-    known = int(np.prod([e for e in shape if e != -1], dtype=np.int64))
-    if unknown:
-        if known == 0 or size % known:
-            raise ValueError(f"cannot reshape {size} elements into shape {shape}")
-        shape = (*shape[:unknown[0]], size // known, *shape[unknown[0] + 1:])
-    if int(np.prod(shape, dtype=np.int64)) != size:
-        raise ValueError(f"cannot reshape {size} elements into shape {shape}")
-    return shape
-
-
 def _bytes_of(array: np.ndarray) -> np.ndarray:
     return array.reshape(-1).view(np.uint8)
 
 
 class DeviceArray(ABC, Generic[BufferT, StreamT]):
-    """Array in device memory (numba's ``DeviceNDArray``): the interface.
-
-    The drivers create :class:`ContiguousDeviceArray` instances; everything
-    else depends on this interface.
-    """
+    """Array in device memory (numba's ``DeviceNDArray``), with the properties of NumPy."""
 
     @property
     @abstractmethod
@@ -87,38 +63,43 @@ class DeviceArray(ABC, Generic[BufferT, StreamT]):
 
     @property
     @abstractmethod
+    def layout(self) -> ArrayLayout:
+        """Shape and type of the elements."""
+
+    @property
     def shape(self) -> Tuple[int, ...]:
         """Extent of each dimension."""
+        return self.layout.shape
 
     @property
-    @abstractmethod
     def dtype(self) -> np.dtype:
         """Type of the elements."""
+        return self.layout.dtype
 
     @property
-    @abstractmethod
     def ndim(self) -> int:
         """Number of dimensions."""
+        return self.layout.ndim
 
     @property
-    @abstractmethod
     def size(self) -> int:
         """Number of elements."""
+        return self.layout.size
 
     @property
-    @abstractmethod
     def itemsize(self) -> int:
         """Size of an element, in bytes."""
+        return self.layout.itemsize
 
     @property
-    @abstractmethod
     def nbytes(self) -> int:
         """Size of the elements, in bytes."""
+        return self.layout.nbytes
 
     @property
-    @abstractmethod
     def strides(self) -> Tuple[int, ...]:
         """Bytes between two consecutive elements of each dimension."""
+        return self.layout.strides
 
     @property
     @abstractmethod
@@ -173,18 +154,18 @@ class ContiguousDeviceArray(DeviceArray[BufferT, StreamT]):
     :meth:`ravel`, :meth:`view`).
 
     :param driver: memory manager that allocated the buffer.
+    :param buffer: device memory holding the elements.
+    :param layout: shape and type of the elements.
+    :raises ValueError: if the elements exceed the buffer.
     """
 
-    def __init__(self, driver: MemoryManager[BufferT, StreamT], buffer: BufferT, shape: Any,
-                 dtype: Any):
+    def __init__(self, driver: MemoryManager[BufferT, StreamT], buffer: BufferT,
+                 layout: ArrayLayout):
+        if layout.nbytes > buffer.nbytes:
+            raise ValueError("the array exceeds the size of its buffer")
         self._driver = driver
         self._buffer = buffer
-        self._shape = _as_shape(shape)
-        self._dtype = np.dtype(dtype)
-        if any(extent < 0 for extent in self._shape):
-            raise ValueError(f"negative dimensions: {self._shape}")
-        if self.nbytes > buffer.nbytes:
-            raise ValueError("the array exceeds the size of its buffer")
+        self._layout = layout
 
     @property
     def driver(self) -> MemoryManager[BufferT, StreamT]:
@@ -195,37 +176,8 @@ class ContiguousDeviceArray(DeviceArray[BufferT, StreamT]):
         return self._buffer
 
     @property
-    def shape(self) -> Tuple[int, ...]:
-        return self._shape
-
-    @property
-    def dtype(self) -> np.dtype:
-        return self._dtype
-
-    # -- properties (same as numpy.ndarray) ---------------------------------------------------
-    @property
-    def ndim(self) -> int:
-        return len(self.shape)
-
-    @property
-    def size(self) -> int:
-        return int(np.prod(self.shape, dtype=np.int64))
-
-    @property
-    def itemsize(self) -> int:
-        return self.dtype.itemsize
-
-    @property
-    def nbytes(self) -> int:
-        return self.size * self.itemsize
-
-    @property
-    def strides(self) -> Tuple[int, ...]:
-        strides, step = [], self.itemsize
-        for extent in reversed(self.shape):
-            strides.append(step)
-            step *= extent
-        return tuple(reversed(strides))
+    def layout(self) -> ArrayLayout:
+        return self._layout
 
     @property
     def device(self) -> Device:
@@ -237,59 +189,61 @@ class ContiguousDeviceArray(DeviceArray[BufferT, StreamT]):
         return self.shape[0]
 
     def __repr__(self) -> str:
-        return (f"<DeviceArray shape={self.shape} dtype={self.dtype} "
-                f"on {self.device.key}>")
+        return f"<DeviceArray shape={self.shape} dtype={self.dtype} on {self.device.key}>"
 
     def is_c_contiguous(self) -> bool:
-        """Always true."""
         return True
 
-    # -- transfers -----------------------------------------------------------------
     def copy_to_host(self, ary: Optional[np.ndarray] = None, stream: Any = 0) -> np.ndarray:
-        if ary is not None and (ary.shape != self.shape or ary.dtype != self.dtype):
+        if ary is None:
+            return self._read(np.empty(self.shape, self.dtype), stream)
+        self._check_destination(ary)
+        if ary.flags.c_contiguous and ary.flags.writeable:
+            return self._read(ary, stream)
+        ary[...] = self._read(np.empty(self.shape, self.dtype), stream)
+        return ary
+
+    def _check_destination(self, ary: np.ndarray) -> None:
+        if ary.shape != self.shape or ary.dtype != self.dtype:
             raise ValueError(f"incompatible destination: {ary.shape} {ary.dtype} instead "
                              f"of {self.shape} {self.dtype}")
-        direct = ary is not None and ary.flags.c_contiguous and ary.flags.writeable
-        out = ary if direct else np.empty(self.shape, self.dtype)
+
+    def _read(self, out: np.ndarray, stream: Any) -> np.ndarray:
         if self.nbytes:
             self.buffer.read(_bytes_of(out), self.driver.resolve_stream(stream))
-        if ary is not None and not direct:
-            ary[...] = out
-            return ary
         return out
 
     def copy_to_device(self, ary: Any, stream: Any = 0) -> None:
-        stream = self.driver.resolve_stream(stream)
-        if isinstance(ary, DeviceArray):
-            if ary.driver is not self.driver:
-                raise ValueError("copy between two different devices is not supported")
-            if ary.nbytes != self.nbytes:
-                raise ValueError(f"incompatible size: {ary.nbytes} bytes instead of "
-                                 f"{self.nbytes}")
-            if self.nbytes:
-                self.buffer.copy_from(ary.buffer, stream)
+        if not isinstance(ary, DeviceArray):
+            self._write(np.asarray(ary), stream)
             return
-        host = np.asarray(ary)
+        self._check_source(ary)
+        if self.nbytes:
+            self.buffer.copy_from(ary.buffer, self.driver.resolve_stream(stream))
+
+    def _write(self, host: np.ndarray, stream: Any) -> None:
         if host.shape != self.shape:
             raise ValueError(f"incompatible shape: {host.shape} instead of {self.shape}")
-        host = np.ascontiguousarray(host, dtype=self.dtype)
         if self.nbytes:
-            self.buffer.write(_bytes_of(host), stream)
+            data = _bytes_of(np.ascontiguousarray(host, dtype=self.dtype))
+            self.buffer.write(data, self.driver.resolve_stream(stream))
 
-    # -- views -------------------------------------------------------------------
+    def _check_source(self, ary: DeviceArray[Any, Any]) -> None:
+        if ary.driver is not self.driver:
+            raise ValueError("copy between two different devices is not supported")
+        if ary.nbytes != self.nbytes:
+            raise ValueError(f"incompatible size: {ary.nbytes} bytes instead of {self.nbytes}")
+
     def reshape(self, *newshape: Any) -> DeviceArray[BufferT, StreamT]:
         if len(newshape) == 1 and not isinstance(newshape[0], (int, np.integer)):
             newshape = tuple(newshape[0])
-        shape = _resolve_shape(_as_shape(newshape), self.size)
-        return ContiguousDeviceArray(self.driver, self.buffer, shape, self.dtype)
+        return self._with(self._layout.reshaped(newshape))
 
     def ravel(self) -> DeviceArray[BufferT, StreamT]:
         return self.reshape(self.size)
 
     def view(self, dtype: Any) -> DeviceArray[BufferT, StreamT]:
-        dtype = np.dtype(dtype)
-        last = self.shape[-1] * self.itemsize if self.shape else self.itemsize
-        if last % dtype.itemsize:
-            raise ValueError("the last dimension is not compatible with this type")
-        shape = (*self.shape[:-1], last // dtype.itemsize)
-        return ContiguousDeviceArray(self.driver, self.buffer, shape, dtype)
+        return self._with(self._layout.viewed_as(dtype))
+
+    def _with(self, layout: ArrayLayout) -> DeviceArray[BufferT, StreamT]:
+        return ContiguousDeviceArray(self._driver, self._buffer, layout)
