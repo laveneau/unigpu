@@ -9,7 +9,9 @@ from ...core.device import Device, DeviceInfo, DeviceType, Platform
 from ...core.dims import Dim3
 from ...core.provider import PlatformProvider
 from .driver import SimDriver
-from .executor import GridExecutor
+from .analysis import uses_barrier
+from .cooperative import CooperativeBlock, CooperativeCompiler
+from .executor import Execution, GridExecutor, SequentialBlock, ThreadedBlock
 
 #: Limits of the simulator (those of a common NVIDIA GPU).
 MAX_THREADS_PER_BLOCK = 1024
@@ -24,11 +26,18 @@ def _physical_memory() -> int:
         return 0
 
 
+def grid_executor() -> GridExecutor:
+    """Execution of the grids by the simulator (its composition root)."""
+    strategies = {Execution.SEQUENTIAL: SequentialBlock(),
+                  Execution.COOPERATIVE: CooperativeBlock(), Execution.THREADED: ThreadedBlock()}
+    return GridExecutor(CooperativeCompiler(), strategies, uses_barrier)
+
+
 class SimDevice(Device["SimPlatform"]):
     """The CPU, seen as a simulated GPU."""
 
     def create_driver(self) -> SimDriver:
-        return SimDriver(self, GridExecutor())
+        return SimDriver(self, grid_executor())
 
 
 class SimPlatform(Platform):

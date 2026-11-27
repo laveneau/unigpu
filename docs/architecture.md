@@ -271,8 +271,7 @@ yet. What remains, in the order in which it is done:
 
 * Collaborators created where they are used: `FunctionTranslator` creates its
   `FunctionSource`, `Scope` and `FunctionContext`, `ProgramBuilder` its
-  `FunctionTranslator`s, none of them behind an interface; `GridExecutor`
-  creates its `CooperativeCompiler`.
+  `FunctionTranslator`s, none of them behind an interface.
 * `backends/numba_backend.py` holds five responsibilities (limitations of
   numba-hip, import of numba, discovery, rewriting of the kernels, driver),
   and `benchmark.py` three (measurements, tables, charts).
@@ -282,7 +281,7 @@ yet. What remains, in the order in which it is done:
 * `mypy unigpu` still reports errors (the `typing` job of the CI lists them),
   and the unit tests alone do not cover the whole code yet (the whole suite
   covers 99 % of the lines and branches).
-* `check_clean_code.py` reports 55 classes without an interface (the value
+* `check_clean_code.py` reports 54 classes without an interface (the value
   objects, the classes of the compiler, of the simulator, of the
   dispatcher...), 9 classes longer than 100 lines (`StatementTranslator`,
   `Dialect`, `ExpressionTranslator`...), 84 functions longer than 10 lines

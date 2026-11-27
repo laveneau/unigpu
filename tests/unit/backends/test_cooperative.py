@@ -11,7 +11,8 @@ from unigpu.backends.sim.cooperative import (
     BarrierRequest, CooperativeBlock, CooperativeCompiler, CooperativeUnavailableError,
     barrier_request,
 )
-from unigpu.backends.sim.executor import GridExecutor, SequentialBlock, ThreadedBlock
+from unigpu.backends.sim.executor import SequentialBlock, ThreadedBlock
+from unigpu.backends.sim.provider import grid_executor
 from unigpu.core.launch import LaunchConfig
 from unigpu.lang import stubs
 
@@ -74,7 +75,7 @@ def comprehension_barrier(a):
 
 
 def run(kernel, args, threads=BLOCK, blocks=1):
-    GridExecutor().run(kernel, LaunchConfig.create(blocks, threads), args)
+    grid_executor().run(kernel, LaunchConfig.create(blocks, threads), args)
 
 
 def checked(array):
@@ -105,7 +106,7 @@ def test_votes(no_threads):
 
 
 def test_plans():
-    executor = GridExecutor()
+    executor = grid_executor()
     assert isinstance(executor.plan(reverse_kernel)[1], CooperativeBlock)
     assert isinstance(executor.plan(lambda a: None)[1], SequentialBlock)
     assert isinstance(executor.plan(comprehension_barrier)[1], ThreadedBlock)
@@ -147,7 +148,7 @@ def test_kernels_without_source_fall_back_to_threads():
     exec("def k(a):\n    gpu.syncthreads()\n", namespace)
     with pytest.raises(CooperativeUnavailableError):
         CooperativeCompiler().compile(namespace["k"])
-    assert isinstance(GridExecutor().plan(namespace["k"])[1], ThreadedBlock)
+    assert isinstance(grid_executor().plan(namespace["k"])[1], ThreadedBlock)
 
 
 def test_unresolvable_barriers_fall_back():

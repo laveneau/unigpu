@@ -10,7 +10,7 @@ from unigpu.backends.sim import SimProvider
 from unigpu.backends.sim.barrier import BarrierAbortedError, BlockBarrier
 from unigpu.backends.sim.checked import CheckedArray, checked
 from unigpu.backends.sim.analysis import uses_barrier
-from unigpu.backends.sim.executor import GridExecutor
+from unigpu.backends.sim.provider import grid_executor
 from unigpu.backends.sim.runtime import BlockState, ThreadRuntime
 from unigpu.core.dims import Dim3
 from unigpu.core.launch import LaunchConfig
@@ -152,7 +152,7 @@ def failing_sequential(a):
 ])
 def test_errors_mention_the_thread(kernel, threads, expected):
     with pytest.raises(ValueError) as error:
-        GridExecutor().run(kernel, LaunchConfig.create(2, threads), [None])
+        grid_executor().run(kernel, LaunchConfig.create(2, threads), [None])
     assert expected in "".join(error.value.__notes__)
 
 

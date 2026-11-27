@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import List, Sequence
 
 from unigpu.backends.sim.driver import SimDriver
-from unigpu.backends.sim.executor import GridExecutor
+from unigpu.backends.sim.provider import grid_executor
 from unigpu.core.device import Device, DeviceInfo, DeviceType, Platform
 from unigpu.core.dims import Dim3
 from unigpu.core.provider import BackendUnavailableError, PlatformProvider
@@ -27,7 +27,7 @@ class FakeDevice(Device["FakePlatform"]):
 
     def create_driver(self):
         FakeDevice.drivers_created += 1
-        return SimDriver(self, GridExecutor())
+        return SimDriver(self, grid_executor())
 
 
 class FakePlatform(Platform):

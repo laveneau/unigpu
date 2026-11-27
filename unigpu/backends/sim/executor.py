@@ -9,21 +9,23 @@ Three strategies to run a block (Strategy pattern):
   without system threads (see ``cooperative.py``);
 * :class:`ThreadedBlock`: one Python thread per GPU thread. Fallback when the
   kernel cannot be rewritten (source not found...).
+
+The :class:`GridExecutor` receives them, indexed by :class:`Execution`.
 """
 
 from __future__ import annotations
 
+import enum
 import itertools
 import threading
 from abc import ABC, abstractmethod
-from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Mapping, Protocol, Sequence, Tuple
 
 from ...core.dims import Dim3
 from ...core.launch import LaunchConfig
 from ...lang.runtime import Geometry, activated
-from .analysis import uses_barrier
 from .barrier import BarrierAbortedError
-from .cooperative import CooperativeBlock, CooperativeCompiler, CooperativeUnavailableError
+from .cooperative import BarrierCompiler, CooperativeUnavailableError
 from .diagnostics import annotate, describe_thread
 from .runtime import BlockState, ThreadRuntime
 from .strategy import BlockStrategy
@@ -105,23 +107,43 @@ class GridRunner(ABC):
         """Run ``kernel`` on the whole grid of ``config``."""
 
 
+class Execution(enum.Enum):
+    """How the threads of a block run."""
+
+    SEQUENTIAL = "one after the other"
+    COOPERATIVE = "together, from barrier to barrier"
+    THREADED = "one Python thread per GPU thread"
+
+
+class BarrierDetector(Protocol):
+    """Does a kernel (or a device function it calls) use a barrier?"""
+
+    def __call__(self, function: Callable[..., Any]) -> bool:
+        """True if ``function`` synchronizes its threads."""
+
+
 class GridExecutor(GridRunner):
     """Run a complete launch, block by block.
 
     :param compiler: cooperative rewriting of kernels with barriers (shared, cached).
+    :param strategies: the way to run a block, for each kind of execution.
+    :param uses_barrier: detection of the barriers.
     """
 
-    def __init__(self, compiler: Optional[CooperativeCompiler] = None):
-        self._compiler = compiler or CooperativeCompiler()
+    def __init__(self, compiler: BarrierCompiler, strategies: Mapping[Execution, BlockStrategy],
+                 uses_barrier: BarrierDetector):
+        self._compiler = compiler
+        self._strategies = strategies
+        self._uses_barrier = uses_barrier
 
     def plan(self, kernel: Callable[..., Any]) -> Tuple[Callable[..., Any], BlockStrategy]:
         """Function to run and block strategy suited to ``kernel``."""
-        if not uses_barrier(kernel):
-            return kernel, SequentialBlock()
+        if not self._uses_barrier(kernel):
+            return kernel, self._strategies[Execution.SEQUENTIAL]
         try:
-            return self._compiler.compile(kernel), CooperativeBlock()
+            return self._compiler.compile(kernel), self._strategies[Execution.COOPERATIVE]
         except CooperativeUnavailableError:
-            return kernel, ThreadedBlock()
+            return kernel, self._strategies[Execution.THREADED]
 
     def run(self, kernel: Callable[..., Any], config: LaunchConfig, args: Sequence[Any]) -> None:
         body, strategy = self.plan(kernel)

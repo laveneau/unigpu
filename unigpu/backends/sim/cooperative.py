@@ -21,6 +21,7 @@ import ast
 import copy
 import inspect
 import weakref
+from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
@@ -124,7 +125,20 @@ class BarrierRewriter(ast.NodeTransformer):
         return _MISSING
 
 
-class CooperativeCompiler:
+class BarrierCompiler(ABC):
+    """Rewriting of the kernels with barriers, for the threads to advance together."""
+
+    @abstractmethod
+    def compile(self, py_func: Callable[..., Any]) -> Callable[..., Any]:
+        """Generator version of ``py_func``: each barrier becomes a ``yield``.
+
+        :raises CooperativeUnavailableError: if the source cannot be found, if
+            a barrier is in a construct where ``yield`` is forbidden, or in
+            case of recursion.
+        """
+
+
+class CooperativeCompiler(BarrierCompiler):
     """Build (and cache) the generator version of kernels with barriers."""
 
     def __init__(self) -> None:
@@ -133,12 +147,6 @@ class CooperativeCompiler:
         self._in_progress: Set[int] = set()
 
     def compile(self, py_func: Callable[..., Any]) -> Callable[..., Any]:
-        """Generator version of ``py_func``.
-
-        :raises CooperativeUnavailableError: if the source cannot be found, if
-            a barrier is in a construct where ``yield`` is forbidden, or in
-            case of recursion.
-        """
         cached = self._cache.get(py_func)
         if cached is not None:
             return cached
