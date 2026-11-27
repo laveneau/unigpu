@@ -29,8 +29,8 @@ the ZIP download below.
 In the Terminal:
 
 ```bash
-git clone https://github.com/laveneau/Numba-GPU.git
-cd Numba-GPU
+git clone https://gitlab.xlim.fr/unigpu/unigpu.git
+cd unigpu
 python3.12 -m venv .venv
 source .venv/bin/activate          # again in every new terminal
 python -m pip install --upgrade pip

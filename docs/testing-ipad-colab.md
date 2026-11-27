@@ -10,12 +10,11 @@
 | iPad, **Pyto, a-Shell**                         | Metal (through rubicon-objc) + simulator | Apple M4 GPU       | not tried yet |
 | iPad, WebAssembly apps (Pyodios...)             | simulator only                      | CPU                     | no Metal (no access to Objective-C) |
 | iPad → Safari → **Google Colab**                | CUDA (+ OpenCL on the NVIDIA GPU)   | NVIDIA GPU (T4...)      | notebooks provided, to run |
-| iPad → Safari → **GitHub Codespaces**           | simulator + OpenCL on the CPU, every test | CPU (Linux)       | — |
 
-The steps marked *private repository* are only needed while the
-`laveneau/Numba-GPU` repository is private for you (private, or restricted to
-an organization): skip them once it is public. The procedures use the default
-branch of the repository. For Windows, macOS, Linux and Chromebooks, see
+The code of the `unigpu/unigpu` project of gitlab.xlim.fr is private: the
+steps marked *private repository* need an account of gitlab.xlim.fr that is
+a member of the project. The procedures use the default branch of the
+repository. For Windows, macOS, Linux and Chromebooks, see
 [INSTALL.md](../INSTALL.md).
 
 ---
@@ -26,9 +25,9 @@ unigpu is written in **pure Python**: there is nothing to compile or to
 install. The `unigpu` folder just has to sit next to the script or the
 notebook.
 
-1. In Safari, open `github.com/laveneau/Numba-GPU` (*private repository*:
-   signed in to GitHub), then **Code → Download ZIP**: the ZIP holds the
-   default branch.
+1. In Safari, open `gitlab.xlim.fr/unigpu/unigpu` (*private repository*:
+   signed in to gitlab.xlim.fr), then **Code → Download source code → zip**:
+   the ZIP holds the default branch.
 2. In the **Files** app, tap the ZIP (*Downloads* folder) to unzip it.
 3. Move the folder into the space of the Python app: *Pythonista 3*,
    *Pyto*, *a-Shell*, *Carnets*... (*On My iPad* tab). To update, delete the
@@ -104,11 +103,11 @@ Pythonista instead (sections 2 and 3), or Colab.
 * **with git, in the app** (the `git` command does not exist in Code App's
   terminal, the interface is used instead):
   1. *Private repository* only: *Settings → Version Control →
-     Authentication*, your GitHub user name and, as the password, a personal
-     access token. The one created for Colab is fine (*Contents: Read-only*
-     is enough to clone).
+     Authentication*, your gitlab.xlim.fr user name and, as the password, a
+     personal access token. The one created for Colab is fine (the
+     `read_repository` scope is enough to clone).
   2. *Source Control* icon of the side bar → *Clone repository* →
-     `https://github.com/laveneau/Numba-GPU.git`.
+     `https://gitlab.xlim.fr/unigpu/unigpu.git`.
   3. Open the cloned folder as the workspace folder. The default branch is
      checked out directly. To change branch or to update the code, use the
      branch icon at the bottom left.
@@ -154,16 +153,14 @@ everything. It installs the code, detects the hardware, launches a first
 CUDA kernel, enables OpenCL on the NVIDIA GPU, runs the **whole test suite on
 the real GPU**, then the examples.
 
-1. *Private repository* only, **GitHub token**: github.com → *Settings →
-   Developer settings → Personal access tokens → Fine-grained tokens →
-   Generate*. Restrict it to the `Numba-GPU` repository only, with the
-   *Contents: Read-only* permission.
-2. **Open the notebook in Colab**: *File → Open notebook → GitHub*, then
-   choose `laveneau/Numba-GPU`, its default branch and
-   `notebooks/colab_gpu.ipynb` (*private repository*: tick *Include private
-   repos* and authorize Colab). Another option: upload the notebook file.
+1. *Private repository* only, **GitLab token**: gitlab.xlim.fr → *Edit
+   profile → Access tokens → Add new token*, with the `read_repository`
+   scope only and an expiration date.
+2. **Open the notebook in Colab**: download `notebooks/colab_gpu.ipynb`
+   (from the project, or from the documentation site), then, in Colab,
+   *File → Upload notebook*. Colab only opens GitHub repositories directly.
 3. *Private repository* only, **secret**: 🔑 icon on the left, add
-   `GITHUB_TOKEN` (the value of the token) and allow the notebook to access
+   `GITLAB_TOKEN` (the value of the token) and allow the notebook to access
    it. Without this secret, the notebook clones the repository without a
    token.
 4. **GPU**: *Runtime → Change runtime type → GPU T4*.
@@ -185,19 +182,7 @@ the simulator on the same GPU.
 Good to know: numba-cuda 0.30 does not work with NumPy ≥ 2.5. The `[cuda]`
 installation option therefore requires `numpy<2.5`.
 
-## 7. GitHub Codespaces (from Safari on an iPad): every test without a GPU
-
-On the page of the repository: **Code → Codespaces → Create codespace** on
-the branch (there is no GPU: everything else is tested there). Then, in the
-terminal:
-
-```bash
-pip install -e ".[opencl,test]"     # PyOpenCL ships POCL (OpenCL on the CPU)
-pytest -q                           # every test, on the simulator and OpenCL (CPU)
-python -m unigpu.selftest all
-```
-
-## 8. What to send back
+## 7. What to send back
 
 * **iPad**: everything `autotest.py` prints (or the `ipad.ipynb` notebook).
   With Code App, add the result of the NumPy check (section 4).

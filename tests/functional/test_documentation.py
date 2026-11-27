@@ -20,9 +20,9 @@ CODE_BLOCK = re.compile(r"^[ \t]*```.*?^[ \t]*```", re.MULTILINE | re.DOTALL)
 INLINE_CODE = re.compile(r"`[^`\n]*`")
 INDENTED_CODE = re.compile(r"^(?: {4}|\t).*$", re.MULTILINE)
 SCHEME = re.compile(r"[a-z]+:")  # https:, mailto:...
-REPOSITORY = "https://github.com/laveneau/Numba-GPU"
+REPOSITORY = "https://gitlab.xlim.fr/unigpu/unigpu"
 #: Address of a file or a folder of the repository, on its default branch.
-REPOSITORY_FILE = re.compile(re.escape(REPOSITORY) + r"/(?:blob|tree)/HEAD/([^#]+(?:#.*)?)$")
+REPOSITORY_FILE = re.compile(re.escape(REPOSITORY) + r"/-/(?:blob|tree)/main/([^#]+(?:#.*)?)$")
 
 
 def github_anchor(heading):
@@ -72,10 +72,10 @@ def test_links_lead_to_existing_files_and_sections(document):
 
 
 def test_the_links_by_address_are_checked_too():
-    assert REPOSITORY_FILE.match(REPOSITORY + "/blob/HEAD/docs/api.md#units").group(1) \
+    assert REPOSITORY_FILE.match(REPOSITORY + "/-/blob/main/docs/api.md#units").group(1) \
         == "docs/api.md#units"
-    assert REPOSITORY_FILE.match(REPOSITORY + "/tree/HEAD/examples").group(1) == "examples"
-    assert not REPOSITORY_FILE.match(REPOSITORY + "/blob/main/LICENSE")
+    assert REPOSITORY_FILE.match(REPOSITORY + "/-/tree/main/examples").group(1) == "examples"
+    assert not REPOSITORY_FILE.match(REPOSITORY + "/-/blob/v0.3.0/LICENSE")
 
 
 def test_the_readme_leads_to_the_repository_from_pypi():

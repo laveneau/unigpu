@@ -18,7 +18,6 @@ To get the examples, the notebooks and the tests too, clone the repository
 | Chromebook (Linux development environment) | `opencl` on the CPU, `sim` | [docs/install/chromebook.md](docs/install/chromebook.md) |
 | iPad | `metal`, `sim` | [docs/testing-ipad-colab.md](docs/testing-ipad-colab.md) (sections 1 to 5) |
 | Nothing to install: Google Colab, free NVIDIA GPU in the browser | `cuda`, `opencl` | [docs/testing-ipad-colab.md](docs/testing-ipad-colab.md#6-google-colab-nvidia-gpu-also-works-from-safari-on-an-ipad) |
-| Nothing to install: GitHub Codespaces, no GPU | `opencl` on the CPU, `sim` | [docs/testing-ipad-colab.md](docs/testing-ipad-colab.md#7-github-codespaces-from-safari-on-an-ipad-every-test-without-a-gpu) |
 
 Every page follows the same steps, described in general terms below:
 Python, the code, a virtual environment, the option for your hardware, then
@@ -35,18 +34,21 @@ Only needed for the examples, the notebooks and the tests: unigpu alone
 comes from PyPI (section 3). With git:
 
 ```bash
-git clone https://github.com/laveneau/Numba-GPU.git
-cd Numba-GPU
+git clone https://gitlab.xlim.fr/unigpu/unigpu.git
+cd unigpu
 ```
 
-Without git: on the page of the repository, **Code → Download ZIP**, then
-unzip it. The folder is named `Numba-GPU-<branch>`; open a terminal in it.
+Without git: on the page of the project, [gitlab.xlim.fr/unigpu/unigpu](https://gitlab.xlim.fr/unigpu/unigpu),
+**Code → Download source code → zip**, then unzip it. The folder is named
+`unigpu-<branch>`; open a terminal in it.
 
-* **Private repository**, or restricted to an organization: sign in to
-  GitHub before downloading the ZIP. To clone it, use the GitHub CLI
-  (`gh auth login`, then `gh repo clone laveneau/Numba-GPU`), or give a
-  personal access token as the password.
-* If the repository has moved, use its new address: GitHub redirects the old
+* The project is **private**: sign in to gitlab.xlim.fr, with an account that
+  is a member of the project, before downloading the ZIP. To clone it over
+  HTTPS, give your user name and, as the password, a personal access token
+  with the `read_repository` scope (*Edit profile → Access tokens → Add new
+  token*). With an SSH key added to your account, clone
+  `git@gitlab.xlim.fr:unigpu/unigpu.git` instead.
+* If the project has moved, use its new address: GitLab redirects the old
   one.
 
 ## 3. Virtual environment

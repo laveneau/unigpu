@@ -21,15 +21,15 @@ download below.
 In PowerShell (*Start menu → Windows PowerShell*):
 
 ```powershell
-git clone https://github.com/laveneau/Numba-GPU.git
-cd Numba-GPU
+git clone https://gitlab.xlim.fr/unigpu/unigpu.git
+cd unigpu
 py -3.12 -m venv .venv
 .venv\Scripts\Activate.ps1           # again in every new terminal
 python -m pip install --upgrade pip
 pip install -e .                     # the simulator: enough to start
 ```
 
-* Without git: **Code → Download ZIP** on the page of the repository, unzip
+* Without git: **Code → Download source code → zip** on the page of the project, unzip
   it, then right-click in the folder → *Open in Terminal* (Windows 11; on
   Windows 10: *Shift + right-click → Open PowerShell window here*). Private
   repository: see [INSTALL.md](../../INSTALL.md#2-get-the-code).
