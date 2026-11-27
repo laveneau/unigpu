@@ -98,3 +98,45 @@ def test_clean_code_passes_in_strict_mode(tmp_path, capsys):
     path.write_text("def small(a):\n    return a\n", encoding="utf-8")
     assert checker.main([str(path), "--strict"]) == 0
     assert capsys.readouterr().err.strip() == "clean"
+
+
+def test_errors_and_enumerations_follow_the_language(tmp_path):
+    report = report_of(tmp_path, """
+        import enum
+
+        class ProjectError(Exception): ...
+
+        class Derived(ProjectError): ...
+
+        class Both(ProjectError, MemoryError): ...
+
+        class Advice(UserWarning): ...
+
+        class Colour(enum.Enum):
+            RED = 1
+
+        class Flags(enum.Flag):
+            A = 1
+
+        class Alone: ...
+    """)
+    assert names(report["without_interface"]) == ["Alone"]
+
+
+def test_the_numba_api_keeps_its_parameters_if_it_delegates(tmp_path, monkeypatch):
+    path = tmp_path / "api.py"
+    path.write_text(textwrap.dedent("""
+        def to_device(obj, stream=0, copy=True, to=None):
+            return delegate(obj, stream, copy, to)
+
+        def device_array(shape, dtype, strides, order, stream):
+            checked = check(shape)
+            return delegate(checked, dtype, strides, order, stream)
+
+        def other(a, b, c, d):
+            return a
+    """), encoding="utf-8")
+    monkeypatch.setattr(checker, "NUMBA_API", {str(path): {"to_device", "device_array"}})
+    report = checker.check([str(path)])
+    assert names(report["many_parameters"]) == [
+        "device_array (5 parameters)", "other (4 parameters)"]

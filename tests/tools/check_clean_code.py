@@ -8,12 +8,15 @@ Reports, as JSON on standard output::
 each entry being ``"path:line name (measure)"``:
 
 * the classes that realize no interface: neither an interface themselves (an
-  abstract class, a ``Protocol``) nor derived from one of the project;
+  abstract class, a ``Protocol``) nor derived from one of the project. The
+  errors and the enumerations follow the language: their contract is their
+  base class;
 * the classes longer than ``MAX_CLASS_LINES`` lines;
 * the functions whose body (docstring excluded) is longer than
   ``MAX_FUNCTION_LINES`` lines;
 * the functions with more than ``MAX_PARAMETERS`` parameters (``self`` and
-  ``cls`` excluded).
+  ``cls`` excluded), except the functions of numba-cuda's API (``NUMBA_API``)
+  whose body is a single line that delegates.
 
     python tests/tools/check_clean_code.py [--strict] [paths...]
 
@@ -22,6 +25,8 @@ each entry being ``"path:line name (measure)"``:
 
 import argparse
 import ast
+import builtins
+import enum
 import json
 import sys
 from pathlib import Path
@@ -33,6 +38,15 @@ MAX_FUNCTION_LINES = 10
 MAX_PARAMETERS = 3
 
 _INTERFACE_BASES = {"ABC", "Protocol"}
+_ENUMERATIONS = {name for name, value in vars(enum).items()
+                 if isinstance(value, type) and issubclass(value, enum.Enum)}
+
+#: Functions whose signature is that of numba-cuda, by file.
+NUMBA_API = {
+    "unigpu/api.py": {"to_device", "device_array"},
+    "unigpu/dispatcher.py": {"configure", "forall"},
+    "unigpu/lang/stubs.py": {"atomic_cas"},
+}
 
 
 def parse(paths):
@@ -66,12 +80,24 @@ def is_interface(node):
 
 
 def realizes_an_interface(node, classes, seen=frozenset()):
-    """Is ``node`` an interface, or derived from an interface of the project?"""
-    if is_interface(node):
+    """Is ``node`` an interface, an error or an enumeration, or derived from one
+    of the project?"""
+    if is_interface(node) or _follows_the_language(node):
         return True
     bases = [classes[name][1] for name in _base_names(node)
              if name in classes and name not in seen]
     return any(realizes_an_interface(base, classes, seen | {node.name}) for base in bases)
+
+
+def _follows_the_language(node):
+    """Derived from an exception or an enumeration of Python."""
+    return any(name in _ENUMERATIONS or _is_builtin_exception(name)
+               for name in _base_names(node))
+
+
+def _is_builtin_exception(name):
+    value = getattr(builtins, name, None)
+    return isinstance(value, type) and issubclass(value, BaseException)
 
 
 def body_lines(node):
@@ -100,17 +126,18 @@ def check(paths):
     report = {rule: [] for rule in RULES}
     for path, tree in trees.items():
         for node in ast.walk(tree):
-            for rule, finding in findings(node, classes):
+            for rule, finding in findings(node, classes, NUMBA_API.get(path, ())):
                 report[rule].append(f"{path}:{node.lineno} {finding}")
     return report
 
 
-def findings(node, classes):
-    """``(rule, description)`` of each rule that ``node`` breaks."""
+def findings(node, classes, numba_api):
+    """``(rule, description)`` of each rule that ``node`` breaks (``numba_api``:
+    names of the functions of numba's API in its file)."""
     if isinstance(node, ast.ClassDef):
         return _class_findings(node, classes)
     if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-        return _function_findings(node)
+        return _function_findings(node, node.name in numba_api)
     return []
 
 
@@ -122,12 +149,13 @@ def _class_findings(node, classes):
               if length > MAX_CLASS_LINES else [])]
 
 
-def _function_findings(node):
+def _function_findings(node, numba_signature):
     length, count = body_lines(node), len(parameters(node))
+    delegates = numba_signature and length <= 1
     return [*([("long_functions", f"{node.name} ({length} lines)")]
               if length > MAX_FUNCTION_LINES else []),
             *([("many_parameters", f"{node.name} ({count} parameters)")]
-              if count > MAX_PARAMETERS else [])]
+              if count > MAX_PARAMETERS and not delegates else [])]
 
 
 def main(argv=None) -> int:

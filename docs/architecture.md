@@ -180,6 +180,11 @@ what can be checked automatically.
   `Device.create_driver()`, `compiler.translate()` and `get_session()` (the
   global session that numba's API requires: `cuda.to_device(...)` takes no
   context).
+* The errors and the enumerations follow the language: an exception derives
+  from `Exception`, an `Enum` with members cannot be derived. The contract of
+  an error is its place in the hierarchy of `UnigpuError` (a client catches
+  the base class); a client that needs a part of an enumeration depends on a
+  `Protocol`.
 * A factory creates its products: `MemoryManager.device_array` creates the
   device arrays, `create_stream` the streams. That is where the realization of
   a product is chosen.
@@ -200,7 +205,11 @@ The rules of *Clean Code* (Robert C. Martin), single responsibility first:
   does several things: it is split.
 * **Small functions**: one thing, at one level of abstraction, a body of at
   most 10 lines (docstring excluded), at most 3 parameters (`self` and `cls`
-  excluded). Beyond that, a parameter object or a new class.
+  excluded). Beyond that, a parameter object or a new class. The public
+  functions whose signature is that of numba-cuda (`device_array(shape,
+  dtype, strides, order, stream)`, `jit(...)`, `to_device(...)`) keep it, for
+  compatibility, and their body is a single line that delegates to a class
+  whose methods follow the rule.
 * **Names that tell the intent**: what a function does, what a variable
   holds; no abbreviation, no comment to explain a name.
 * **No duplication** (see DRY above), no dead code, no commented code.
@@ -266,11 +275,11 @@ yet. What remains, in the order in which it is done:
 * `mypy unigpu` still reports errors (the `typing` job of the CI lists them),
   and the unit tests alone do not cover the whole code yet (the whole suite
   covers 99 % of the lines and branches).
-* `check_clean_code.py` reports 81 classes without an interface (the value
-  objects, the errors, the classes of the compiler, of the simulator, of the
+* `check_clean_code.py` reports 61 classes without an interface (the value
+  objects, the classes of the compiler, of the simulator, of the
   dispatcher...), 9 classes longer than 100 lines (`StatementTranslator`,
   `Dialect`, `ExpressionTranslator`...), 84 functions longer than 10 lines
-  and 44 functions with more than 3 parameters.
+  and 41 functions with more than 3 parameters.
 
 ## Tests
 
