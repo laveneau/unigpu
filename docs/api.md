@@ -294,7 +294,7 @@ Compute device (``with gpus[1]:`` makes it current: :class:`DeviceScope`).
 * `create_driver()` — Create the driver (execution context) of this device.
 * `check_allocation(nbytes)` — OpenCL drivers often limit a buffer to a quarter of the memory of the GPU (``CL_DEVICE_MAX_MEM_ALLOC_SIZE``), Metal to ``maxBufferLength``.
 
-### `DeviceInfo(name, vendor, device_type, compute_units, max_threads_per_block, max_block_dims, shared_memory_per_block, global_memory, supports_float64, driver_version='', compute_capability=None, max_allocation=0)`
+### `DeviceInfo`
 
 Characteristics of a device (equivalent of ``clGetDeviceInfo``).
 

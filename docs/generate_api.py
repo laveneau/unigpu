@@ -5,6 +5,7 @@
 
 import inspect
 import sys
+from abc import ABC
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -62,6 +63,17 @@ def _format_parameter(parameter: inspect.Parameter) -> str:
     return f"{parameter.name}={text}"
 
 
+def is_interface(cls) -> bool:
+    """Is ``cls`` an interface of unigpu (obtained from unigpu, never constructed)?"""
+    return cls.__module__.startswith("unigpu") and (inspect.isabstract(cls)
+                                                    or ABC in cls.__bases__)
+
+
+def interface_of(cls):
+    """The contract of ``cls``: the first interface it derives from (or ``cls``)."""
+    return next((base for base in cls.__mro__ if is_interface(base)), cls)
+
+
 def public_members(cls):
     for name, member in vars(cls).items():
         if name.startswith("_") or not (callable(member) or isinstance(member, property)):
@@ -73,7 +85,7 @@ def document(name: str, obj) -> list:
     lines = []
     if inspect.isclass(obj):
         # an abstract class is obtained from unigpu, never constructed: no signature
-        lines.append(f"### `{name if inspect.isabstract(obj) else signature(name, obj)}`\n")
+        lines.append(f"### `{name if is_interface(obj) else signature(name, obj)}`\n")
         lines.append(summary(obj) + "\n")
         for member_name, member in public_members(obj):
             target = member.fget if isinstance(member, property) else member
@@ -87,7 +99,7 @@ def document(name: str, obj) -> list:
         lines.append(summary(obj) + "\n")
     else:
         lines.append(f"### `{name}`\n")
-        lines.append(summary(type(obj)) + "\n")
+        lines.append(summary(interface_of(type(obj))) + "\n")
         members = [n for n in dir(obj) if not n.startswith("_")]
         if members:
             lines.append("Members: " + ", ".join(f"`{name}.{m}`" for m in members) + "\n")
