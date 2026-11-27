@@ -22,7 +22,8 @@ from ...core.memory import MIN_ALLOCATION, Buffer
 from ...core.options import JitOptions
 from ...core.streams import HostTimestampEvent, Stream
 from ...errors import CompilationError, DeviceMemoryError, LaunchError, UnigpuError
-from ..translated import BoundArgument, CompiledProgram, TranslatingDriver
+from ..translated import BoundArgument, TranslatingDriver
+from ..translation import CompiledProgram, KernelTranslation, translation_in
 from .bridge import STORAGE_MODE_SHARED, ObjCBridge, objc_property, objc_send, size_tuple
 
 #: Maximum number of buffers bound to a Metal kernel.
@@ -97,7 +98,7 @@ class MetalDevice(Device["MetalPlatform"]):
         self.mtl_device = mtl_device
 
     def create_driver(self) -> MetalDriver:
-        return MetalDriver(self, self.platform.bridge, self.mtl_device)
+        return MetalDriver(self, self.platform.bridge, translation_in(MetalDialect()))
 
 
 class MetalPlatform(Platform):
@@ -171,12 +172,11 @@ MetalEvent = HostTimestampEvent["MetalDriver", MetalStream]
 class MetalDriver(TranslatingDriver[MetalBuffer, MetalStream, MetalEvent]):
     """Metal driver."""
 
-    def __init__(self, device: MetalDevice, bridge: ObjCBridge, mtl_device: Any):
-        super().__init__(device)
+    def __init__(self, device: MetalDevice, bridge: ObjCBridge, translation: KernelTranslation):
+        super().__init__(device, translation)
         self.bridge = bridge
-        self.mtl_device = mtl_device
-        self._default = MetalStream(self, objc_send(mtl_device, "newCommandQueue"))
-        self.dialect = MetalDialect()
+        self.mtl_device = device.mtl_device
+        self._default = MetalStream(self, objc_send(self.mtl_device, "newCommandQueue"))
 
     def allocate(self, nbytes: int) -> MetalBuffer:
         return MetalBuffer(self, nbytes)

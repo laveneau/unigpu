@@ -1,19 +1,27 @@
 """Foundation of the translated backends: argument binding, cache, order of streams."""
 
+from unittest import mock
+
 import numpy as np
 import pytest
 
 import unigpu as gpu
 from unigpu.backends.sim.driver import SimBuffer, SimStream
 from unigpu.backends.translated import BoundArgument, TranslatingDriver, bind_arguments
+from unigpu.backends.translation import CachedTranslation, CompiledProgram, KernelTranslation
+from unigpu.compiler import translate
 from unigpu.compiler import types as T
 from unigpu.compiler.dialects import OpenCLDialect
-from unigpu.compiler.interface import ParamSlot, SlotKind
-from unigpu.core.device import DeviceType
+from unigpu.compiler.interface import ParamSlot, SlotKind, TranslatedProgram
+from unigpu.core.cache import WeakCompilationCache
+from unigpu.core.device import Device, DeviceType
+from unigpu.core.driver import KernelSpec
 from unigpu.core.launch import LaunchConfig
-from unigpu.core.streams import HostTimestampEvent
+from unigpu.core.streams import HostTimestampEvent, Stream
 
 from fakes.platforms import FakePlatform
+
+from ..mocks import mock_of, realization_of
 
 
 class RecordingStream(SimStream):
@@ -29,8 +37,8 @@ class RecordingDriver(TranslatingDriver):
     """Fake translated driver: records compilations and submissions."""
 
     def __init__(self, device):
-        super().__init__(device)
-        self.dialect = OpenCLDialect(T.FLOAT64)
+        super().__init__(device, CachedTranslation(OpenCLDialect(T.FLOAT64), translate,
+                                                   WeakCompilationCache()))
         self.log = []
         self._default = RecordingStream(self, self.log, "default")
 
@@ -109,3 +117,48 @@ def test_default_stream_semantics(driver):
     driver.log.clear()
     driver.synchronize()
     assert {e[1] for e in driver.log} == {first.name, second.name, "default"}
+
+
+class TestTranslatingDriver:
+    """Unit: the device, the translation, the kernel and the streams are mocked."""
+
+    @pytest.fixture
+    def translation(self):
+        return mock_of(KernelTranslation)
+
+    @pytest.fixture
+    def stream(self):
+        return mock_of(Stream)
+
+    @pytest.fixture
+    def unit(self, translation, stream):
+        return realization_of(TranslatingDriver, mock_of(Device), translation,
+                              properties={"default_stream": stream})
+
+    @pytest.fixture
+    def kernel(self):
+        return mock_of(KernelSpec, options="options")
+
+    def test_inspect_gives_the_source_of_the_translation(self, unit, translation, kernel):
+        translation.source.return_value = "source"
+        assert unit.inspect(kernel, ["args"]) == "source"
+        translation.source.assert_called_once_with(kernel, ["args"])
+
+    def test_launch_enqueues_the_compiled_program_on_the_stream(
+            self, unit, translation, stream, kernel):
+        compiled = CompiledProgram(mock_of(TranslatedProgram, slots=()), "handle")
+        translation.compiled.return_value = compiled
+        config = mock_of(LaunchConfig, stream=0, sharedmem=0)
+        unit.launch(kernel, config, ["args"])
+        translation.compiled.assert_called_once_with(kernel, ["args"], mock.ANY)
+        unit._enqueue.assert_called_once_with(compiled, config, stream, [])
+
+    def test_the_driver_builds_the_programs_with_the_options_of_the_kernel(
+            self, unit, translation, kernel):
+        translation.compiled.return_value = CompiledProgram(
+            mock_of(TranslatedProgram, slots=()), "handle")
+        unit.launch(kernel, mock_of(LaunchConfig, stream=0, sharedmem=0), [])
+        build = translation.compiled.call_args.args[2]
+        unit._build.return_value = "built"
+        assert build("program") == "built"
+        unit._build.assert_called_once_with("program", "options")

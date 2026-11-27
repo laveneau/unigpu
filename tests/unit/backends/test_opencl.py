@@ -8,6 +8,8 @@ import pytest
 
 import unigpu as gpu
 from unigpu.backends import opencl as ocl
+from unigpu.backends.translation import translation_in
+from unigpu.compiler import types as T
 from unigpu.core.device import DeviceType
 from unigpu.core.launch import LaunchConfig
 from unigpu.core.provider import BackendUnavailableError
@@ -68,6 +70,15 @@ def test_discovery_with_a_fake_pyopencl():
     assert cpu_device.device_type is DeviceType.CPU and not cpu_device.info.supports_float64
     assert other.device_type is DeviceType.ACCELERATOR
     assert "OpenCL 1.2 — driver 1.0" == info.driver_version
+
+
+def test_the_dialect_follows_the_support_of_float64():
+    platform = SimpleNamespace(name="Fake CL", vendor="Vendor", version="OpenCL 3.0",
+                               get_devices=lambda: [fake_device(4), fake_device(2, "")])
+    (found,) = ocl.OpenCLProvider(lambda: fake_cl([platform])).get_platforms()
+    with_fp64, without = (device.dialect() for device in found.get_devices())
+    assert with_fp64.default_float == T.FLOAT64 and with_fp64.supports_float64
+    assert without.default_float == T.FLOAT32 and not without.supports_float64
 
 
 def test_real_import():
@@ -186,7 +197,7 @@ class TestPoclDriver:
     def test_events_without_timestamped_markers_use_an_empty_kernel(self, marker):
         device = devices_of("opencl")[0]
         cl = MarkersWithoutTimestamps(device.platform.cl, marker)
-        driver = ocl.OpenCLDriver(device, cl, device.cl_device)
+        driver = ocl.OpenCLDriver(device, cl, translation_in(device.dialect()))
         start, end = driver.create_event(), driver.create_event()
         start.record()
         driver.launch(dynamic_ones, LaunchConfig.create(1, 4, sharedmem=16),

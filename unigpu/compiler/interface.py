@@ -9,11 +9,14 @@ from __future__ import annotations
 
 import enum
 from dataclasses import dataclass
-from typing import Optional, Tuple, Union
+from typing import TYPE_CHECKING, Any, Callable, Optional, Protocol, Sequence, Tuple, Union
 
 import numpy as np
 
 from .types import ArrayType, ScalarType
+
+if TYPE_CHECKING:  # pragma: no cover
+    from .dialects.base import Dialect
 
 
 class SlotKind(enum.Enum):
@@ -76,3 +79,15 @@ class TranslatedProgram:
 
     def __str__(self) -> str:
         return self.source
+
+
+class Translator(Protocol):
+    """Translation of a kernel for argument types, in a dialect (:func:`unigpu.compiler.translate`).
+
+    :raises TranslationError: if the kernel leaves the supported subset.
+    """
+
+    def __call__(self, py_func: Callable[..., Any],
+                 argtypes: Sequence[Union[ScalarType, ArrayType]],
+                 dialect: Dialect) -> TranslatedProgram:
+        """Program of ``py_func``."""

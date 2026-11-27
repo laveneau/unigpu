@@ -52,6 +52,8 @@ class Dialect(ABC):
     qualifiers: ClassVar[Mapping[T.MemorySpace, str]] = {}
     #: Name of the native atomic function (32-bit integers) of each operation.
     native_atomics: ClassVar[Mapping[str, str]] = {}
+    #: Type of a Python float.
+    default_float: T.ScalarType
 
     def __init__(self, default_float: T.ScalarType = T.FLOAT32,
                  supports_float64: Optional[bool] = None):

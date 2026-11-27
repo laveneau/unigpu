@@ -38,6 +38,19 @@ def mock_of(interface, **attributes):
     return mock
 
 
+def function_of(protocol):
+    """Mock of a function that realizes the callable ``protocol`` (its ``__call__``
+    without ``self``)."""
+    signature = inspect.signature(protocol.__call__)
+    parameters = list(signature.parameters.values())[1:]
+
+    def function(*args, **kwargs):
+        """Stand-in with the signature of the protocol."""
+
+    function.__signature__ = signature.replace(parameters=parameters)
+    return create_autospec(function)
+
+
 def realization_of(base, *args, properties=None, **kwargs):
     """Instance of the abstract class ``base``, its abstract methods replaced by mocks.
 

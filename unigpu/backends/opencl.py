@@ -20,7 +20,8 @@ from ..core.options import JitOptions
 from ..core.provider import BackendUnavailableError, PlatformProvider
 from ..core.streams import Stream, TimestampEvent
 from ..errors import CompilationError, LaunchError, UnigpuError
-from .translated import BoundArgument, CompiledProgram, TranslatingDriver
+from .translated import BoundArgument, TranslatingDriver
+from .translation import CompiledProgram, KernelTranslation, translation_in
 
 #: Compilation option matching ``fastmath=True``.
 FAST_MATH_OPTION = "-cl-fast-relaxed-math"
@@ -72,7 +73,13 @@ class OpenCLDevice(Device["OpenCLPlatform"]):
         self.cl_device = cl_device
 
     def create_driver(self) -> OpenCLDriver:
-        return OpenCLDriver(self, self.platform.cl, self.cl_device)
+        return OpenCLDriver(self, self.platform.cl, translation_in(self.dialect()))
+
+    def dialect(self) -> OpenCLDialect:
+        """OpenCL C, with ``double`` if the device supports it."""
+        fp64 = self.info.supports_float64
+        return OpenCLDialect(default_float=T.FLOAT64 if fp64 else T.FLOAT32,
+                             supports_float64=fp64)
 
 
 class OpenCLPlatform(Platform):
@@ -194,15 +201,12 @@ class OpenCLKernel:
 class OpenCLDriver(TranslatingDriver[OpenCLBuffer, OpenCLStream, OpenCLEvent]):
     """OpenCL driver: one context, and one command queue per stream."""
 
-    def __init__(self, device: OpenCLDevice, cl, cl_device: Any):
-        super().__init__(device)
+    def __init__(self, device: OpenCLDevice, cl, translation: KernelTranslation):
+        super().__init__(device, translation)
         self.cl = cl
-        self.cl_device = cl_device
-        self.context = cl.Context([cl_device])
+        self.cl_device = device.cl_device
+        self.context = cl.Context([device.cl_device])
         self._default = OpenCLStream(self, self._new_queue())
-        fp64 = device.info.supports_float64
-        self.dialect = OpenCLDialect(default_float=T.FLOAT64 if fp64 else T.FLOAT32,
-                                     supports_float64=fp64)
         self._markers_timestamped = self._markers_have_timestamps()
         self._timestamp_kernel = None
 

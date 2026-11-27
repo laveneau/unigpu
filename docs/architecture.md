@@ -68,8 +68,9 @@ change follows (interfaces, unit tests, TDD). It is also a guide to
      imported on their own, they are rewritten as `cuda.shared`... in the
      source. Beforehand, the features that numba-hip lacks are detected
      (`Limitations`);
-   * **OpenCL / Metal**: `TranslatingDriver.launch` (template method)
-     determines the types, translates and compiles once (cache), binds the
+   * **OpenCL / Metal**: `TranslatingDriver.launch` (template method) gets
+     the program of the kernel from its `KernelTranslation` (translated and
+     compiled once per argument types: `CachedTranslation`), binds the
      arguments according to the ABI, then delegates the submission
      (`_enqueue`);
    * **simulator**: `GridExecutor` runs the kernel in Python, block by block.
@@ -154,8 +155,9 @@ default_registry().register(my_rsqrt_function, Rsqrt())
 
 1. Write a `PlatformProvider` (discovery), a `Platform`, a `Device` whose
    `create_driver()` returns a `Driver`.
-2. For a C-like language, derive `TranslatingDriver` and implement `_build`
-   (compilation) and `_enqueue` (submission); write a `Dialect`.
+2. For a C-like language, write a `Dialect`, derive `TranslatingDriver` and
+   implement `_build` (compilation) and `_enqueue` (submission);
+   `create_driver()` gives it `translation_in(dialect)`.
 3. Add the provider to `backends/default_providers()`.
 4. The functional tests (`tests/functional`) automatically run on the new
    device.
@@ -265,7 +267,6 @@ yet. What remains, in the order in which it is done:
 * Collaborators created where they are used: `FunctionTranslator` creates its
   `Scope`, `StatementTranslator` and `ExpressionTranslator` (which creates
   its `OperatorLowering`), none of them behind an interface;
-  `TranslatingDriver` calls `translate` and creates its `CompilationCache`;
   `SimDriver` creates its `GridExecutor`; `Device` (as a context manager)
   fetches the global session.
 * `backends/numba_backend.py` holds five responsibilities (limitations of
