@@ -14,6 +14,7 @@ from .context import FunctionContext
 from .intrinsics.registry import CallSite
 from .naming import c_identifier
 from .operators import Operators
+from .program import RecursiveCallError
 from .translators import Expressions
 from .values import ArrayValue, Expr, StaticValue, TupleValue, Value
 
@@ -262,7 +263,11 @@ class ExpressionTranslator(Expressions):
                     (isinstance(value, Expr) and value.is_void):
                 raise self.ctx.error("unsupported argument for a device function", arg)
             arguments.append(value)
-        callee = self.ctx.program.specialize(function, arguments, node, self.ctx)
+        try:
+            callee = self.ctx.program.specialize(function, arguments)
+        except RecursiveCallError:
+            raise self.ctx.error("recursive functions are not supported on GPUs",
+                                 node) from None
         if callee not in self.ctx.state.callees:
             self.ctx.state.callees.append(callee)
         codes: List[str] = []

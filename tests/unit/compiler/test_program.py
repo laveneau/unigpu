@@ -67,9 +67,10 @@ def k_recursive(a):
     a[0] = recursive(5)
 
 
-def test_recursion_is_rejected():
-    with pytest.raises(TranslationError, match="recursive"):
+def test_recursion_is_rejected_where_the_function_calls_itself():
+    with pytest.raises(TranslationError, match="recursive") as error:
         opencl(k_recursive, A(T.INT32))
+    assert "in recursive()" in str(error.value.location)
 
 
 @gpu.jit

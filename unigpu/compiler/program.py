@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-import ast
 import re
+from abc import ABC, abstractmethod
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
 from . import types as T
-from .context import FunctionContext, FunctionRole
+from .context import FunctionRole
 from .dialects.base import Dialect
 from .function import FunctionTranslator, TranslatedFunction
 from .interface import KernelInterface, TranslatedProgram
@@ -19,9 +19,36 @@ from .translators import PassTranslators
 from .values import ArrayValue, Expr
 
 ParamType = Union[T.ScalarType, T.ArrayType]
+Argument = Union[Expr, ArrayValue]
 
 
-class ProgramBuilder:
+class RecursiveCallError(Exception):
+    """A device function calls itself, directly or not: GPUs do not support it."""
+
+
+class Program(ABC):
+    """Services of the program being built, for the translation of its functions."""
+
+    dialect: Dialect
+
+    @abstractmethod
+    def add_helper(self, name: str, code: str) -> None:
+        """Register a helper function (idempotent)."""
+
+    @abstractmethod
+    def constant_array(self, array: np.ndarray, hint: Optional[str]) -> ArrayValue:
+        """Array in constant memory initialized with the contents of ``array``."""
+
+    @abstractmethod
+    def specialize(self, function: Any, arguments: Sequence[Argument]) -> TranslatedFunction:
+        """Device function translated for the types of the ``arguments``.
+
+        :raises RecursiveCallError: if it is being translated already (recursion, not
+            supported on GPUs).
+        """
+
+
+class ProgramBuilder(Program):
     """Build the C program of a kernel.
 
     Shared by every function of a translation, it centralizes: the helper
@@ -45,11 +72,9 @@ class ProgramBuilder:
 
     # -- services called during the translation -----------------------------------------
     def add_helper(self, name: str, code: str) -> None:
-        """Register a helper function (idempotent)."""
         self._helpers.setdefault(name, code)
 
     def constant_array(self, array: np.ndarray, hint: Optional[str]) -> ArrayValue:
-        """Array in constant memory initialized with the contents of ``array``."""
         entry = self._constants.get(id(array))
         if entry is not None:
             return entry[1]
@@ -63,19 +88,13 @@ class ProgramBuilder:
         self._constants[id(array)] = (array, value, declaration)
         return value
 
-    def specialize(self, function: Any, arguments: Sequence[Union[Expr, ArrayValue]],
-                   node: ast.AST, caller: FunctionContext) -> TranslatedFunction:
-        """Device function translated for the types of the ``arguments``.
-
-        :raises TranslationError: in case of recursion (not supported on GPUs).
-        """
+    def specialize(self, function: Any, arguments: Sequence[Argument]) -> TranslatedFunction:
         param_types = tuple(a.aty if isinstance(a, ArrayValue) else a.ty for a in arguments)
         key = (id(function.py_func), param_types)
         if key in self._specializations:
             translated = self._specializations[key]
             if translated is None:
-                raise caller.error("recursive functions are not supported on GPUs",
-                                   node)
+                raise RecursiveCallError(function.py_func.__name__)
             return translated
         self._specializations[key] = None
         cname = self._names.unique(c_identifier(function.py_func.__name__))

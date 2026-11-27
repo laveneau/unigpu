@@ -20,7 +20,7 @@ from .writer import CodeWriter
 if TYPE_CHECKING:  # pragma: no cover
     from .function import TranslatedFunction
     from .intrinsics.registry import IntrinsicRegistry
-    from .program import ProgramBuilder
+    from .program import Program
 
 
 class FunctionRole(enum.Enum):
@@ -57,13 +57,13 @@ class FunctionContext:
 
     source: FunctionSource
     dialect: Dialect
-    program: ProgramBuilder
+    program: Program
     registry: IntrinsicRegistry
     role: FunctionRole
     scope: Scope
     state: PassState
 
-    def __init__(self, source: FunctionSource, dialect: Dialect, *, program: ProgramBuilder,
+    def __init__(self, source: FunctionSource, dialect: Dialect, *, program: Program,
                  registry: IntrinsicRegistry, role: FunctionRole, scope: Scope):
         self.source = source
         self.dialect = dialect
