@@ -167,10 +167,11 @@ what can be checked automatically.
 
 ### Everything behind an interface
 
-* Every class that has a behaviour (a service, a collaborator: driver,
-  translator, cache, executor, session...) realizes an **interface**: an
-  abstract class (`ABC`) or a `Protocol`. Its clients depend on the interface,
-  never on the realization.
+* Every class realizes an **interface**: an abstract class (`ABC`) or a
+  `Protocol`. Services and collaborators (drivers, translators, caches,
+  executors, the session) as well as value objects (`Dim3`, `LaunchConfig`,
+  `JitOptions`, the types and values of the compiler). Its clients depend on
+  the interface, never on the realization.
 * A client depends only on the methods it calls: an interface is split rather
   than extended (`MemoryManager`, `StreamManager`, `KernelExecutor`).
 * Collaborators are **injected** (parameters of the constructor), never
@@ -179,15 +180,42 @@ what can be checked automatically.
   `Device.create_driver()`, `compiler.translate()` and `get_session()` (the
   global session that numba's API requires: `cuda.to_device(...)` takes no
   context).
-* Value objects (immutable data without collaborators: `Dim3`, `LaunchConfig`,
-  `JitOptions`, the types and values of the compiler, the errors) and pure
-  functions are used directly: they have no behaviour to replace.
+* A factory creates its products: `MemoryManager.device_array` creates the
+  device arrays, `create_stream` the streams. That is where the realization of
+  a product is chosen.
+* A private function of a module (`_as_shape`) is part of the unit that calls
+  it. A public function used by another unit is injected, as a callable
+  `Protocol`, like any collaborator.
+* The limit is the code of unigpu: NumPy and the standard library are the
+  basic types of the language and are used directly. The libraries that reach
+  the hardware (PyOpenCL, numba, PyObjC, rubicon-objc) are reached through
+  import functions given to the providers (`loader`), never imported by the
+  classes that use them.
+
+### Clean code
+
+The rules of *Clean Code* (Robert C. Martin), single responsibility first:
+
+* **Small classes**: one responsibility, at most 100 lines. A longer class
+  does several things: it is split.
+* **Small functions**: one thing, at one level of abstraction, a body of at
+  most 10 lines (docstring excluded), at most 3 parameters (`self` and `cls`
+  excluded). Beyond that, a parameter object or a new class.
+* **Names that tell the intent**: what a function does, what a variable
+  holds; no abbreviation, no comment to explain a name.
+* **No duplication** (see DRY above), no dead code, no commented code.
+* **Comments** say why, never what: the code says what.
+* **Errors**: exceptions of unigpu (`UnigpuError` and its subclasses) with a
+  message that says what to do, never a return code.
+
+`tests/tools/check_clean_code.py` measures the classes without an interface,
+the length of the classes and functions, and their parameters.
 
 ### Three kinds of tests
 
 | Kind | What is tested | Collaborators |
 |------|----------------|---------------|
-| **Unit** (`tests/unit`) | One class, against the contract of its interface (or one pure function): its results and what it delegates (to whom, with which arguments). | All replaced by mocks built from their interface (`create_autospec(Interface, instance=True)`), whose answers the test sets. Value objects are real. No other unit, no I/O, no GPU. |
+| **Unit** (`tests/unit`) | One class, against the contract of its interface (or one pure function): its results and what it delegates (to whom, with which arguments). | All replaced by mocks built from their interface (`create_autospec(Interface, instance=True)`), whose answers the test sets, value objects included. No other unit, no I/O, no GPU. |
 | **Contract** (`tests/contracts`) | One interface: an abstract test suite that every realization passes (Liskov substitution). | Those of each realization, mocked as in a unit test. |
 | **Integration and functional** (`tests/integration`, `tests/functional`) | Several real units together: the translator through `translate()`, the drivers on the simulator and on POCL, the kernels of the course on every detected device, the examples, the notebooks, the generated code (clang), PTX and AMD code objects. | Real. |
 
@@ -211,6 +239,7 @@ code and its tests.
 |-------|---------|--------|
 | Style and errors | `ruff check .` | no error (reached) |
 | Types | `mypy unigpu` | no error |
+| Clean code | `python tests/tools/check_clean_code.py --strict` | no class without an interface, no class nor function too long, no function with too many parameters |
 | Unit tests alone | `pytest tests/unit --cov=unigpu --cov-branch` | 100 % of the lines and branches |
 | Whole suite | `pytest` | every test passes (reached) |
 
@@ -237,8 +266,11 @@ yet. What remains, in the order in which it is done:
 * `mypy unigpu` still reports errors (the `typing` job of the CI lists them),
   and the unit tests alone do not cover the whole code yet (the whole suite
   covers 99 % of the lines and branches).
-* `DeviceArray`, the only realization of numba's `DeviceNDArray` API, has no
-  interface of its own: the tests of its clients mock the class itself.
+* `check_clean_code.py` reports 81 classes without an interface (the value
+  objects, the errors, the classes of the compiler, of the simulator, of the
+  dispatcher...), 9 classes longer than 100 lines (`StatementTranslator`,
+  `Dialect`, `ExpressionTranslator`...), 84 functions longer than 10 lines
+  and 44 functions with more than 3 parameters.
 
 ## Tests
 
