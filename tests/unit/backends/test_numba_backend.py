@@ -18,10 +18,14 @@ from unigpu import shared as block_memory
 from unigpu import syncthreads, threadIdx
 from unigpu.backends import numba_backend as nb
 from unigpu.backends.numba_backend import discovery, imports
+from unigpu.backends.numba_backend.rebinding import NamespaceRewriter
+from unigpu.compiler.source import TreeRewriter
 from unigpu.core.launch import LaunchParameters
 from unigpu.errors import CompilationError, UnigpuError
 
 from helpers import requires_cuda
+
+from ..mocks import realizes
 
 
 def cuda_module():
@@ -388,3 +392,7 @@ def test_numpy_incompatibility_is_explained():
     message = imports._explain(AttributeError("module 'numpy' has no attribute 'row_stack'"))
     assert "numpy<2.5" in message
     assert imports._explain(RuntimeError("other")) == "other"
+
+
+def test_the_namespace_rewriter_realizes_a_rewriting_of_the_tree():
+    assert realizes(NamespaceRewriter, TreeRewriter)

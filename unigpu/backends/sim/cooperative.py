@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 from ... import lang
-from ...compiler.source import FunctionSource, ParsedSource
+from ...compiler.source import FunctionSource, ParsedSource, TreeRewriter
 from ...errors import DivergentBarrierError, UnigpuError
 from ...lang.runtime import activated
 from ...lang.stubs import check_predicate
@@ -51,16 +51,30 @@ class CooperativeUnavailableError(UnigpuError):
     """The kernel cannot be run cooperatively (source missing...)."""
 
 
-@dataclass(frozen=True)
-class BarrierRequest:
+class BarrierRequest(ABC):
     """Barrier reached by a thread: kind, contribution to the vote, source line."""
 
     kind: str
     contribution: int
     line: int
 
+    @abstractmethod
     def reply(self, count: int, threads: int) -> Optional[int]:
-        """Value returned to the thread when the whole block has reached the barrier."""
+        """Value returned to the thread when the whole block has reached the barrier.
+
+        :param count: sum of the contributions of the threads of the block.
+        """
+
+
+@dataclass(frozen=True)
+class BarrierVote(BarrierRequest):
+    """Request of a thread, with its vote for the barriers that count."""
+
+    kind: str
+    contribution: int
+    line: int
+
+    def reply(self, count: int, threads: int) -> Optional[int]:
         if self.kind == "syncthreads_count":
             return count
         if self.kind == "syncthreads_and":
@@ -73,12 +87,12 @@ class BarrierRequest:
 def barrier_request(kind: str, predicate: Any, line: int) -> BarrierRequest:
     """Build the request emitted by ``yield`` in place of a barrier."""
     if kind == "syncthreads":
-        return BarrierRequest(kind, 0, line)
+        return BarrierVote(kind, 0, line)
     check_predicate(kind, predicate)
-    return BarrierRequest(kind, int(predicate != 0), line)
+    return BarrierVote(kind, int(predicate != 0), line)
 
 
-class BarrierRewriter(ast.NodeTransformer):
+class BarrierRewriter(ast.NodeTransformer, TreeRewriter):
     """Replace barriers with ``yield`` and calls of device functions with barriers
     with ``yield from`` (on their generator version).
 
@@ -90,7 +104,6 @@ class BarrierRewriter(ast.NodeTransformer):
     def __init__(self, source: FunctionSource, generator_name: Callable[[Any], Optional[str]]):
         self._source = source
         self._generator_name = generator_name
-        self.rewritten = 0
 
     def visit_Call(self, node: ast.Call) -> ast.AST:
         self.generic_visit(node)
@@ -101,12 +114,10 @@ class BarrierRewriter(ast.NodeTransformer):
         name = self._generator_name(target)
         if name is None:
             return node
-        self.rewritten += 1
         call = ast.Call(ast.Name(name, ast.Load()), node.args, node.keywords)
         return ast.copy_location(ast.YieldFrom(call), node)
 
     def _barrier(self, node: ast.Call, kind: str) -> ast.AST:
-        self.rewritten += 1
         predicate = node.args[0] if node.args else ast.Constant(None)
         line = self._source.firstline + node.lineno - 1
         request = ast.Call(ast.Name(REQUEST_FUNCTION, ast.Load()),

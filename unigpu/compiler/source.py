@@ -14,6 +14,14 @@ from ..errors import SourceLocation, SourcePosition, TranslationError
 _MISSING = object()
 
 
+class TreeRewriter(ABC):
+    """Rewriting of the syntax tree of a function, before it is rebuilt."""
+
+    @abstractmethod
+    def visit(self, node: ast.AST) -> ast.AST:
+        """Rewritten version of ``node`` (and of its children)."""
+
+
 class FunctionSource(ABC):
     """Syntax tree, environment and error location of a function to translate."""
 

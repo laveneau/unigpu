@@ -8,6 +8,7 @@ both with an explicit ``IndexError``.
 from __future__ import annotations
 
 import sys
+from abc import ABC, abstractmethod
 from typing import Any, Tuple
 
 import numpy as np
@@ -23,12 +24,30 @@ def _is_integer(value: Any) -> bool:
     return isinstance(value, (int, np.integer)) and not isinstance(value, (bool, np.bool_))
 
 
-class CheckedArray(np.ndarray):
-    """NumPy view whose every element access is checked (no slices, bounds checked).
+class CheckedArray(ABC):
+    """Array whose every element access by a kernel is checked (no slices, bounds checked).
 
     Only the accesses written in kernels are checked: NumPy keeps free access
     (``print(array)`` remains possible to debug).
     """
+
+    @abstractmethod
+    def __getitem__(self, index: Any) -> Any:
+        """Element at ``index``.
+
+        :raises IndexError: for a slice or an index out of bounds.
+        """
+
+    @abstractmethod
+    def __setitem__(self, index: Any, value: Any) -> None:
+        """Assign the element at ``index``.
+
+        :raises IndexError: for a slice or an index out of bounds.
+        """
+
+
+class BoundsCheckedArray(np.ndarray, CheckedArray):
+    """NumPy view that checks the indices before reading or writing."""
 
     def _validate(self, index: Any) -> Tuple[int, ...]:
         indices = index if isinstance(index, tuple) else (index,)
@@ -55,6 +74,6 @@ class CheckedArray(np.ndarray):
             plain[self._validate(index)] = value
 
 
-def checked(array: np.ndarray) -> CheckedArray:
+def checked(array: np.ndarray) -> BoundsCheckedArray:
     """Checked view of ``array`` (same data, no copy)."""
-    return array.view(CheckedArray)
+    return array.view(BoundsCheckedArray)

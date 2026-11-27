@@ -7,15 +7,19 @@ import pytest
 
 import unigpu as gpu
 from unigpu.backends.sim import SimProvider
-from unigpu.backends.sim.barrier import BarrierAbortedError, BlockBarrier
-from unigpu.backends.sim.checked import CheckedArray, checked
+from unigpu.backends.sim.barrier import BarrierAbortedError, BlockBarrier, ConditionBarrier
+from unigpu.backends.sim.cooperative import BarrierRequest, BarrierRewriter, BarrierVote
+from unigpu.backends.sim.checked import BoundsCheckedArray, CheckedArray, checked
 from unigpu.backends.sim.analysis import uses_barrier
 from unigpu.backends.sim.provider import grid_executor
-from unigpu.backends.sim.runtime import BlockState, ThreadRuntime
+from unigpu.backends.sim.runtime import BlockState, SharedBlock, ThreadRuntime
+from unigpu.compiler.source import TreeRewriter
 from unigpu.core.dims import Extent3
 from unigpu.core.launch import LaunchParameters
 from unigpu.errors import LaunchError
 from unigpu.lang.runtime import Geometry
+
+from ..mocks import realizes
 
 
 class TestCheckedArray:
@@ -39,7 +43,7 @@ class TestCheckedArray:
 
 class TestBlockBarrier:
     def run(self, parties, body):
-        barrier = BlockBarrier(parties)
+        barrier = ConditionBarrier(parties)
         results, threads = [None] * parties, []
         for rank in range(parties):
             def target(rank=rank):
@@ -71,7 +75,7 @@ class TestBlockBarrier:
         assert self.run(3, body) == ["gone", 2, 2]
 
     def test_abort_releases_waiting_threads(self):
-        barrier = BlockBarrier(2)
+        barrier = ConditionBarrier(2)
         errors = []
 
         def waiter():
@@ -118,7 +122,7 @@ def test_barrier_detection():
 
 
 def test_runtime_primitives():
-    block = BlockState(threads=1, dynamic_shared_bytes=12)
+    block = SharedBlock(ConditionBarrier(1), dynamic_shared_bytes=12)
     geometry = {g: Extent3(1, 1, 1) for g in Geometry}
     runtime = ThreadRuntime(geometry, block, threading.Lock())
     assert runtime.geometry(Geometry.BLOCK_DIM) == Extent3(1, 1, 1)
@@ -203,3 +207,9 @@ def test_print_of_a_shared_array_inside_a_kernel(sim_device, capsys):
 
     show[1, 3](gpu.device_array(1, np.int32))
     assert "[0 1 2]" in capsys.readouterr().out
+
+
+def test_each_part_of_the_simulator_realizes_its_interface():
+    assert realizes(ConditionBarrier, BlockBarrier) and realizes(SharedBlock, BlockState)
+    assert realizes(BoundsCheckedArray, CheckedArray) and realizes(BarrierVote, BarrierRequest)
+    assert realizes(BarrierRewriter, TreeRewriter)

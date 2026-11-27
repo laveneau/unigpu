@@ -8,7 +8,7 @@ import pytest
 import unigpu as gpu
 from unigpu import syncthreads
 from unigpu.backends.sim.cooperative import (
-    BarrierRequest, CooperativeBlock, CooperativeCompiler, CooperativeUnavailableError,
+    BarrierVote, CooperativeBlock, CooperativeCompiler, CooperativeUnavailableError,
     barrier_request,
 )
 from unigpu.backends.sim.executor import SequentialBlock, ThreadedBlock
@@ -176,7 +176,7 @@ def test_recursive_device_functions_fall_back():
 
 
 def test_barrier_requests():
-    assert barrier_request("syncthreads", None, 3) == BarrierRequest("syncthreads", 0, 3)
+    assert barrier_request("syncthreads", None, 3) == BarrierVote("syncthreads", 0, 3)
     vote = barrier_request("syncthreads_count", np.int32(5), 4)
     assert vote.contribution == 1 and vote.reply(6, 8) == 6
     assert barrier_request("syncthreads_and", 1, 1).reply(8, 8) == 1

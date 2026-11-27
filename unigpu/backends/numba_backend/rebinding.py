@@ -8,7 +8,7 @@ import types
 from typing import Any, Callable, Dict, List, Set
 
 from ... import lang
-from ...compiler.source import ParsedSource
+from ...compiler.source import ParsedSource, TreeRewriter
 from ...core.cache import WeakCompilationCache
 from ...core.code import code_names, loaded_names, referenced
 from ...core.driver import KernelSpec
@@ -139,7 +139,7 @@ class KernelRebinder:
         return self._objects.get(id(value), value)
 
 
-class NamespaceRewriter(ast.NodeTransformer):
+class NamespaceRewriter(ast.NodeTransformer, TreeRewriter):
     """``threadIdx.x`` → ``_ug_numba.threadIdx.x`` (``_ug_numba``: ``numba.cuda``).
 
     :param names: name in the kernel → name of the primitive (``{"sh": "shared"}``).

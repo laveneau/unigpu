@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+from abc import ABC, abstractmethod
 from typing import Any, Dict, Tuple
 
 import numpy as np
@@ -14,21 +15,32 @@ from .barrier import BlockBarrier
 from .checked import checked
 
 
-class BlockState:
-    """State shared by the threads of a block: barrier and shared memory.
+class BlockState(ABC):
+    """State shared by the threads of a block: barrier and shared memory."""
 
-    :param threads: number of threads of the block.
+    barrier: BlockBarrier
+    #: Dynamic shared memory, as bytes.
+    dynamic_shared: np.ndarray
+
+    @abstractmethod
+    def shared_array(self, site: Any, shape: Tuple[int, ...], dtype: np.dtype) -> np.ndarray:
+        """Shared array of the call site ``site`` (created by the first thread that reaches it)."""
+
+
+class SharedBlock(BlockState):
+    """Block whose shared arrays are created on first use, under a lock.
+
+    :param barrier: barrier between the threads of the block.
     :param dynamic_shared_bytes: size of the dynamic shared memory.
     """
 
-    def __init__(self, threads: int, dynamic_shared_bytes: int):
-        self.barrier = BlockBarrier(threads)
+    def __init__(self, barrier: BlockBarrier, dynamic_shared_bytes: int):
+        self.barrier = barrier
         self.dynamic_shared = np.zeros(dynamic_shared_bytes, np.uint8)
         self._arrays: Dict[Any, np.ndarray] = {}
         self._lock = threading.Lock()
 
     def shared_array(self, site: Any, shape: Tuple[int, ...], dtype: np.dtype) -> np.ndarray:
-        """Shared array of the call site ``site`` (created by the first thread that reaches it)."""
         with self._lock:
             array = self._arrays.get(site)
             if array is None:

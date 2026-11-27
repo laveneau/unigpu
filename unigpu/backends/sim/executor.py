@@ -24,10 +24,10 @@ from typing import Any, Callable, Dict, Iterator, List, Mapping, Protocol, Seque
 from ...core.dims import Dim3, Extent3
 from ...core.launch import LaunchConfig
 from ...lang.runtime import Geometry, activated
-from .barrier import BarrierAbortedError
+from .barrier import BarrierAbortedError, ConditionBarrier
 from .cooperative import BarrierCompiler, CooperativeUnavailableError
 from .diagnostics import annotate, describe_thread
-from .runtime import BlockState, ThreadRuntime
+from .runtime import SharedBlock, ThreadRuntime
 from .strategy import BlockStrategy
 
 #: Stack of the Python threads simulating GPU threads (kernels are shallow).
@@ -150,7 +150,7 @@ class GridExecutor(GridRunner):
         atomic_lock = threading.Lock()
         threads = _thread_indices(config.blockdim)
         for block_index in _block_indices(config.griddim):
-            block = BlockState(len(threads), config.sharedmem)
+            block = SharedBlock(ConditionBarrier(len(threads)), config.sharedmem)
             runtimes = [ThreadRuntime(self._geometry(t, block_index, config), block,
                                       atomic_lock) for t in threads]
             strategy.run(body, args, runtimes)
