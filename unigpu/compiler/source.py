@@ -7,7 +7,7 @@ import builtins
 import inspect
 import textwrap
 from abc import ABC, abstractmethod
-from typing import Any, Callable, Dict, FrozenSet, List, Optional, Tuple
+from typing import Any, Callable, Dict, FrozenSet, List, Optional, Protocol, Tuple
 
 from ..errors import SourceLocation, SourcePosition, TranslationError
 
@@ -65,6 +65,16 @@ class FunctionSource(ABC):
     def is_missing(value: Any) -> bool:
         """True if :meth:`lookup` found nothing."""
         return value is _MISSING
+
+
+class SourceReader(Protocol):
+    """Reader of the source of a function (:class:`ParsedSource`)."""
+
+    def __call__(self, py_func: Callable[..., Any]) -> FunctionSource:
+        """Source of ``py_func``.
+
+        :raises UnigpuError: if its source code cannot be read.
+        """
 
 
 class ParsedSource(FunctionSource):

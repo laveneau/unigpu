@@ -5,83 +5,95 @@ from __future__ import annotations
 import ast
 import copy
 import types
+from abc import ABC, abstractmethod
 from typing import Any, Callable, Dict, List, Set
 
-from ... import lang
-from ...compiler.source import ParsedSource, TreeRewriter
+from ...compiler.source import FunctionSource, ParsedSource, SourceReader, TreeRewriter
 from ...core.cache import WeakCompilationCache
-from ...core.code import code_names, loaded_names, referenced
+from ...core.code import code_names
 from ...core.driver import KernelSpec
 from ...errors import UnigpuError
-from .simulator import simulator_objects, add_missing_types, is_cuda_simulator
+from .equivalents import ModuleEquivalents, NumbaEquivalents, ObjectEquivalents
+from .simulator import add_missing_types, is_cuda_simulator, simulator_objects
 
 
 #: Modules whose contents are replaced by ``numba.cuda`` in kernels.
 _UNIGPU_MODULES = frozenset({"unigpu", "unigpu.lang", "unigpu.lang.stubs"})
 
-#: Primitives that numba only knows as attributes of its module (``cuda.threadIdx``,
-#: ``cuda.shared``...), by the identity of the unigpu object.
-_MODULE_ATTRIBUTES = {
-    id(getattr(lang, name)): name for name in lang.PRIMITIVE_NAMES
-    if isinstance(getattr(lang, name), (lang.GeometryStub, lang.Namespace))}
-
 #: Name, in a rewritten kernel, of the numba module (``numba.cuda`` or ``numba.hip``).
 NUMBA_MODULE_NAME = "_ug_numba"
 
 
-class KernelRebinder:
-    """Prepare a unigpu function for numba's compiler.
+class KernelRebinder(ABC):
+    """Prepare a unigpu function for numba's compiler."""
 
-    :param module: ``numba.cuda`` or ``numba.hip``.
+    @abstractmethod
+    def kernel(self, kernel: KernelSpec) -> Any:
+        """numba dispatcher of the kernel."""
+
+    @abstractmethod
+    def device_function(self, function: Any) -> Any:
+        """numba device function (compiled once per function)."""
+
+    @abstractmethod
+    def rebind(self, py_func: Callable[..., Any]) -> Callable[..., Any]:
+        """Copy of ``py_func`` whose globals in use point to numba."""
+
+    @abstractmethod
+    def replacement(self, value: Any) -> Any:
+        """numba equivalent of an object referenced by a kernel."""
+
+
+def rebinder_for(module: Any) -> KernelRebinder:
+    """Rebinder to ``module``: ``numba.cuda``, ``numba.hip`` or numba's simulator."""
+    if is_cuda_simulator(module):
+        return NumbaRebinder(module, ObjectEquivalents(simulator_objects()))
+    add_missing_types(module)
+    return NumbaRebinder(module, ModuleEquivalents(module))
+
+
+class NumbaRebinder(KernelRebinder):
+    """Rebinder of the functions to the objects of one numba module.
+
+    :param module: ``numba.cuda`` or ``numba.hip`` (or numba's simulator).
+    :param equivalents: numba objects replacing those of unigpu.
+    :param sources: reader of the source of a function, rewritten when needed.
     """
 
-    def __init__(self, module: Any):
+    def __init__(self, module: Any, equivalents: NumbaEquivalents,
+                 sources: SourceReader = ParsedSource):
         self._module = module
-        # numba's simulator runs Python: the primitives work there even on their own
-        self._rewrites_namespaces = not is_cuda_simulator(module)
-        if is_cuda_simulator(module):
-            self._objects = simulator_objects()
-            self._attributes_only: Dict[int, str] = {}
-        else:
-            add_missing_types(module)
-            self._objects = {id(getattr(lang, name)): getattr(module, name)
-                             for name in lang.PRIMITIVE_NAMES if hasattr(module, name)}
-            # numba types its stubs (classes: cuda.syncthreads, hip.shared...) as
-            # attributes of its module; numba-hip, unlike numba-cuda, not on their own
-            self._attributes_only = {
-                id(getattr(lang, name)): name for name in lang.PRIMITIVE_NAMES
-                if id(getattr(lang, name)) in _MODULE_ATTRIBUTES
-                or isinstance(getattr(module, name, None), type)}
+        self._equivalents = equivalents
+        self._sources = sources
         self._device_functions = WeakCompilationCache()
         self._in_progress: Set[int] = set()
 
     def kernel(self, kernel: KernelSpec) -> Any:
-        """numba dispatcher of the kernel."""
-        decorator = self._module.jit(*self._signatures(kernel), **kernel.options.changed())
+        decorator = self._module.jit(*_signatures(kernel), **kernel.options.changed())
         return decorator(self.rebind(kernel.py_func))
 
     def device_function(self, function: Any) -> Any:
-        """numba device function (compiled once per function)."""
         if id(function) in self._in_progress:
             raise UnigpuError(f"recursion between device functions ({function.py_func.__name__})")
         self._in_progress.add(id(function))
         try:
-            return self._device_functions.get_or_compile(function, "device", lambda: (
-                self._module.jit(*self._signatures(function), device=True,
-                                 **function.options.changed())(self.rebind(function.py_func))))
+            return self._device_functions.get_or_compile(
+                function, "device", lambda: self._compile_device_function(function))
         finally:
             self._in_progress.discard(id(function))
 
-    @staticmethod
-    def _signatures(function: Any) -> List[Any]:
-        raw = list(function.raw_signatures)
-        return [raw] if len(raw) > 1 else raw
+    def _compile_device_function(self, function: Any) -> Any:
+        decorator = self._module.jit(*_signatures(function), device=True,
+                                     **function.options.changed())
+        return decorator(self.rebind(function.py_func))
 
     def rebind(self, py_func: Callable[..., Any]) -> Callable[..., Any]:
-        """Copy of ``py_func`` whose globals in use point to numba."""
-        namespaces = self._namespaces_on_their_own(py_func)
-        if namespaces:
-            return _with_metadata(self._rewrite(py_func, namespaces), py_func)
+        namespaces = self._equivalents.namespaces_on_their_own(py_func)
+        rebound = (self._rewrite(py_func, namespaces) if namespaces
+                   else self._with_replaced_globals(py_func))
+        return _with_metadata(rebound, py_func)
+
+    def _with_replaced_globals(self, py_func: Callable[..., Any]) -> Callable[..., Any]:
         environment = dict(py_func.__globals__)
         for name in code_names(py_func) & environment.keys():
             environment[name] = self.replacement(environment[name])
@@ -89,23 +101,8 @@ class KernelRebinder:
         if py_func.__closure__:
             closure = tuple(types.CellType(self.replacement(cell.cell_contents))
                             for cell in py_func.__closure__)
-        rebound = types.FunctionType(py_func.__code__, environment, py_func.__name__,
-                                     py_func.__defaults__, closure)
-        return _with_metadata(rebound, py_func)
-
-    def _namespaces_on_their_own(self, py_func: Callable[..., Any]) -> Dict[str, str]:
-        """Names read by ``py_func`` that designate ``threadIdx``, ``shared``,
-        ``syncthreads``... imported on their own (``from unigpu import shared``), which
-        numba only types as attributes of its module: ``{name: primitive}``."""
-        if not self._rewrites_namespaces:
-            return {}
-        found = {}
-        for name in loaded_names(py_func):
-            value = referenced(py_func, name)
-            primitive = self._attributes_only.get(id(value))
-            if primitive is not None and value is getattr(lang, primitive):
-                found[name] = primitive
-        return found
+        return types.FunctionType(py_func.__code__, environment, py_func.__name__,
+                                  py_func.__defaults__, closure)
 
     def _rewrite(self, py_func: Callable[..., Any], namespaces: Dict[str, str]
                  ) -> Callable[..., Any]:
@@ -114,14 +111,7 @@ class KernelRebinder:
         numba only types these primitives as attributes of its module: on
         their own, it refuses them (``Untyped global name 'shared'``).
         """
-        try:
-            source = ParsedSource(py_func)
-        except UnigpuError as error:
-            names = ", ".join(sorted(namespaces.values()))
-            raise UnigpuError(
-                f"{error}. numba needs it to rewrite {names}, imported on their own; "
-                f"otherwise, write gpu.{min(namespaces.values())} (with import unigpu as gpu)"
-            ) from None
+        source = self._source(py_func, namespaces)
         namespace = dict(source.environment)
         for name in (code_names(py_func) | set(py_func.__code__.co_freevars)) & \
                 namespace.keys():
@@ -130,13 +120,29 @@ class KernelRebinder:
         tree = NamespaceRewriter(namespaces).visit(copy.deepcopy(source.tree))
         return source.rebuild(tree, namespace)
 
+    def _source(self, py_func: Callable[..., Any], namespaces: Dict[str, str]
+                ) -> FunctionSource:
+        try:
+            return self._sources(py_func)
+        except UnigpuError as error:
+            names = ", ".join(sorted(namespaces.values()))
+            raise UnigpuError(
+                f"{error}. numba needs it to rewrite {names}, imported on their own; "
+                f"otherwise, write gpu.{min(namespaces.values())} (with import unigpu as gpu)"
+            ) from None
+
     def replacement(self, value: Any) -> Any:
-        """numba equivalent of an object referenced by a kernel."""
         if isinstance(value, types.ModuleType) and value.__name__ in _UNIGPU_MODULES:
             return self._module
         if getattr(value, "__unigpu_device__", False):
             return self.device_function(value)
-        return self._objects.get(id(value), value)
+        return self._equivalents.of(value)
+
+
+def _signatures(function: Any) -> List[Any]:
+    """Signatures given to ``numba.jit``: one, or the list of several."""
+    raw = list(function.raw_signatures)
+    return [raw] if len(raw) > 1 else raw
 
 
 class NamespaceRewriter(ast.NodeTransformer, TreeRewriter):

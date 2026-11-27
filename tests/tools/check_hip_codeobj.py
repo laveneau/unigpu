@@ -95,7 +95,7 @@ def check(architectures):
         code_object(hip, comgrutils, _trivial, "void(float32[:])", target["arch"], {})
     except Exception as error:
         return {"unavailable": one_line(error)}
-    from unigpu.backends.numba_backend import HIP_LIMITATIONS, KernelRebinder
+    from unigpu.backends.numba_backend import HIP_LIMITATIONS, rebinder_for
     from unigpu.errors import CompilationError
 
     failures = {}
@@ -113,7 +113,7 @@ def check(architectures):
     for arch in architectures:
         target["arch"] = arch
         # a rebinder per architecture: its device functions are compiled for one target
-        rebinder = KernelRebinder(hip)
+        rebinder = rebinder_for(hip)
         for name, (kernel, signature) in accepted.items():
             try:
                 function = rebinder.rebind(kernel.py_func)

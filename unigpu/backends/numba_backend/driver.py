@@ -13,7 +13,7 @@ from ...core.launch import LaunchConfig
 from ...core.memory import Buffer, DeviceArray
 from ...core.streams import Event, Stream
 from .limitations import NO_LIMITATIONS, Limitations
-from .rebinding import KernelRebinder
+from .rebinding import rebinder_for
 
 if TYPE_CHECKING:
     from .discovery import NumbaDevice
@@ -102,7 +102,7 @@ class NumbaDriver(Driver[NumbaBuffer, NumbaStream, NumbaEvent]):
         super().__init__(device)
         self.module = module
         self._limitations = limitations
-        self._rebinder = KernelRebinder(module)
+        self._rebinder = rebinder_for(module)
         self._kernels = WeakCompilationCache()
         with self.activated():
             self._default = NumbaStream(self, module.default_stream())

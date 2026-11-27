@@ -137,7 +137,7 @@ def fake_numba(thread=0):
 class TestKernelRebinder:
     def test_replacements(self):
         module = types.SimpleNamespace(threadIdx="numba-threadIdx", jit=None)
-        rebinder = nb.KernelRebinder(module)
+        rebinder = nb.rebinder_for(module)
         assert rebinder.replacement(gpu) is module
         assert rebinder.replacement(gpu.lang) is module
         assert rebinder.replacement(gpu.threadIdx) == "numba-threadIdx"
@@ -149,7 +149,7 @@ class TestKernelRebinder:
         def kernel(a):
             a[0] = position(1) + gpu.threadIdx.x
 
-        rebinder = nb.KernelRebinder(types.SimpleNamespace(grid="G", threadIdx="T", jit=None))
+        rebinder = nb.rebinder_for(types.SimpleNamespace(grid="G", threadIdx="T", jit=None))
         rebound = rebinder.rebind(kernel)
         assert rebound.__globals__["gpu"].threadIdx == "T"
         assert rebound.__closure__[0].cell_contents == "G"
@@ -158,7 +158,7 @@ class TestKernelRebinder:
     def test_namespaces_imported_on_their_own_become_attributes_of_numba(self):
         # numba types cuda.shared, never shared on its own: the source is rewritten
         module = fake_numba(thread=2)
-        rebound = nb.KernelRebinder(module).rebind(kernel_with_imported_namespaces)
+        rebound = nb.rebinder_for(module).rebind(kernel_with_imported_namespaces)
         out = np.zeros(4, np.float32)
         rebound(out)
         assert out.tolist() == [0, 0, 3, 0]
@@ -175,7 +175,7 @@ class TestKernelRebinder:
         def kernel(out):
             out[index.x] = 1
 
-        rebound = nb.KernelRebinder(fake_numba(thread=1)).rebind(kernel)
+        rebound = nb.rebinder_for(fake_numba(thread=1)).rebind(kernel)
         out = np.zeros(3)
         rebound(out)
         assert out.tolist() == [0, 1, 0]
@@ -190,7 +190,7 @@ class TestKernelRebinder:
 
         module = fake_numba()
         module.syncthreads = Barrier
-        rebound = nb.KernelRebinder(module).rebind(kernel_with_an_imported_barrier)
+        rebound = nb.rebinder_for(module).rebind(kernel_with_an_imported_barrier)
         assert rebound.__code__ is not kernel_with_an_imported_barrier.__code__
         assert rebound.__globals__[nb.NUMBA_MODULE_NAME] is module
         out = np.zeros(1)
@@ -201,10 +201,10 @@ class TestKernelRebinder:
         namespace = {"threadIdx": gpu.threadIdx}
         exec("def kernel(out):\n    out[0] = threadIdx.x\n", namespace)
         with pytest.raises(UnigpuError, match=r"rewrite threadIdx.*write gpu\.threadIdx"):
-            nb.KernelRebinder(fake_numba()).rebind(namespace["kernel"])
+            nb.rebinder_for(fake_numba()).rebind(namespace["kernel"])
 
     def test_numba_simulator_keeps_the_namespaces_on_their_own(self):
-        rebinder = nb.KernelRebinder(SimpleNamespace(FakeCUDAKernel=object, jit=None))
+        rebinder = nb.rebinder_for(SimpleNamespace(FakeCUDAKernel=object, jit=None))
         rebound = rebinder.rebind(kernel_with_imported_namespaces)
         assert isinstance(rebound.__globals__["threadIdx"], nb.SimulatorPrimitive)
         assert rebound.__code__ is kernel_with_imported_namespaces.__code__
@@ -218,7 +218,7 @@ class TestKernelRebinder:
                 return function
             return decorate
 
-        rebinder = nb.KernelRebinder(types.SimpleNamespace(jit=jit))
+        rebinder = nb.rebinder_for(types.SimpleNamespace(jit=jit))
         first = rebinder.replacement(twice)
         assert rebinder.replacement(twice) is first
         assert compiled == [((), {"device": True}, "twice")]
@@ -230,7 +230,7 @@ class TestKernelRebinder:
             calls.append((args, kwargs))
             return lambda function: function
 
-        rebinder = nb.KernelRebinder(types.SimpleNamespace(jit=jit))
+        rebinder = nb.rebinder_for(types.SimpleNamespace(jit=jit))
         rebinder.kernel(gpu.jit("void(float32[:])", fastmath=True)(lambda a: None))
         rebinder.kernel(gpu.jit(["void(int32[:])", "void(float32[:])"])(lambda a: None))
         assert calls[0] == (("void(float32[:])",), {"fastmath": True})
@@ -240,7 +240,7 @@ class TestKernelRebinder:
         def jit(*args, **kwargs):
             return lambda function: rebinder.rebind(function)
 
-        rebinder = nb.KernelRebinder(types.SimpleNamespace(jit=jit))
+        rebinder = nb.rebinder_for(types.SimpleNamespace(jit=jit))
         with pytest.raises(UnigpuError, match="recursion"):
             rebinder.replacement(self_reference)
 

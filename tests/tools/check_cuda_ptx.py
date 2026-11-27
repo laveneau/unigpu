@@ -156,11 +156,11 @@ def check():
     # Device functions are compiled for the current GPU: without one, for the target.
     dispatcher.get_current_device = lambda: SimpleNamespace(
         compute_capability=COMPUTE_CAPABILITY)
-    from unigpu.backends.numba_backend import KernelRebinder
+    from unigpu.backends.numba_backend import rebinder_for
 
     failures = {}
     cases = collect(failures)
-    rebinder = KernelRebinder(cuda)
+    rebinder = rebinder_for(cuda)
     report = {"compiled": [], "failed": failures}
     for name, (kernel, signature) in sorted(cases.items()):
         try:
