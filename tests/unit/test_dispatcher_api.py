@@ -13,7 +13,7 @@ from unigpu.backends.numba_backend import discovery
 from unigpu.backends.sim.analysis import uses_barrier
 from unigpu.compiler import types as T
 from unigpu.core.provider import BackendUnavailableError
-from unigpu.core.registry import PlatformRegistry
+from unigpu.core.registry import ProviderRegistry
 from unigpu.core.session import Session, set_session
 from unigpu.dispatcher import ConfiguredKernel, ForAll
 
@@ -69,7 +69,7 @@ def test_inspect_code_on_a_chosen_device(sim_device):
 
 
 def test_detect_without_any_device(isolated_session, capsys):
-    set_session(Session(PlatformRegistry([FakeProvider("sim", [])]), environ={}))
+    set_session(Session(ProviderRegistry([FakeProvider("sim", [])]), environ={}))
     assert gpu.detect() is False
     assert not gpu.is_available()
 

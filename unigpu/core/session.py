@@ -22,7 +22,7 @@ from typing import Callable, Dict, List, Mapping, Optional
 from ..errors import DeviceNotFoundError
 from .device import Device
 from .driver import Driver
-from .registry import DeviceSpec, PlatformRegistry
+from .registry import DeviceSpec, PlatformRegistry, ProviderRegistry
 
 #: Environment variable designating the default device.
 DEVICE_ENVIRONMENT_VARIABLE = "UNIGPU_DEVICE"
@@ -112,7 +112,7 @@ _session_lock = threading.Lock()
 
 def _default_registry() -> PlatformRegistry:
     from ..backends import default_providers
-    return PlatformRegistry(default_providers())
+    return ProviderRegistry(default_providers())
 
 
 def get_session(factory: Callable[[], PlatformRegistry] = _default_registry) -> Session:

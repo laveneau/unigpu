@@ -4,20 +4,21 @@ import pytest
 
 from unigpu import __version__
 from unigpu.core.device import DeviceType
-from unigpu.core.registry import PlatformRegistry
+from unigpu.core.registry import PlatformRegistry, ProviderRegistry
 from unigpu.core.report import describe
 from unigpu.core.scope import DeviceScope
 from unigpu.core.session import DEVICE_ENVIRONMENT_VARIABLE, Session, get_session
 from unigpu.errors import DeviceNotFoundError
 
 from fakes.platforms import BrokenProvider, FakeDevice, FakePlatform, FakeProvider
+from ..mocks import realizes
 
 GPU, CPU, SIM, ACC = (DeviceType.GPU, DeviceType.CPU, DeviceType.SIMULATOR,
                       DeviceType.ACCELERATOR)
 
 
 def make_registry():
-    return PlatformRegistry([
+    return ProviderRegistry([
         FakeProvider("cuda", unavailable="no GPU"),
         FakeProvider("opencl", [[CPU, GPU], [ACC]]),
         FakeProvider("sim", [[SIM]]),
@@ -80,9 +81,13 @@ def test_a_broken_driver_does_not_hide_the_simulator():
         def _discover_platforms(self):
             return [UnreadablePlatform(self.backend, 0, [GPU])]
 
-    registry = PlatformRegistry([OnlyBroken("metal"), FakeProvider("sim", [[SIM]])])
+    registry = ProviderRegistry([OnlyBroken("metal"), FakeProvider("sim", [[SIM]])])
     assert [d.key for d in registry.list_devices()] == ["sim:0:0"]
     assert "metal   Fake: driver error (metal-platform-0): TypeError" in describe(registry)
+
+
+def test_the_registry_of_the_providers_realizes_the_registry_of_the_platforms():
+    assert realizes(ProviderRegistry, PlatformRegistry)
 
 
 def test_registry_lists_platforms_and_devices():
@@ -119,7 +124,7 @@ def test_registry_find_rejects_bad_types():
         registry.find(1.5)
     with pytest.raises(TypeError):
         registry.find(True)
-    empty = PlatformRegistry([FakeProvider("sim", [])])
+    empty = ProviderRegistry([FakeProvider("sim", [])])
     with pytest.raises(DeviceNotFoundError, match="type GPU"):
         empty.find(GPU)
     assert make_registry().find(registry.list_devices()[0]) is registry.list_devices()[0]
@@ -155,7 +160,7 @@ class TestSession:
         assert session.current_device().key == "sim:0:0"
 
     def test_no_device_at_all(self):
-        session = Session(PlatformRegistry([FakeProvider("sim", [])]), environ={})
+        session = Session(ProviderRegistry([FakeProvider("sim", [])]), environ={})
         with pytest.raises(DeviceNotFoundError, match="no compute device"):
             session.current_device()
 
