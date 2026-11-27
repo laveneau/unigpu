@@ -38,16 +38,16 @@ Private repository: see [INSTALL.md](../../INSTALL.md#2-get-the-code).
 
 * `x86_64` (Intel, AMD):
 
-  ```bash
-  pip install -e ".[opencl-cpu]"
-  ```
+    ```bash
+    pip install -e ".[opencl-cpu]"
+    ```
 
 * `aarch64` (ARM): POCL comes from Debian instead.
 
-  ```bash
-  sudo apt install -y pocl-opencl-icd
-  pip install -e ".[opencl]"
-  ```
+    ```bash
+    sudo apt install -y pocl-opencl-icd
+    pip install -e ".[opencl]"
+    ```
 
 ## 4. Check
 

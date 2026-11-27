@@ -155,6 +155,7 @@ site.
    installation, accept, then resume at the cell after the installation.
 
 Expected results:
+
 * `gpu.detect()` shows the `cuda:0` platform (Tesla T4). If the NVIDIA ICD
   could be enabled, the T4 also appears in an "NVIDIA CUDA" OpenCL platform.
 * The self-test ends, for each device, with a line such as

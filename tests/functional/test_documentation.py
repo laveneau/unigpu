@@ -134,6 +134,28 @@ def test_the_site_builds_without_warnings(tmp_path):
     assert (tmp_path / "notebooks" / "colab_gpu.ipynb").exists()
     with zipfile.ZipFile(tmp_path / "examples.zip") as examples:
         assert "examples/common.py" in examples.namelist()
+    for page in tmp_path.rglob("*.html"):
+        assert not unrendered_lists(page.read_text(encoding="utf-8")), page.name
+
+
+#: Paragraph or item of a list, up to its nested lists.
+BLOCK = re.compile(r"<(p|li)>(.*?)(?:<[uo]l>|</\1>)", re.DOTALL)
+LIST_MARKER = re.compile(r"\n\s*(?:[-*]|\d+\.) \S")
+
+
+def unrendered_lists(page):
+    """Lists or code blocks left as text: MkDocs needs a blank line before a list,
+    and the content of an item indented by 4 spaces."""
+    page = re.sub(r"<pre.*?</pre>", "", page, flags=re.DOTALL)
+    return [block for _, block in BLOCK.findall(page)
+            if LIST_MARKER.search(block) or "```" in block]
+
+
+def test_unrendered_lists_are_detected():
+    assert unrendered_lists("<p>Results:\n* first\n* second</p>")
+    assert unrendered_lists("<li>Install:\n<code>```bash</code></li>")
+    assert not unrendered_lists("<ul><li>first</li><li>second<ol><li>a</li></ol></li></ul>")
+    assert not unrendered_lists("<p>a - b</p><pre><code>* not a list\n</code></pre>")
 
 
 def test_an_archive_holds_the_files_of_its_folder_without_the_caches(tmp_path):

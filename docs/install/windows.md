@@ -30,36 +30,37 @@ pip install -e .                     # the simulator: enough to start
 ```
 
 * Without git: **Code → Download source code → zip** on the page of the project, unzip
-  it, then right-click in the folder → *Open in Terminal* (Windows 11; on
-  Windows 10: *Shift + right-click → Open PowerShell window here*). Private
-  repository: see [INSTALL.md](../../INSTALL.md#2-get-the-code).
+    it, then right-click in the folder → *Open in Terminal* (Windows 11; on
+    Windows 10: *Shift + right-click → Open PowerShell window here*). Private
+    repository: see [INSTALL.md](../../INSTALL.md#2-get-the-code).
 * If PowerShell refuses to run `Activate.ps1` ("running scripts is disabled
-  on this system"), allow the scripts of your account once:
+    on this system"), allow the scripts of your account once:
 
-  ```powershell
-  Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
-  ```
+    ```powershell
+    Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+    ```
 
-  In the classic command prompt (`cmd`), activate with `.venv\Scripts\activate.bat`.
+    In the classic command prompt (`cmd`), activate with `.venv\Scripts\activate.bat`.
 
 ## 3. Your hardware
 
 ### NVIDIA GPU
 
 1. An up-to-date NVIDIA driver: the one of the PC maker, or a *Game Ready* or
-   *Studio* driver from [nvidia.com](https://www.nvidia.com/Download/index.aspx).
-   In PowerShell, `nvidia-smi` must show the GPU and `CUDA Version: 12.0` or
-   newer.
+    *Studio* driver from [nvidia.com](https://www.nvidia.com/Download/index.aspx).
+    In PowerShell, `nvidia-smi` must show the GPU and `CUDA Version: 12.0` or
+    newer.
 2. Install the CUDA backend:
 
-   ```powershell
-   pip install -e ".[cuda]"
-   ```
+    ```powershell
+    pip install -e ".[cuda]"
+    ```
 
-   numba-cuda brings the CUDA libraries it needs: there is no CUDA toolkit
-   to install.
+    numba-cuda brings the CUDA libraries it needs: there is no CUDA toolkit
+    to install.
+
 3. Optionally, OpenCL on the same GPU, provided by the same driver:
-   `pip install -e ".[opencl]"`.
+    `pip install -e ".[opencl]"`.
 
 ### AMD or Intel GPU
 
@@ -80,17 +81,17 @@ The simulator (installed in step 2) works. For real parallelism on the CPU,
 POCL (OpenCL on the CPU) is not distributed by pip for Windows. Two options:
 
 * **WSL 2** (Linux inside Windows): `wsl --install` in an administrator
-  PowerShell, restart, open *Ubuntu*, then follow the
-  [Linux page](linux.md) ("No GPU" section). CUDA also works in WSL 2 with the
-  Windows NVIDIA driver; do not install a Linux NVIDIA driver inside WSL.
+    PowerShell, restart, open *Ubuntu*, then follow the
+    [Linux page](linux.md) ("No GPU" section). CUDA also works in WSL 2 with the
+    Windows NVIDIA driver; do not install a Linux NVIDIA driver inside WSL.
 * **conda** (Miniforge): in a conda environment, install PyOpenCL and POCL
-  from conda-forge, then unigpu without option. Not tried yet.
+    from conda-forge, then unigpu without option. Not tried yet.
 
-  ```powershell
-  conda create -n unigpu -c conda-forge python=3.12 numpy pyopencl pocl
-  conda activate unigpu
-  pip install -e .
-  ```
+    ```powershell
+    conda create -n unigpu -c conda-forge python=3.12 numpy pyopencl pocl
+    conda activate unigpu
+    pip install -e .
+    ```
 
 ## 4. Check
 

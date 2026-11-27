@@ -295,6 +295,7 @@ Each one takes the device as an argument, for instance
 example. For each one, it shows the code, runs it, then **measures it for
 growing data sizes**. The measurements are shown as a table, a summary and a
 chart:
+
 - duration of the kernel, measured with events;
 - duration of the transfers;
 - duration of the same computation with NumPy;

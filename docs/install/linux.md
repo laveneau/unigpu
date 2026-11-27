@@ -55,56 +55,59 @@ pip install -e ".[opencl]"
 ### NVIDIA GPU
 
 1. Install the NVIDIA driver of the distribution (on Ubuntu:
-   `sudo ubuntu-drivers install`), then restart. `nvidia-smi` must show the
-   GPU and, at the top right, `CUDA Version: 12.0` or newer.
+    `sudo ubuntu-drivers install`), then restart. `nvidia-smi` must show the
+    GPU and, at the top right, `CUDA Version: 12.0` or newer.
 2. Install the CUDA backend:
 
-   ```bash
-   pip install -e ".[cuda]"
-   ```
+    ```bash
+    pip install -e ".[cuda]"
+    ```
 
-   numba-cuda brings the CUDA libraries it needs: there is no CUDA toolkit
-   to install.
+    numba-cuda brings the CUDA libraries it needs: there is no CUDA toolkit
+    to install.
+
 3. Optionally, OpenCL on the same GPU (to compare the backends):
 
-   ```bash
-   pip install -e ".[opencl]"
-   ```
+    ```bash
+    pip install -e ".[opencl]"
+    ```
 
-   The driver provides the OpenCL library (`libnvidia-opencl.so.1`). If no
-   "NVIDIA CUDA" OpenCL platform appears, declare it:
+    The driver provides the OpenCL library (`libnvidia-opencl.so.1`). If no
+    "NVIDIA CUDA" OpenCL platform appears, declare it:
 
-   ```bash
-   sudo mkdir -p /etc/OpenCL/vendors
-   echo libnvidia-opencl.so.1 | sudo tee /etc/OpenCL/vendors/nvidia.icd
-   ```
+    ```bash
+    sudo mkdir -p /etc/OpenCL/vendors
+    echo libnvidia-opencl.so.1 | sudo tee /etc/OpenCL/vendors/nvidia.icd
+    ```
 
 ### AMD GPU
 
 1. Install ROCm by following [AMD's guide](https://rocm.docs.amd.com/) (on
-   Ubuntu, with `amdgpu-install`). Then give yourself access to the GPU, and
-   log out and back in:
+    Ubuntu, with `amdgpu-install`). Then give yourself access to the GPU, and
+    log out and back in:
 
-   ```bash
-   sudo usermod -a -G render,video $LOGNAME
-   ```
+    ```bash
+    sudo usermod -a -G render,video $LOGNAME
+    ```
 
-   `rocminfo` must list the GPU (a `gfx...` name).
+    `rocminfo` must list the GPU (a `gfx...` name).
+
 2. The HIP backend, compiled by numba-hip:
 
-   ```bash
-   pip install -e ".[hip]"
-   ```
+    ```bash
+    pip install -e ".[hip]"
+    ```
 
-   numba-hip requires numba < 0.64: give it its own virtual environment if
-   another one uses the `cuda` option. It does not provide atomics on arrays,
-   dynamic shared memory, `print()` in a kernel nor `float16`; unigpu says so.
+    numba-hip requires numba < 0.64: give it its own virtual environment if
+    another one uses the `cuda` option. It does not provide atomics on arrays,
+    dynamic shared memory, `print()` in a kernel nor `float16`; unigpu says so.
+
 3. OpenCL on the same GPU, which also supports these features: install
-   ROCm's OpenCL runtime (`amdgpu-install --usecase=opencl`), then:
+    ROCm's OpenCL runtime (`amdgpu-install --usecase=opencl`), then:
 
-   ```bash
-   pip install -e ".[opencl]"
-   ```
+    ```bash
+    pip install -e ".[opencl]"
+    ```
 
 Without ROCm, for instance for integrated Radeon graphics, Mesa's OpenCL
 driver can be used: `sudo apt install mesa-opencl-icd`, then run the
