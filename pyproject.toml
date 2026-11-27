@@ -19,9 +19,8 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://gitlab.xlim.fr/unigpu/unigpu"
-Source = "https://gitlab.xlim.fr/unigpu/unigpu"
-Documentation = "https://gitlab.xlim.fr/unigpu/unigpu/-/blob/main/docs/api.md"
+Homepage = "https://unigpu.pages.xlim.fr/unigpu/"
+Documentation = "https://unigpu.pages.xlim.fr/unigpu/docs/api.html"
 
 [project.optional-dependencies]
 # numba-cuda 0.30 uses np.row_stack, removed from NumPy 2.5
@@ -37,6 +36,8 @@ opencl-cpu = ["pyopencl",
 metal = ["pyobjc-framework-Metal"]
 # Metal without PyObjC (iPadOS, or macOS): pure-Python bridge to Objective-C
 metal-rubicon = ["rubicon-objc"]
+# The documentation site (mkdocs.yml); MkDocs 2 will not read its configuration
+docs = ["mkdocs>=1.6,<2", "mkdocs-material>=9.5", "mkdocs-same-dir>=0.1"]
 # charts of the benchmarks, and Jupyter to open the notebooks outside Colab
 notebooks = ["matplotlib", "jupyterlab"]
 # nbclient and ipykernel: the tests run the notebook of the examples

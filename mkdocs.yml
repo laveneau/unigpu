@@ -1,0 +1,78 @@
+# Documentation site, published by GitLab Pages (job "pages" of .gitlab-ci.yml).
+# The pages are the Markdown files of the repository, where they are: the README
+# is the home page. The examples and the notebooks are served too, to download,
+# and the examples as a whole in examples.zip (docs/site_hooks.py).
+#   pip install -e ".[docs]"
+#   mkdocs serve            # http://127.0.0.1:8000, rebuilt at each change
+#   mkdocs build --strict   # into public/, as the CI does
+site_name: unigpu
+site_description: GPU programming in Python with the numba-cuda API, on CUDA, ROCm, Metal, OpenCL and a CPU simulator
+site_url: https://unigpu.pages.xlim.fr/unigpu/
+docs_dir: .
+site_dir: public
+use_directory_urls: false
+
+exclude_docs: |
+  /*
+  !/README.md
+  !/INSTALL.md
+  !/LICENSE
+  !/docs/
+  !/examples/
+  !/notebooks/
+  /docs/generate_api.py
+  /docs/site_hooks.py
+  __pycache__/
+  .ipynb_checkpoints/
+
+nav:
+  - Home: README.md
+  - Installation:
+      - Overview: INSTALL.md
+      - Windows: docs/install/windows.md
+      - macOS: docs/install/macos.md
+      - Linux: docs/install/linux.md
+      - Chromebook: docs/install/chromebook.md
+      - iPad and Google Colab: docs/testing-ipad-colab.md
+  - API reference: docs/api.md
+  - Architecture: docs/architecture.md
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+    - search.highlight
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/weather-night
+        name: Dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/weather-sunny
+        name: Light mode
+
+hooks:
+  - docs/site_hooks.py
+
+plugins:
+  - same-dir
+  - search
+
+markdown_extensions:
+  - admonition
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight
+  - pymdownx.superfences
+
+validation:
+  omitted_files: warn
+  absolute_links: info
+  unrecognized_links: warn
+  anchors: warn

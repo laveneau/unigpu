@@ -81,6 +81,7 @@ update of the code (`git pull`) needs no new installation. From PyPI,
 | `metal` | `pip install -e ".[metal]"` | PyObjC (Metal) | a Mac |
 | `metal-rubicon` | `pip install -e ".[metal-rubicon]"` | rubicon-objc | a Mac, or an iPad app with pip |
 | `notebooks` | `pip install -e ".[notebooks]"` | matplotlib, JupyterLab | the notebooks and their charts |
+| `docs` | `pip install -e ".[docs]"` | MkDocs, Material | building the documentation site (`mkdocs serve`) |
 | `test`, `dev` | `pip install -e ".[dev]"` | pytest, ruff... | running the tests |
 
 From PyPI, the options are the same: `pip install "unigpu[cuda]"`. Options

@@ -7,6 +7,10 @@
 # project, masked and protected (and the v* tags protected):
 #   TEST_PYPI_TOKEN  API token of test.pypi.org
 #   PYPI_TOKEN       API token of pypi.org
+#
+# The documentation site (mkdocs.yml) is published by GitLab Pages from the
+# default branch: https://unigpu.pages.xlim.fr/unigpu/ (visibility of the
+# pages: Settings → General → Visibility → Pages, "Everyone").
 
 stages:
   - test
@@ -114,6 +118,22 @@ hip-codeobj:
     paths:
       - hip-report.json
 
+# The documentation site, built on every pipeline: a broken link or a missing
+# section fails it.
+docs:
+  stage: test
+  image: python:3.12
+  variables:
+    NO_MKDOCS_2_WARNING: "1"
+  before_script:
+    - pip install -q -e ".[docs]"
+  script:
+    - mkdocs build --strict
+  artifacts:
+    paths:
+      - public/
+    expire_in: 1 week
+
 # Source archive and wheel, checked as PyPI will (README rendering, metadata).
 package:
   stage: build
@@ -156,3 +176,16 @@ publish-pypi:
     - if: $CI_COMMIT_TAG =~ /^v[0-9]+\.[0-9]+\.[0-9]+$/
   script:
     - TWINE_PASSWORD="$PYPI_TOKEN" twine upload dist/*
+
+# The site built by the docs job, published by GitLab Pages once every job
+# of the pipeline has passed.
+pages:
+  stage: publish
+  image: python:3.12
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - test -f public/index.html
+  artifacts:
+    paths:
+      - public/

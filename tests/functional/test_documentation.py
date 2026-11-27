@@ -3,13 +3,20 @@
 The installation pages point to each other and to sections of the guides: a
 renamed heading or a moved file must break a test, not an installation. The
 README is also the page of the project on PyPI, where a relative link leads
-nowhere: it links to the files of the repository by their address.
+nowhere, and the code of the repository is private: the README links to the
+pages and files of the documentation site (mkdocs.yml) by their address.
 """
 
+import os
 import re
+import subprocess
+import sys
+import zipfile
 from pathlib import Path
 
 import pytest
+
+from docs.site_hooks import archive
 
 ROOT = Path(__file__).resolve().parents[2]
 DOCUMENTS = sorted([ROOT / "README.md", ROOT / "INSTALL.md", *(ROOT / "docs").rglob("*.md")])
@@ -20,9 +27,21 @@ CODE_BLOCK = re.compile(r"^[ \t]*```.*?^[ \t]*```", re.MULTILINE | re.DOTALL)
 INLINE_CODE = re.compile(r"`[^`\n]*`")
 INDENTED_CODE = re.compile(r"^(?: {4}|\t).*$", re.MULTILINE)
 SCHEME = re.compile(r"[a-z]+:")  # https:, mailto:...
-REPOSITORY = "https://gitlab.xlim.fr/unigpu/unigpu"
-#: Address of a file or a folder of the repository, on its default branch.
-REPOSITORY_FILE = re.compile(re.escape(REPOSITORY) + r"/-/(?:blob|tree)/main/([^#]+(?:#.*)?)$")
+SITE = "https://unigpu.pages.xlim.fr/unigpu/"
+#: Address of a page (``.html``) or of a file of the site, and its anchor.
+SITE_FILE = re.compile(re.escape(SITE) + r"([^#]*)(#.*)?$")
+
+
+def source_of(address):
+    """File of the repository that the site serves at ``address`` (and its anchor)."""
+    path, anchor = SITE_FILE.match(address).groups()
+    if path in ("", "index.html"):
+        path = "README.md"
+    elif path.endswith(".html"):
+        path = path[:-len(".html")] + ".md"
+    elif path.endswith(".zip"):  # archive of a folder (docs/site_hooks.py)
+        path = path[:-len(".zip")]
+    return path + (anchor or "")
 
 
 def github_anchor(heading):
@@ -47,10 +66,7 @@ def local_links(document):
 def repository_targets(document):
     """(folder, target) of each link to a file of the repository, relative or by address."""
     targets = [(document.parent, target) for target in local_links(document)]
-    for target in links(document):
-        in_repository = REPOSITORY_FILE.match(target)
-        if in_repository:
-            targets.append((ROOT, in_repository.group(1)))
+    targets += [(ROOT, source_of(target)) for target in links(document) if SITE_FILE.match(target)]
     return targets
 
 
@@ -72,24 +88,61 @@ def test_links_lead_to_existing_files_and_sections(document):
 
 
 def test_the_links_by_address_are_checked_too():
-    assert REPOSITORY_FILE.match(REPOSITORY + "/-/blob/main/docs/api.md#units").group(1) \
-        == "docs/api.md#units"
-    assert REPOSITORY_FILE.match(REPOSITORY + "/-/tree/main/examples").group(1) == "examples"
-    assert not REPOSITORY_FILE.match(REPOSITORY + "/-/blob/v0.3.0/LICENSE")
+    assert source_of(SITE) == "README.md"
+    assert source_of(SITE + "index.html#examples") == "README.md#examples"
+    assert source_of(SITE + "docs/api.html#units") == "docs/api.md#units"
+    assert source_of(SITE + "examples/benchmarks.py") == "examples/benchmarks.py"
+    assert source_of(SITE + "examples.zip") == "examples"
+    assert not SITE_FILE.match("https://gitlab.xlim.fr/unigpu/unigpu")
 
 
 def test_the_readme_leads_to_the_repository_from_pypi():
     readme = ROOT / "README.md"
     assert local_links(readme) == []
-    assert any(REPOSITORY_FILE.match(target) for target in links(readme))
+    assert any(SITE_FILE.match(target) for target in links(readme))
 
 
-def test_the_project_links_to_its_repository():
+def test_the_project_links_to_its_site():
     tomllib = pytest.importorskip("tomllib")  # Python 3.11+
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     urls = project["urls"]
-    assert urls["Source"] == REPOSITORY
-    assert REPOSITORY_FILE.match(urls["Documentation"])
+    assert urls["Homepage"] == SITE
+    assert (ROOT / source_of(urls["Documentation"])).exists()
+
+
+def test_the_site_is_served_at_its_address():
+    assert re.search(rf"^site_url: {re.escape(SITE)}$",
+                     (ROOT / "mkdocs.yml").read_text(encoding="utf-8"), re.MULTILINE)
+
+
+def test_every_document_is_a_page_of_the_site():
+    navigation = re.findall(r"^\s*- [^:]+: (\S+\.md)$",
+                            (ROOT / "mkdocs.yml").read_text(encoding="utf-8"), re.MULTILINE)
+    assert sorted(navigation) == sorted(str(d.relative_to(ROOT)) for d in DOCUMENTS)
+
+
+def test_the_site_builds_without_warnings(tmp_path):
+    pytest.importorskip("material")  # pip install -e ".[docs]"
+    build = subprocess.run([sys.executable, "-m", "mkdocs", "build", "--strict", "--site-dir",
+                            str(tmp_path)], cwd=ROOT, capture_output=True, text=True,
+                           env={**os.environ, "NO_MKDOCS_2_WARNING": "1"})
+    assert build.returncode == 0, build.stderr
+    assert (tmp_path / "index.html").exists()
+    assert (tmp_path / "examples" / "benchmarks.py").exists()
+    assert (tmp_path / "notebooks" / "colab_gpu.ipynb").exists()
+    with zipfile.ZipFile(tmp_path / "examples.zip") as examples:
+        assert "examples/common.py" in examples.namelist()
+
+
+def test_an_archive_holds_the_files_of_its_folder_without_the_caches(tmp_path):
+    folder = tmp_path / "examples"
+    for name in ("common.py", "sub/data.txt", "__pycache__/common.pyc"):
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
+        (folder / name).write_text(name)
+    archive(folder, tmp_path / "examples.zip")
+    with zipfile.ZipFile(tmp_path / "examples.zip") as examples:
+        assert examples.namelist() == ["examples/common.py", "examples/sub/data.txt"]
+        assert examples.read("examples/sub/data.txt") == b"sub/data.txt"
 
 
 def test_every_installation_page_is_listed_in_install_md():

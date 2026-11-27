@@ -9,6 +9,7 @@ dist/
 .ruff_cache/
 .mypy_cache/
 htmlcov/
+public/
 .venv/
 venv/
 .cache/
