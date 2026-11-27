@@ -21,9 +21,51 @@ if TYPE_CHECKING:  # pragma: no cover
     from ..translators import Expressions
 
 
-@dataclass
-class CallSite:
+class CallSite(ABC):
     """Call of a primitive: AST node and translation services."""
+
+    node: ast.Call
+    name: str
+    ctx: FunctionContext
+    expressions: Expressions
+
+    @property
+    @abstractmethod
+    def args(self) -> Tuple[ast.expr, ...]:
+        """Positional arguments of the call."""
+
+    @abstractmethod
+    def keyword_args(self) -> Dict[str, ast.expr]:
+        """Keyword arguments of the call."""
+
+    @abstractmethod
+    def error(self, message: str) -> TranslationError:
+        """Error located on the call."""
+
+    @abstractmethod
+    def expect_arity(self, *counts: int) -> None:
+        """Check the number of positional arguments (and the absence of keyword arguments)."""
+
+    @abstractmethod
+    def value(self, index: int) -> Value:
+        """Value of the ``index``-th argument."""
+
+    @abstractmethod
+    def scalar(self, index: int) -> Expr:
+        """Scalar value of the ``index``-th argument."""
+
+    @abstractmethod
+    def scalars(self) -> Tuple[Expr, ...]:
+        """Scalar values of every positional argument."""
+
+    @abstractmethod
+    def const_int(self, index: int, what: str) -> int:
+        """Integer constant of the ``index``-th argument."""
+
+
+@dataclass
+class IntrinsicCall(CallSite):
+    """Call of a primitive, read through the translators of expressions."""
 
     node: ast.Call
     name: str
@@ -35,15 +77,12 @@ class CallSite:
         return tuple(self.node.args)
 
     def keyword_args(self) -> Dict[str, ast.expr]:
-        """Keyword arguments of the call."""
         return {k.arg: k.value for k in self.node.keywords}
 
     def error(self, message: str) -> TranslationError:
-        """Error located on the call."""
         return self.ctx.error(message, self.node)
 
     def expect_arity(self, *counts: int) -> None:
-        """Check the number of positional arguments (and the absence of keyword arguments)."""
         if self.node.keywords:
             raise self.error(f"{self.name}() does not accept keyword arguments")
         if len(self.node.args) not in counts:
@@ -52,20 +91,16 @@ class CallSite:
                              f"{len(self.node.args)} given")
 
     def value(self, index: int) -> Value:
-        """Value of the ``index``-th argument."""
         return self.expressions.value(self.node.args[index])
 
     def scalar(self, index: int) -> Expr:
-        """Scalar value of the ``index``-th argument."""
         return self.expressions.scalar(self.node.args[index],
                                        f"a scalar value (argument of {self.name})")
 
     def scalars(self) -> Tuple[Expr, ...]:
-        """Scalar values of every positional argument."""
         return tuple(self.scalar(i) for i in range(len(self.node.args)))
 
     def const_int(self, index: int, what: str) -> int:
-        """Integer constant of the ``index``-th argument."""
         return self.expressions.const_int(self.node.args[index], what)
 
 
@@ -86,27 +121,43 @@ class AttributeIntrinsic(ABC):
         """C value of ``obj.attr``."""
 
 
-class IntrinsicRegistry:
+class IntrinsicRegistry(ABC):
     """Associate Python objects with their translators."""
+
+    @abstractmethod
+    def register(self, obj: Any, intrinsic: Intrinsic) -> None:
+        """Register the translator of the calls of ``obj``."""
+
+    @abstractmethod
+    def register_attribute(self, obj: Any, intrinsic: AttributeIntrinsic) -> None:
+        """Register the translator of the attribute accesses of ``obj``."""
+
+    @abstractmethod
+    def call(self, obj: Any) -> Optional[Intrinsic]:
+        """Translator of the calls of ``obj`` (or ``None``)."""
+
+    @abstractmethod
+    def attribute(self, obj: Any) -> Optional[AttributeIntrinsic]:
+        """Translator of the attributes of ``obj`` (or ``None``)."""
+
+
+class IntrinsicTable(IntrinsicRegistry):
+    """Translators found by the identity of their Python object."""
 
     def __init__(self) -> None:
         self._calls: Dict[int, Tuple[Any, Intrinsic]] = {}
         self._attributes: Dict[int, Tuple[Any, AttributeIntrinsic]] = {}
 
     def register(self, obj: Any, intrinsic: Intrinsic) -> None:
-        """Register the translator of the calls of ``obj``."""
         self._calls[id(obj)] = (obj, intrinsic)
 
     def register_attribute(self, obj: Any, intrinsic: AttributeIntrinsic) -> None:
-        """Register the translator of the attribute accesses of ``obj``."""
         self._attributes[id(obj)] = (obj, intrinsic)
 
     def call(self, obj: Any) -> Optional[Intrinsic]:
-        """Translator of the calls of ``obj`` (or ``None``)."""
         entry = self._calls.get(id(obj))
         return entry[1] if entry is not None and entry[0] is obj else None
 
     def attribute(self, obj: Any) -> Optional[AttributeIntrinsic]:
-        """Translator of the attributes of ``obj`` (or ``None``)."""
         entry = self._attributes.get(id(obj))
         return entry[1] if entry is not None and entry[0] is obj else None

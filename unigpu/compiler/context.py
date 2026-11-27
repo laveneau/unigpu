@@ -11,12 +11,12 @@ from typing import TYPE_CHECKING, FrozenSet, List, Optional, Set
 from ..errors import TranslationError
 from .coerce import coerce
 from .dialects.base import Dialect
-from .naming import UniqueNames
+from .naming import NameCounter, UniqueNames
 from .scope import Scope
 from .source import FunctionSource
 from .types import ScalarType, unify
 from .values import Expr
-from .writer import CodeWriter
+from .writer import CodeWriter, IndentedWriter
 
 if TYPE_CHECKING:  # pragma: no cover
     from .translated import TranslatedFunction
@@ -52,11 +52,11 @@ class PassState(ABC):
 class InferencePass(PassState):
     """State of one inference pass over the body of a function."""
 
-    writer: CodeWriter = field(default_factory=CodeWriter)
+    writer: CodeWriter = field(default_factory=IndentedWriter)
     declarations: List[str] = field(default_factory=list)
     helpers: List[str] = field(default_factory=list)
     callees: List[TranslatedFunction] = field(default_factory=list)
-    names: UniqueNames = field(default_factory=UniqueNames)
+    names: UniqueNames = field(default_factory=NameCounter)
     changed: bool = False
     binding_hint: Optional[str] = None
     uses_dynamic_shared: bool = False

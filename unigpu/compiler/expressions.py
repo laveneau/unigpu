@@ -11,7 +11,7 @@ from ..errors import TranslationError
 from . import types as T
 from .text import parenthesize, strip_parens
 from .context import FunctionContext
-from .intrinsics.registry import CallSite
+from .intrinsics.registry import IntrinsicCall
 from .naming import c_identifier
 from .operators import Operators
 from .program import RecursiveCallError
@@ -244,7 +244,7 @@ class ExpressionTranslator(Expressions):
         name = getattr(obj, "__qualname__", None) or getattr(obj, "__name__", repr(obj))
         intrinsic = self.ctx.registry.call(obj)
         if intrinsic is not None:
-            return intrinsic.lower(CallSite(node, name, self.ctx, self))
+            return intrinsic.lower(IntrinsicCall(node, name, self.ctx, self))
         if is_device_function(obj):
             return self._device_call(obj, node)
         if is_kernel(obj):

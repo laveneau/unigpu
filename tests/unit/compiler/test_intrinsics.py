@@ -8,7 +8,6 @@ import pytest
 import unigpu as gpu
 from unigpu.compiler import types as T
 from unigpu.compiler.intrinsics import default_registry
-from unigpu.compiler.intrinsics.registry import IntrinsicRegistry
 from unigpu.errors import TranslationError
 
 from .helpers import A, metal, opencl, program
@@ -225,16 +224,7 @@ def test_print_formats():
         in src
 
 
-def test_registry_is_extensible():
-    registry = IntrinsicRegistry()
-    marker, other = object(), object()
-
-    class Handler:
-        pass
-
-    registry.register(marker, Handler())
-    assert isinstance(registry.call(marker), Handler) and registry.call(other) is None
-    assert registry.attribute(marker) is None
+def test_the_default_registry_is_built_once_with_the_primitives():
     assert default_registry() is default_registry()
     assert default_registry().call(math.sqrt) is not None
 

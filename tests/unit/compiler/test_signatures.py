@@ -1,9 +1,10 @@
 import pytest
 
 from unigpu.compiler import types as T
-from unigpu.compiler.signatures import (
-    Signature, SignatureError, parse_signature, parse_signatures,
-)
+from unigpu.compiler.signatures import (DeclaredSignature, Signature, SignatureError,
+                                       parse_signature, parse_signatures)
+
+from ..mocks import realizes
 
 
 def test_parse_kernel_signature():
@@ -47,8 +48,12 @@ def test_parse_signatures():
 
 
 def test_accepts():
-    sig = Signature((T.ContiguousArrayType(T.FLOAT32, 1), T.FLOAT32))
+    sig = DeclaredSignature((T.ContiguousArrayType(T.FLOAT32, 1), T.FLOAT32))
     assert sig.accepts((T.ContiguousArrayType(T.FLOAT32, 1), T.FLOAT64))   # scalars converted
     assert not sig.accepts((T.ContiguousArrayType(T.INT32, 1), T.FLOAT32))
     assert not sig.accepts((T.FLOAT32, T.FLOAT32))
     assert not sig.accepts((T.ContiguousArrayType(T.FLOAT32, 1),))
+
+
+def test_the_declared_signature_realizes_a_signature():
+    assert realizes(DeclaredSignature, Signature)

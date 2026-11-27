@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 import re
 from dataclasses import dataclass
 from typing import Iterable, List, Optional, Sequence, Tuple, Union
@@ -26,19 +27,29 @@ class SignatureError(UnigpuError):
     """Malformed type signature."""
 
 
-@dataclass(frozen=True)
-class Signature:
+class Signature(ABC):
     """Types of the arguments (and of the result) declared for a function."""
 
     args: Tuple[ArgType, ...]
-    return_type: Optional[T.ScalarType] = None
+    return_type: Optional[T.ScalarType]
 
+    @abstractmethod
     def accepts(self, argtypes: Sequence[ArgType]) -> bool:
         """True if arguments of types ``argtypes`` can be passed.
 
         Arrays must have exactly the declared type and number of dimensions;
         scalars are converted (as in numba).
         """
+
+
+@dataclass(frozen=True)
+class DeclaredSignature(Signature):
+    """Signature declared by the user, as numba reads it."""
+
+    args: Tuple[ArgType, ...]
+    return_type: Optional[T.ScalarType] = None
+
+    def accepts(self, argtypes: Sequence[ArgType]) -> bool:
         if len(argtypes) != len(self.args):
             return False
         return all(_compatible(declared, actual) for declared, actual in zip(self.args, argtypes))
@@ -110,8 +121,8 @@ def parse_signature(text: str) -> Signature:
         raise SignatureError(f"malformed signature: {text!r}")
     ret = match.group("ret")
     return_type = None if ret in (None, "void", "none") else _scalar(ret)
-    return Signature(tuple(_argument(a) for a in _split_arguments(match.group("args"))),
-                     return_type)
+    arguments = tuple(_argument(a) for a in _split_arguments(match.group("args")))
+    return DeclaredSignature(arguments, return_type)
 
 
 def parse_signatures(signatures: Union[str, Iterable[str], None]) -> Tuple[Signature, ...]:

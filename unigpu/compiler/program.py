@@ -14,7 +14,7 @@ from .dialects.base import Dialect
 from .function import FunctionRequest, FunctionSpec, FunctionTranslations
 from .interface import KernelInterface, ProgramSource, TranslatedProgram
 from .intrinsics import IntrinsicRegistry
-from .naming import c_identifier, UniqueNames
+from .naming import NameCounter, c_identifier
 from .translated import ParamType, TranslatedFunction
 from .values import ArrayValue, CExpression, Expr, PointerArray
 
@@ -69,7 +69,7 @@ class ProgramBuilder(Program):
         self._helpers: Dict[str, str] = {}
         self._constants: Dict[int, Tuple[np.ndarray, ArrayValue, str]] = {}
         self._specializations: Dict[Tuple[Any, ...], Optional[TranslatedFunction]] = {}
-        self._names = UniqueNames()
+        self._names = NameCounter()
 
     # -- services called during the translation -----------------------------------------
     def add_helper(self, name: str, code: str) -> None:

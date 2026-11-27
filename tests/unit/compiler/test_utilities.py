@@ -6,10 +6,10 @@ from unigpu.compiler import types as T
 from unigpu.compiler.coerce import coerce, python_value
 from unigpu.compiler.text import is_identifier, parenthesize, strip_parens
 from unigpu.compiler.dialects import OpenCLDialect
-from unigpu.compiler.naming import UniqueNames, c_identifier
+from unigpu.compiler.naming import NameCounter, UniqueNames, c_identifier
 from unigpu.compiler.scope import Scope, SymbolTable, TypedVariable, Variable
 from unigpu.compiler.values import CExpression, PointerArray
-from unigpu.compiler.writer import CodeWriter
+from unigpu.compiler.writer import CodeWriter, IndentedWriter
 from unigpu.errors import TranslationError
 
 from ..mocks import realizes
@@ -21,15 +21,19 @@ def test_c_identifier_renames_reserved_words():
     assert c_identifier("_ug_x") == "_ug_x_"
 
 
+def test_the_counter_and_the_writer_realize_their_interfaces():
+    assert realizes(NameCounter, UniqueNames) and realizes(IndentedWriter, CodeWriter)
+
+
 def test_unique_names():
-    names = UniqueNames()
+    names = NameCounter()
     names.reserve("a")
     assert names.unique("a") == "a_2" and names.unique("a") == "a_3"
     assert names.unique("b") == "b"
 
 
 def test_code_writer_blocks():
-    writer = CodeWriter(level=0)
+    writer = IndentedWriter(level=0)
     writer.open("if (x)")
     writer.line("a;")
     writer.reopen("else")
