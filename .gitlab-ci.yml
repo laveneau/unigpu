@@ -28,7 +28,8 @@ tests:
   image: python:3.12
   before_script:
     - apt-get update -qq && apt-get install -y -qq --no-install-recommends clang
-    - pip install -q -e ".[test,opencl-cpu]"
+    # numba-cuda: the tests of the cuda and hip backends run on its simulator
+    - pip install -q -e ".[test,opencl-cpu,cuda]"
   script:
     - python -m unigpu.selftest sim
     - pytest -q
