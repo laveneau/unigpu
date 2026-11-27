@@ -13,8 +13,9 @@ from .context import FunctionContext, FunctionRole
 from .dialects.base import Dialect
 from .function import FunctionTranslator, TranslatedFunction
 from .interface import KernelInterface, TranslatedProgram
-from .intrinsics import IntrinsicRegistry, default_registry
+from .intrinsics import IntrinsicRegistry
 from .naming import c_identifier, UniqueNames
+from .translators import PassTranslators
 from .values import ArrayValue, Expr
 
 ParamType = Union[T.ScalarType, T.ArrayType]
@@ -27,11 +28,16 @@ class ProgramBuilder:
     functions (emitted only once), the constant arrays, the specializations of
     device functions (one per combination of types) and the uniqueness of C
     names.
+
+    :param registry: the primitives that the functions can call.
+    :param translators: translators of the body of a function, for each pass.
     """
 
-    def __init__(self, dialect: Dialect, registry: Optional[IntrinsicRegistry] = None):
+    def __init__(self, dialect: Dialect, registry: IntrinsicRegistry,
+                 translators: PassTranslators):
         self.dialect = dialect
-        self.registry = registry or default_registry()
+        self.registry = registry
+        self.translators = translators
         self._helpers: Dict[str, str] = {}
         self._constants: Dict[int, Tuple[np.ndarray, ArrayValue, str]] = {}
         self._specializations: Dict[Tuple[Any, ...], Optional[TranslatedFunction]] = {}

@@ -18,7 +18,7 @@ from ..values import Expr, Value
 
 if TYPE_CHECKING:  # pragma: no cover
     from ..context import FunctionContext
-    from ..expressions import ExpressionTranslator
+    from ..translators import Expressions
 
 
 @dataclass
@@ -28,7 +28,7 @@ class CallSite:
     node: ast.Call
     name: str
     ctx: FunctionContext
-    expressions: ExpressionTranslator
+    expressions: Expressions
 
     @property
     def args(self) -> Tuple[ast.expr, ...]:

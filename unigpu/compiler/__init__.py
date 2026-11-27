@@ -13,6 +13,8 @@ Organization (one responsibility per module):
 ``expressions``    translation of expressions
 ``statements``     translation of statements
 ``intrinsics``     GPU primitives, math, built-in functions (extensible registry)
+``translators``    interfaces of the translators of a pass
+``passes``         assembly of the translators of a pass
 ``function``       inference passes of a function (fixed point)
 ``program``        assembly of the complete program
 ``dialects``       syntax specific to OpenCL C and to Metal
@@ -25,6 +27,8 @@ from typing import Any, Callable, Sequence
 
 from .dialects import DIALECTS, Dialect, MetalDialect, OpenCLDialect
 from .interface import ParamSlot, SlotKind, TranslatedProgram
+from .intrinsics import default_registry
+from .passes import translators_of
 from .program import ProgramBuilder
 from .signatures import Signature, SignatureError, parse_signature, parse_signatures
 from .typeof import typeof
@@ -39,7 +43,8 @@ def translate(py_func: Callable[..., Any], argtypes: Sequence[Any],
     :param dialect: target language (:class:`OpenCLDialect`, :class:`MetalDialect`).
     :raises TranslationError: if the kernel leaves the supported subset.
     """
-    return ProgramBuilder(dialect).translate_kernel(py_func, argtypes)
+    return ProgramBuilder(dialect, default_registry(), translators_of).translate_kernel(
+        py_func, argtypes)
 
 
 __all__ = ["DIALECTS", "Dialect", "MetalDialect", "OpenCLDialect", "ParamSlot",

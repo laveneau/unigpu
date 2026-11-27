@@ -11,22 +11,23 @@ from ..errors import TranslationError
 from . import types as T
 from .text import is_identifier, strip_parens
 from .context import FunctionContext
-from .expressions import ExpressionTranslator, binary_operator
+from .expressions import binary_operator
 from .naming import c_identifier
 from .operators import Operators
+from .translators import Expressions, Statements
 from .values import ArrayValue, Expr, StaticValue, TupleValue, Value
 
 _COMPACT_OPERATORS = ("+", "-", "*", "/")
 
 
-class StatementTranslator:
+class StatementTranslator(Statements):
     """Statement visitor: writes the C code to ``ctx.writer``.
 
     :param expressions: translates the expressions of the statements.
     :param operators: lowers the operator of the augmented assignments.
     """
 
-    def __init__(self, ctx: FunctionContext, expressions: ExpressionTranslator,
+    def __init__(self, ctx: FunctionContext, expressions: Expressions,
                  operators: Operators):
         self.ctx = ctx
         self.expressions = expressions
@@ -37,7 +38,6 @@ class StatementTranslator:
         return self.ctx.writer
 
     def body(self, statements: Sequence[ast.stmt]) -> None:
-        """Translate a sequence of statements."""
         for statement in statements:
             self.statement(statement)
 

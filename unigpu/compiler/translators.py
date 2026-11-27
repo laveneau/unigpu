@@ -1,0 +1,59 @@
+"""Interfaces of the translators of a function's body, for one inference pass."""
+
+from __future__ import annotations
+
+import ast
+from abc import ABC, abstractmethod
+from typing import TYPE_CHECKING, Protocol, Sequence
+
+from . import types as T
+from .values import ArrayValue, Expr, Value
+
+if TYPE_CHECKING:  # pragma: no cover
+    from .context import FunctionContext
+
+
+class Expressions(ABC):
+    """Translation of Python expressions into values (:class:`Expr`, :class:`ArrayValue`...)."""
+
+    @abstractmethod
+    def value(self, node: ast.expr) -> Value:
+        """Value of any expression."""
+
+    @abstractmethod
+    def scalar(self, node: ast.expr, what: str = "a scalar value") -> Expr:
+        """Non-void scalar value.
+
+        :raises TranslationError: if the expression is not a scalar.
+        """
+
+    @abstractmethod
+    def integer(self, node: ast.expr, what: str = "an integer") -> Expr:
+        """Integer (or boolean) scalar value."""
+
+    @abstractmethod
+    def const_int(self, node: ast.expr, what: str) -> int:
+        """Integer constant known at compile time."""
+
+    @abstractmethod
+    def dtype(self, node: ast.expr) -> T.ScalarType:
+        """Scalar type designated by an expression (``gpu.float32``, ``np.int32``, ``'f4'``...)."""
+
+    @abstractmethod
+    def element(self, array: ArrayValue, index: ast.expr, node: ast.AST) -> Expr:
+        """Element ``array[index]`` (linearized access in C order)."""
+
+
+class Statements(ABC):
+    """Translation of Python statements into C, written to the context's writer."""
+
+    @abstractmethod
+    def body(self, statements: Sequence[ast.stmt]) -> None:
+        """Translate a sequence of statements."""
+
+
+class PassTranslators(Protocol):
+    """Translators of the body of a function for one pass, sharing its context."""
+
+    def __call__(self, ctx: FunctionContext) -> Statements:
+        """Translator of the statements of ``ctx``'s function."""

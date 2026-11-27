@@ -95,6 +95,10 @@ ProgramBuilder ──► specialized device functions, constants, helper functio
                ──► TranslatedProgram(source, name, ABI slots)
 ```
 
+* **Translators of a pass**: `StatementTranslator`, `ExpressionTranslator`
+  and `OperatorLowering` realize `Statements`, `Expressions` and `Operators`
+  (`compiler/translators.py`); `translators_of(ctx)` assembles them for each
+  pass, and `translate()` gives it to the `ProgramBuilder`.
 * **Type inference**: a function is translated several times until no type
   changes (`s = 0` then `s += a[i]` gives a float). Literals are "weak":
   they take the type of the other operand.
@@ -266,9 +270,9 @@ The rules above are the target; the code does not follow them everywhere
 yet. What remains, in the order in which it is done:
 
 * Collaborators created where they are used: `FunctionTranslator` creates its
-  `Scope`, `OperatorLowering`, `StatementTranslator` and
-  `ExpressionTranslator` (the last three behind no interface but
-  `Operators`); `GridExecutor` creates its `CooperativeCompiler`.
+  `FunctionSource`, `Scope` and `FunctionContext`, `ProgramBuilder` its
+  `FunctionTranslator`s, none of them behind an interface; `GridExecutor`
+  creates its `CooperativeCompiler`.
 * `backends/numba_backend.py` holds five responsibilities (limitations of
   numba-hip, import of numba, discovery, rewriting of the kernels, driver),
   and `benchmark.py` three (measurements, tables, charts).
@@ -278,7 +282,7 @@ yet. What remains, in the order in which it is done:
 * `mypy unigpu` still reports errors (the `typing` job of the CI lists them),
   and the unit tests alone do not cover the whole code yet (the whole suite
   covers 99 % of the lines and branches).
-* `check_clean_code.py` reports 57 classes without an interface (the value
+* `check_clean_code.py` reports 55 classes without an interface (the value
   objects, the classes of the compiler, of the simulator, of the
   dispatcher...), 9 classes longer than 100 lines (`StatementTranslator`,
   `Dialect`, `ExpressionTranslator`...), 84 functions longer than 10 lines

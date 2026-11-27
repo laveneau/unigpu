@@ -15,13 +15,10 @@ from ..errors import TranslationError
 from . import types as T
 from .context import FunctionContext, FunctionRole
 from .dialects.base import DYNAMIC_SHARED, DYNAMIC_SHARED_BYTES, Dialect
-from .expressions import ExpressionTranslator
 from .interface import KernelInterface, KernelParameter, SlotKind
 from .naming import c_identifier
-from .operators import OperatorLowering
 from .scope import Scope
 from .source import FunctionSource
-from .statements import StatementTranslator
 from .values import ArrayValue, Expr
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -120,6 +117,7 @@ class FunctionTranslator:
         self.param_types = tuple(param_types)
         self.role = role
         self.cname = cname
+        self.program = program
         self.dialect = program.dialect
         self._check_parameter_types()
         scope = Scope(self.dialect.default_float)
@@ -166,9 +164,7 @@ class FunctionTranslator:
 
     def _run_pass(self) -> None:
         self.ctx.start_pass()
-        operators = OperatorLowering(self.ctx)
-        expressions = ExpressionTranslator(self.ctx, operators)
-        StatementTranslator(self.ctx, expressions, operators).body(self.source.body)
+        self.program.translators(self.ctx).body(self.source.body)
 
     def _result(self) -> TranslatedFunction:
         state = self.ctx.state

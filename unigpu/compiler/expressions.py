@@ -14,6 +14,7 @@ from .context import FunctionContext
 from .intrinsics.registry import CallSite
 from .naming import c_identifier
 from .operators import Operators
+from .translators import Expressions
 from .values import ArrayValue, Expr, StaticValue, TupleValue, Value
 
 _BINARY = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*", ast.Div: "/", ast.FloorDiv: "//",
@@ -39,7 +40,7 @@ def is_kernel(obj: Any) -> bool:
     return getattr(obj, "__unigpu_kernel__", False) is True
 
 
-class ExpressionTranslator:
+class ExpressionTranslator(Expressions):
     """Expression visitor: each AST node becomes a :class:`Value`.
 
     :param operators: lowers the operators of the expressions.
@@ -51,7 +52,6 @@ class ExpressionTranslator:
 
     # -- entry points -------------------------------------------------------------------
     def value(self, node: ast.expr) -> Value:
-        """Value of any expression."""
         visitor = getattr(self, "visit_" + type(node).__name__, None)
         if visitor is None:
             raise self.ctx.error("Python expression not supported in a kernel: "
@@ -59,24 +59,18 @@ class ExpressionTranslator:
         return visitor(node)
 
     def scalar(self, node: ast.expr, what: str = "a scalar value") -> Expr:
-        """Non-void scalar value.
-
-        :raises TranslationError: if the expression is not a scalar.
-        """
         value = self.value(node)
         if not isinstance(value, Expr) or value.is_void:
             raise self.ctx.error(f"{what} is expected here", node)
         return value
 
     def integer(self, node: ast.expr, what: str = "an integer") -> Expr:
-        """Integer (or boolean) scalar value."""
         value = self.scalar(node)
         if value.ty.is_float:
             raise self.ctx.error(f"{what} is expected here (type found: {value.ty})", node)
         return value
 
     def const_int(self, node: ast.expr, what: str) -> int:
-        """Integer constant known at compile time."""
         value = self.value(node)
         if isinstance(value, Expr) and isinstance(value.const, int) \
                 and not isinstance(value.const, bool):
@@ -85,7 +79,6 @@ class ExpressionTranslator:
                              "a literal or a global variable of the module)", node)
 
     def dtype(self, node: ast.expr) -> T.ScalarType:
-        """Scalar type designated by an expression (``gpu.float32``, ``np.int32``, ``'f4'``...)."""
         value = self.value(node)
         if isinstance(value, StaticValue) and value.obj is not None:
             obj = value.obj
@@ -100,7 +93,6 @@ class ExpressionTranslator:
         raise self.ctx.error("unknown element type (use for instance gpu.float32)", node)
 
     def element(self, array: ArrayValue, index: ast.expr, node: ast.AST) -> Expr:
-        """Element ``array[index]`` (linearized access in C order)."""
         indices = list(index.elts) if isinstance(index, ast.Tuple) else [index]
         if any(isinstance(i, ast.Slice) for i in indices):
             raise self.ctx.error("slices (a[i:j]) are not supported in a kernel",

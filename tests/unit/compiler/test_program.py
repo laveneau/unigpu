@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 import unigpu as gpu
-from unigpu.compiler import ProgramBuilder, types as T
+from unigpu.compiler import translate, types as T
 from unigpu.compiler.dialects import OpenCLDialect
 from unigpu.compiler.interface import SlotKind
 from unigpu.compiler.source import FunctionSource
@@ -143,7 +143,7 @@ def test_kernel_slots():
 
 def test_argument_count_must_match():
     with pytest.raises(TranslationError, match="expects 1 argument"):
-        ProgramBuilder(OpenCLDialect()).translate_kernel(k_float64, [A(), T.INT32])
+        translate(k_float64, [A(), T.INT32], OpenCLDialect())
 
 
 def k_reserved_names(int, double):
