@@ -71,16 +71,21 @@ def normalize_dim(value: DimLike, what: str) -> Dim3:
     :param what: name of the quantity, used in the error message.
     :raises LaunchError: if the value is malformed.
     """
-    if isinstance(value, (int, np.integer)):
-        value = (int(value),)
-    if isinstance(value, (str, bytes)):
-        raise LaunchError(f"{what} must be an integer or a tuple of integers: {value!r}")
-    try:
-        dims = tuple(int(v) for v in value)
-    except (TypeError, ValueError):
-        raise LaunchError(f"{what} must be an integer or a tuple of integers") from None
+    dims = _integers(value, what)
     if not 1 <= len(dims) <= MAX_DIMS:
         raise LaunchError(f"{what} must have 1 to {MAX_DIMS} dimensions: {dims}")
     if any(d <= 0 for d in dims):
         raise LaunchError(f"{what} must be strictly positive: {dims}")
     return Extent3(*dims)
+
+
+def _integers(value: DimLike, what: str) -> Tuple[int, ...]:
+    """The integer(s) of ``value``, as a tuple."""
+    if isinstance(value, (int, np.integer)):
+        return (int(value),)
+    if isinstance(value, (str, bytes)):
+        raise LaunchError(f"{what} must be an integer or a tuple of integers: {value!r}")
+    try:
+        return tuple(int(v) for v in value)
+    except (TypeError, ValueError):
+        raise LaunchError(f"{what} must be an integer or a tuple of integers") from None

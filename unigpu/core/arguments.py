@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from abc import ABC, abstractmethod
 import warnings
+from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any, List, Sequence, Tuple
 
@@ -58,22 +58,37 @@ def prepare_arguments(memory: MemoryManager, args: Sequence[Any],
     """
     prepared = LaunchArguments([])
     for position, arg in enumerate(args):
-        if isinstance(arg, DeviceArray):
-            prepared.values.append(memory.own(arg))
-        elif isinstance(arg, np.ndarray):
-            warnings.warn("NumPy array passed directly to the kernel: it is copied to the "
-                          "device and back to the host at every launch",
-                          UnigpuPerformanceWarning, stacklevel=3)
-            device = memory.to_device(arg, stream)
+        if isinstance(arg, np.ndarray):
+            device = _copied_to_device(memory, arg, stream)
             prepared.values.append(device)
             prepared.writebacks.append((arg, device))
-        elif isinstance(arg, _SCALARS):
-            prepared.values.append(arg)
         else:
-            raise UnigpuError(f"argument {position} has an unsupported type: "
-                              f"{type(arg).__name__} (expected a NumPy array, a device "
-                              "array or a scalar)")
-    for value in prepared.values:
+            prepared.values.append(_passed_value(memory, arg, position))
+    _check_extents(prepared.values)
+    return prepared
+
+
+def _copied_to_device(memory: MemoryManager, array: np.ndarray, stream: Stream) -> DeviceArray:
+    """Copy of a NumPy array passed directly to the kernel, with a warning."""
+    warnings.warn("NumPy array passed directly to the kernel: it is copied to the "
+                  "device and back to the host at every launch",
+                  UnigpuPerformanceWarning, stacklevel=4)
+    return memory.to_device(array, stream)
+
+
+def _passed_value(memory: MemoryManager, arg: Any, position: int) -> Any:
+    """A device array of ``memory`` or a scalar, passed as is."""
+    if isinstance(arg, DeviceArray):
+        return memory.own(arg)
+    if isinstance(arg, _SCALARS):
+        return arg
+    raise UnigpuError(f"argument {position} has an unsupported type: "
+                      f"{type(arg).__name__} (expected a NumPy array, a device "
+                      "array or a scalar)")
+
+
+def _check_extents(values: List[Any]) -> None:
+    """:raises LaunchError: if an array dimension exceeds 2³¹ - 1."""
+    for value in values:
         if isinstance(value, DeviceArray) and any(e > MAX_EXTENT for e in value.shape):
             raise LaunchError(f"array dimension too large: {value.shape}")
-    return prepared
