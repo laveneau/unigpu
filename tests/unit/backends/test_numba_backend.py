@@ -15,7 +15,7 @@ import pytest
 
 import unigpu as gpu
 from unigpu import shared as block_memory
-from unigpu import threadIdx
+from unigpu import syncthreads, threadIdx
 from unigpu.backends import numba_backend as nb
 from unigpu.core.launch import LaunchConfig
 from unigpu.errors import CompilationError, UnigpuError
@@ -89,6 +89,11 @@ def kernel_with_imported_namespaces(out):
     out[threadIdx.x] = cache[threadIdx.x]
 
 
+def kernel_with_an_imported_barrier(out):
+    out[0] = 1
+    syncthreads()
+
+
 def fake_numba(thread=0):
     """Real (not simulated) numba module: the namespaces are only its attributes."""
     return SimpleNamespace(
@@ -141,6 +146,23 @@ class TestKernelRebinder:
         out = np.zeros(3)
         rebound(out)
         assert out.tolist() == [0, 1, 0]
+
+    def test_stubs_imported_on_their_own_become_attributes_of_numba(self):
+        # numba-hip types hip.syncthreads (a class), but not syncthreads on its own
+        calls = []
+
+        class Barrier:
+            def __init__(self):
+                calls.append("barrier")
+
+        module = fake_numba()
+        module.syncthreads = Barrier
+        rebound = nb.KernelRebinder(module).rebind(kernel_with_an_imported_barrier)
+        assert rebound.__code__ is not kernel_with_an_imported_barrier.__code__
+        assert rebound.__globals__[nb.NUMBA_MODULE_NAME] is module
+        out = np.zeros(1)
+        rebound(out)
+        assert out[0] == 1 and calls == ["barrier"]
 
     def test_namespaces_without_source_are_explained(self):
         namespace = {"threadIdx": gpu.threadIdx}

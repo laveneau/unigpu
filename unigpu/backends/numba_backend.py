@@ -313,10 +313,17 @@ class KernelRebinder:
         self._rewrites_namespaces = not is_cuda_simulator(module)
         if is_cuda_simulator(module):
             self._objects = _simulator_objects()
+            self._attributes_only: Dict[int, str] = {}
         else:
             add_missing_types(module)
             self._objects = {id(getattr(lang, name)): getattr(module, name)
                              for name in lang.PRIMITIVE_NAMES if hasattr(module, name)}
+            # numba types its stubs (classes: cuda.syncthreads, hip.shared...) as
+            # attributes of its module; numba-hip, unlike numba-cuda, not on their own
+            self._attributes_only = {
+                id(getattr(lang, name)): name for name in lang.PRIMITIVE_NAMES
+                if id(getattr(lang, name)) in _MODULE_ATTRIBUTES
+                or isinstance(getattr(module, name, None), type)}
         self._device_functions = CompilationCache()
         self._in_progress: Set[int] = set()
 
@@ -359,14 +366,15 @@ class KernelRebinder:
         return _with_metadata(rebound, py_func)
 
     def _namespaces_on_their_own(self, py_func: Callable[..., Any]) -> Dict[str, str]:
-        """Names read by ``py_func`` that designate ``threadIdx``, ``shared``... imported
-        on their own (``from unigpu import shared``): ``{name: primitive}``."""
+        """Names read by ``py_func`` that designate ``threadIdx``, ``shared``,
+        ``syncthreads``... imported on their own (``from unigpu import shared``), which
+        numba only types as attributes of its module: ``{name: primitive}``."""
         if not self._rewrites_namespaces:
             return {}
         found = {}
         for name in loaded_names(py_func):
             value = referenced(py_func, name)
-            primitive = _MODULE_ATTRIBUTES.get(id(value))
+            primitive = self._attributes_only.get(id(value))
             if primitive is not None and value is getattr(lang, primitive):
                 found[name] = primitive
         return found
