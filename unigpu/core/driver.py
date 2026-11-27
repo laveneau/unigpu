@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, Callable, Protocol, Sequence, Tuple
 import numpy as np
 
 from ..errors import UnigpuError
-from .memory import MIN_ALLOCATION, Buffer, DeviceArray
+from .memory import MIN_ALLOCATION, Buffer, ContiguousDeviceArray, DeviceArray
 from .options import JitOptions
 from .streams import Event, Stream
 
@@ -77,7 +77,7 @@ class MemoryManager(DeviceContext):
         dtype = np.dtype(dtype)
         size = int(np.prod(shape, dtype=np.int64))
         buffer = self.allocate(max(size * dtype.itemsize, MIN_ALLOCATION))
-        return DeviceArray(self, buffer, shape, dtype)
+        return ContiguousDeviceArray(self, buffer, shape, dtype)
 
     def to_device(self, ary: Any, stream: Any = 0) -> DeviceArray:
         """Allocate an array and copy ``ary`` into it (``cuda.to_device``)."""

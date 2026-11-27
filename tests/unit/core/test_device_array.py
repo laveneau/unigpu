@@ -1,12 +1,12 @@
-"""Unit tests of Buffer and DeviceArray: the memory manager, the buffers and the
-streams are mocks."""
+"""Unit tests of Buffer and ContiguousDeviceArray: the memory manager, the buffers
+and the streams are mocks."""
 
 import numpy as np
 import pytest
 
 from unigpu.core.device import Device
 from unigpu.core.driver import MemoryManager
-from unigpu.core.memory import Buffer, DeviceArray
+from unigpu.core.memory import Buffer, ContiguousDeviceArray, DeviceArray
 from unigpu.core.streams import Stream
 
 from ..mocks import mock_of, realization_of
@@ -30,7 +30,8 @@ def buffer_of(nbytes):
 
 def array(manager, shape, dtype=np.float32, nbytes=None):
     size = int(np.prod(shape, dtype=np.int64)) * np.dtype(dtype).itemsize
-    return DeviceArray(manager, buffer_of(size if nbytes is None else nbytes), shape, dtype)
+    return ContiguousDeviceArray(manager, buffer_of(size if nbytes is None else nbytes),
+                                 shape, dtype)
 
 
 def fill_with(values):
@@ -44,6 +45,15 @@ class TestBuffer:
     def test_knows_its_size_in_bytes(self):
         buffer = realization_of(Buffer, np.int64(8))
         assert buffer.nbytes == 8 and type(buffer.nbytes) is int
+
+
+class TestDeviceArray:
+    def test_is_an_interface(self):
+        assert DeviceArray.__abstractmethods__ >= {
+            "driver", "buffer", "shape", "dtype", "ndim", "size", "itemsize", "nbytes",
+            "strides", "device", "__len__", "is_c_contiguous", "copy_to_host",
+            "copy_to_device", "reshape", "ravel", "view"}
+        assert issubclass(ContiguousDeviceArray, DeviceArray)
 
 
 class TestProperties:
@@ -164,6 +174,7 @@ class TestViews:
         a = array(manager, (12,))
         view = a.reshape(*arguments)
         assert view.shape == shape
+        assert isinstance(view, ContiguousDeviceArray)
         assert view.buffer is a.buffer and view.driver is manager and view.dtype == a.dtype
 
     @pytest.mark.parametrize("shape, message", [
@@ -174,14 +185,17 @@ class TestViews:
             array(manager, (12,)).reshape(shape)
 
     def test_ravel(self, manager):
-        view = array(manager, (3, 4)).ravel()
-        assert view.shape == (12,)
+        a = array(manager, (3, 4))
+        view = a.ravel()
+        assert isinstance(view, ContiguousDeviceArray)
+        assert view.shape == (12,) and view.buffer is a.buffer
 
     @pytest.mark.parametrize("shape, dtype, expected", [
         ((2, 4), np.int8, (2, 16)), ((2, 4), np.float64, (2, 2)), ((), np.int16, (2,))])
     def test_view_reinterprets_the_last_dimension(self, manager, shape, dtype, expected):
         a = array(manager, shape)
         view = a.view(dtype)
+        assert isinstance(view, ContiguousDeviceArray)
         assert view.shape == expected and view.dtype == dtype and view.buffer is a.buffer
 
     def test_view_refuses_an_incompatible_type(self, manager):

@@ -9,7 +9,7 @@ import pytest
 from unigpu.core import driver as driver_module
 from unigpu.core.device import Device
 from unigpu.core.driver import Driver, MemoryManager, StreamManager
-from unigpu.core.memory import MIN_ALLOCATION, DeviceArray
+from unigpu.core.memory import MIN_ALLOCATION, ContiguousDeviceArray, DeviceArray
 from unigpu.core.streams import Stream
 from unigpu.errors import UnigpuError
 
@@ -28,9 +28,9 @@ def default_stream():
 
 @pytest.fixture
 def arrays(monkeypatch):
-    """The DeviceArray class seen by the drivers: a mock that creates mocks."""
-    arrays = mock.create_autospec(DeviceArray)
-    monkeypatch.setattr(driver_module, "DeviceArray", arrays)
+    """The realization of DeviceArray made by the drivers: a mock that creates mocks."""
+    arrays = mock.create_autospec(ContiguousDeviceArray)
+    monkeypatch.setattr(driver_module, "ContiguousDeviceArray", arrays)
     return arrays
 
 

@@ -167,19 +167,24 @@ supported.
 
 Allocate an array with the same shape and type as ``ary``.
 
-### `DeviceArray(driver, buffer, shape, dtype)`
+### `DeviceArray`
 
-Array in device memory (numba's ``DeviceNDArray``).
+Array in device memory (numba's ``DeviceNDArray``): the interface.
 
-Always contiguous, in C order. Several arrays can share the same
+The drivers create :class:`ContiguousDeviceArray` instances; everything
+else depends on this interface.
 
-* `ndim`
-* `size`
-* `itemsize`
-* `nbytes`
-* `strides`
+* `driver` — Memory manager that allocated the buffer.
+* `buffer` — Device memory holding the elements (possibly shared with other arrays).
+* `shape` — Extent of each dimension.
+* `dtype` — Type of the elements.
+* `ndim` — Number of dimensions.
+* `size` — Number of elements.
+* `itemsize` — Size of an element, in bytes.
+* `nbytes` — Size of the elements, in bytes.
+* `strides` — Bytes between two consecutive elements of each dimension.
 * `device` — Owning device.
-* `is_c_contiguous()` — Always true: device arrays are contiguous in C order.
+* `is_c_contiguous()` — Are the elements contiguous, in C order?
 * `copy_to_host(ary=None, stream=0)` — Device → host copy.
 * `copy_to_device(ary, stream=0)` — Host → device copy (NumPy array) or device → device copy.
 * `reshape(*newshape)` — Same data, another shape (a ``-1`` dimension is inferred).

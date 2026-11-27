@@ -7,7 +7,7 @@ import pytest
 
 from unigpu.core.arguments import prepare_arguments
 from unigpu.core.device import DeviceType
-from unigpu.core.memory import Buffer, DeviceArray
+from unigpu.core.memory import Buffer, ContiguousDeviceArray
 from unigpu.core.streams import HostTimestampEvent, event_elapsed_time
 from unigpu.errors import LaunchError, UnigpuError, UnigpuPerformanceWarning
 
@@ -44,10 +44,10 @@ class TestDeviceArray:
     def test_validation(self, driver):
         buffer = driver.allocate(8)
         with pytest.raises(ValueError, match="negative"):
-            DeviceArray(driver, buffer, (-1,), np.int8)
+            ContiguousDeviceArray(driver, buffer, (-1,), np.int8)
         with pytest.raises(ValueError, match="exceeds"):
-            DeviceArray(driver, buffer, (3,), np.float32)
-        scalar = DeviceArray(driver, buffer, (), np.float32)
+            ContiguousDeviceArray(driver, buffer, (3,), np.float32)
+        scalar = ContiguousDeviceArray(driver, buffer, (), np.float32)
         with pytest.raises(TypeError):
             len(scalar)
 
@@ -166,7 +166,7 @@ class TestPrepareArguments:
             prepare_arguments(driver, ["text"], driver.default_stream)
         with pytest.raises(UnigpuError, match="allocated on"):
             prepare_arguments(driver, [new_driver().device_array(2)], driver.default_stream)
-        huge = DeviceArray(driver, HugeBuffer(2 ** 40), (2 ** 32,), np.uint8)
+        huge = ContiguousDeviceArray(driver, HugeBuffer(2 ** 40), (2 ** 32,), np.uint8)
         with pytest.raises(LaunchError, match="too large"):
             prepare_arguments(driver, [huge], driver.default_stream)
 
