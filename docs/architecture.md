@@ -86,6 +86,8 @@ change follows (interfaces, unit tests, TDD). It is also a guide to
 FunctionSource ──► FunctionTranslator ──► passes until the types reach a fixed point
  (source, AST,        │                         │
   environment)        ├── StatementTranslator ──┤ statements → CodeWriter
+                      │     ├── SimpleStatementVisitor, ConditionVisitor, RangeLoopVisitor
+                      │     └── AssignmentVisitor ── TargetStore (variables, elements, tuples)
                       ├── ExpressionTranslator ─┤ expressions → Expr/ArrayValue/...
                       │     ├── ReferenceVisitor, SubscriptVisitor, OperatorVisitor
                       │     └── CallVisitor ── IntrinsicRegistry (primitives, math, built-ins)
@@ -100,7 +102,9 @@ ProgramBuilder ──► specialized device functions, constants, helper functio
 * **Translators of a pass**: `StatementTranslator`, `ExpressionTranslator`
   and `OperatorLowering` realize `Statements`, `Expressions` and `Operators`
   (`compiler/translators.py`); `translators_of(ctx)` assembles them for each
-  pass.
+  pass. Each translator hands each kind of node to its visitor
+  (`StatementVisitor`, `ExpressionVisitor`): a new kind of statement or of
+  expression is a new visitor, without changing the translators.
 * **Translation of a function**: `ProgramBuilder` realizes `Program`, the
   services that the functions being translated use (dialect, primitives,
   helper functions, constant arrays, specialized device functions). It asks
@@ -126,7 +130,7 @@ ProgramBuilder ──► specialized device functions, constants, helper functio
 
 | Principle | How it is applied |
 |-----------|-------------------|
-| **S**ingle responsibility | One module = one responsibility: `source.py` (reading the code), `scope.py` (symbols), `operators.py` and `arithmetic.py` (operators), `statements.py`, `expressions.py` (and its visitors), `program.py` (assembly), `report.py` (output of `detect()`), `arguments.py` (automatic transfers)... |
+| **S**ingle responsibility | One module = one responsibility: `source.py` (reading the code), `scope.py` (symbols), `operators.py` and `arithmetic.py` (operators), `statements.py`, `expressions.py` (and their visitors), `program.py` (assembly), `report.py` (output of `detect()`), `arguments.py` (automatic transfers)... |
 | **O**pen/closed | Primitives are `Intrinsic` objects registered in an `IntrinsicRegistry`: new ones are added without modifying the translator. Backends are `PlatformProvider`s added to a list (`backends/__init__.py`). The execution strategies of the simulator (`SequentialBlock`, `ThreadedBlock`) are interchangeable. |
 | **L**iskov substitution | Every driver honours the `Driver` contract: the functional tests run exactly the same code on the simulator, OpenCL and CUDA. `OpenCLDialect` and `MetalDialect` can replace each other wherever a `Dialect` is expected. |
 | **I**nterface segregation | The driver is made of `MemoryManager`, `StreamManager` and `KernelExecutor`; a `DeviceArray` and `prepare_arguments` only depend on a `MemoryManager`, streams and events on a `StreamManager`; the compiler only sees `py_func` of a kernel (`KernelSpec` protocol). |
@@ -290,11 +294,9 @@ yet. What remains, in the order in which it is done:
 * `mypy unigpu` still reports errors (the `typing` job of the CI lists them),
   and the unit tests alone do not cover the whole code yet (the whole suite
   covers 99 % of the lines and branches).
-* `check_clean_code.py` still reports classes without an interface (value
-  objects, classes of the simulator and of the dispatcher...), classes longer
-  than 100 lines (`StatementTranslator`, `Dialect`, `ExpressionTranslator`...),
-  functions longer than 10 lines and functions with more than 3 parameters:
-  the `clean-code` job of the CI lists them.
+* `check_clean_code.py` reports nothing any more: every class realizes an
+  interface, and the classes, the functions and their parameters stay within
+  their limits.
 
 ## Tests
 
