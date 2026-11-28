@@ -49,17 +49,21 @@ def load_bridge(factories: Sequence[Callable[[], ObjCBridge]] = BRIDGE_FACTORIES
         (for instance "No module named '_ctypes'" if Python has no ``ctypes``).
     """
     if not is_apple_platform():
-        raise BackendUnavailableError("Metal only exists on Apple devices "
-                                      "(macOS, iPadOS)")
+        raise BackendUnavailableError("Metal only exists on Apple devices (macOS, iPadOS)")
     reasons = []
     for factory in factories:
         try:
             return factory()
         except ImportError as error:
             reasons.append(str(error))
-    raise BackendUnavailableError("no Objective-C library: install "
-                                  "pyobjc-framework-Metal (macOS) or rubicon-objc "
-                                  f"(macOS, iPadOS) [{'; '.join(reasons)}]")
+    raise _without_bridge(reasons)
+
+
+def _without_bridge(reasons: Sequence[str]) -> BackendUnavailableError:
+    """Error saying that no Objective-C library is usable, and why."""
+    return BackendUnavailableError("no Objective-C library: install pyobjc-framework-Metal "
+                                   f"(macOS) or rubicon-objc (macOS, iPadOS) "
+                                   f"[{'; '.join(reasons)}]")
 
 
 class MetalProvider(PlatformProvider):
