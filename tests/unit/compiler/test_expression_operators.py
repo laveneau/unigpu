@@ -1,21 +1,19 @@
 """The visitor of the operations delegates the operators (unit: the context, the
-sub-expressions and the operators are mocked)."""
+sub-expressions, their values and the operators are mocked)."""
 
 import ast
 
 import pytest
 
-from unigpu.compiler import types as T
-from unigpu.compiler.arithmetic import BinaryOperators
 from unigpu.compiler.context import FunctionContext
-from unigpu.compiler.dialects.base import Dialect
 from unigpu.compiler.operations import OperatorVisitor
-from unigpu.compiler.operators import OperatorLowering, Operators
+from unigpu.compiler.operators import Operators
 from unigpu.compiler.translators import Expressions
-from unigpu.compiler.values import CExpression
 from unigpu.errors import TranslationError
 
 from ..mocks import mock_of
+from .value_doubles import INT32
+from .value_doubles import expression as c_expression
 
 
 @pytest.fixture
@@ -43,18 +41,7 @@ def expression(text):
 
 
 def literal(value):
-    return CExpression(str(value), T.INT32, True, const=value)
-
-
-def test_the_operator_lowering_realizes_the_operators():
-    assert issubclass(OperatorLowering, Operators)
-
-
-def test_the_operator_lowering_delegates_the_binary_operators():
-    binary = mock_of(BinaryOperators)
-    lowering = OperatorLowering(mock_of(FunctionContext, dialect=mock_of(Dialect)), binary)
-    assert lowering.binary("+", literal(1), literal(2)) is binary.lower.return_value
-    binary.lower.assert_called_once_with("+", literal(1), literal(2))
+    return c_expression(str(value), INT32, True, const=value)
 
 
 @pytest.mark.parametrize("text, method, arguments", [

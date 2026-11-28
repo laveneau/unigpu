@@ -70,9 +70,14 @@ def patched_types(monkeypatch, module):
 
 
 def expression(code, ty=INT32, weak=False, const=None, lvalue=False):
-    """Mock of the C expression ``code``: same parameters as ``CExpression``."""
-    return mock_of(Expr, code=code, ty=ty, weak=weak, const=const, lvalue=lvalue,
+    """Mock of the C expression ``code``: same parameters as ``CExpression``; equal, as a
+    value, to the expressions of the same fields."""
+    fields = (code, ty, weak, const, lvalue)
+    expr = mock_of(Expr, code=code, ty=ty, weak=weak, const=const, lvalue=lvalue,
                    is_const=const is not None)
+    expr.__eq__.side_effect = lambda other: isinstance(other, Expr) and \
+        (other.code, other.ty, other.weak, other.const, other.lvalue) == fields
+    return expr
 
 
 def array(ptr, aty, shape=()):
