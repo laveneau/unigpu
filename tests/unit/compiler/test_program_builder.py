@@ -1,4 +1,5 @@
-"""ProgramBuilder alone (unit: collaborators mocked)."""
+"""ProgramBuilder alone (unit: collaborators, unique names, requests, programs, values, types
+and C names mocked)."""
 
 import inspect
 from types import SimpleNamespace
@@ -6,17 +7,54 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from unigpu.compiler import types as T
+from unigpu.compiler import program as module
 from unigpu.compiler.context import FunctionRole
 from unigpu.compiler.dialects.base import Dialect
-from unigpu.compiler.function import FunctionRequest, FunctionTranslations
-from unigpu.compiler.interface import KernelInterface
+from unigpu.compiler.function import FunctionSpec, FunctionTranslations
+from unigpu.compiler.interface import KernelInterface, TranslatedProgram
 from unigpu.compiler.intrinsics import IntrinsicRegistry
 from unigpu.compiler.program import Program, ProgramBuilder, RecursiveCallError
 from unigpu.compiler.translated import TranslatedFunction
-from unigpu.compiler.values import CExpression
+from unigpu.compiler.naming import UniqueNames
+from unigpu.compiler.types import MemorySpace
+from unigpu.compiler.values import CExpression, PointerArray
 
-from ..mocks import function_of, mock_of
+from ..mocks import function_of, mock_of, patched
+from .value_doubles import BY_NAME, FLOAT32, INT32, built, expression, patched_types
+
+
+def unique_names():
+    """Mock of the unique names: ``base``, then ``base_2``, ``base_3``..."""
+    taken = {}
+
+    def unique(base):
+        taken[base] = taken.get(base, 0) + 1
+        return base if taken[base] == 1 else f"{base}_{taken[base]}"
+
+    names = mock_of(UniqueNames)
+    names.unique.side_effect = unique
+    return names
+
+
+@pytest.fixture(autouse=True)
+def collaborators(monkeypatch):
+    """The names, the requests, the programs, the values, the types and the C names are
+    mocks."""
+    built(monkeypatch, module, CExpression, PointerArray)
+    types = patched_types(monkeypatch, module)
+    types.scalar_from_dtype.side_effect = lambda dtype: BY_NAME[dtype.name]
+    types.storage_type.side_effect = lambda ty: ty
+    patched(monkeypatch, module, "NameCounter", side_effect=unique_names)
+    patched(monkeypatch, module, "c_identifier", side_effect=lambda name: name)
+    patched(monkeypatch, module, "FunctionRequest", side_effect=lambda *fields: mock_of(
+        FunctionSpec, py_func=fields[0], param_types=fields[1], role=fields[2], cname=fields[3]))
+    patched(monkeypatch, module, "ProgramSource", side_effect=lambda *fields: mock_of(
+        TranslatedProgram, source=fields[0], kernel_name=fields[1], slots=fields[2],
+        argtypes=fields[3]))
+
+
+def fields(spec):
+    return spec.py_func, spec.param_types, spec.role, spec.cname
 
 
 def test_the_builder_realizes_the_services_of_the_program():
@@ -75,16 +113,17 @@ def builder(dialect, translations):
 
 def test_a_kernel_is_translated_then_assembled_after_the_header(builder, dialect,
                                                                  translations):
-    program = builder.translate_kernel(a_function, [T.INT32])
-    translations.assert_called_once_with(
-        builder, FunctionRequest(a_function, (T.INT32,), FunctionRole.KERNEL, "a_function"))
+    program = builder.translate_kernel(a_function, [INT32])
+    (program_built, spec), _ = translations.call_args
+    assert program_built is builder
+    assert fields(spec) == (a_function, (INT32,), FunctionRole.KERNEL, "a_function")
     assert program.source == "// header\nkernel a_function() {}\n"
-    assert (program.kernel_name, program.argtypes) == ("a_function", (T.INT32,))
+    assert (program.kernel_name, program.argtypes) == ("a_function", (INT32,))
 
 
 def test_the_kernel_follows_the_interface_that_the_dialect_lays_out(builder, dialect,
                                                                     translations):
-    program = builder.translate_kernel(a_function, [T.INT32])
+    program = builder.translate_kernel(a_function, [INT32])
     kernel, interface = translations.return_value.translate.return_value, \
         dialect.kernel_interface.return_value
     dialect.kernel_interface.assert_called_once_with(kernel.kernel_parameters.return_value)
@@ -95,21 +134,21 @@ def test_the_kernel_follows_the_interface_that_the_dialect_lays_out(builder, dia
 def test_a_device_function_is_translated_once_per_combination_of_types(builder,
                                                                          translations):
     function = SimpleNamespace(py_func=a_function)
-    first = builder.specialize(function, [CExpression("x", T.INT32)])
-    assert builder.specialize(function, [CExpression("y", T.INT32)]) is first
-    builder.specialize(function, [CExpression("z", T.FLOAT32)])
+    first = builder.specialize(function, [expression("x", INT32)])
+    assert builder.specialize(function, [expression("y", INT32)]) is first
+    builder.specialize(function, [expression("z", FLOAT32)])
     specs = [call.args[1] for call in translations.call_args_list]
-    assert [(s.param_types, s.role, s.cname) for s in specs] == [
-        ((T.INT32,), FunctionRole.DEVICE, "a_function"),
-        ((T.FLOAT32,), FunctionRole.DEVICE, "a_function_2")]
+    assert [fields(s) for s in specs] == [
+        (a_function, (INT32,), FunctionRole.DEVICE, "a_function"),
+        (a_function, (FLOAT32,), FunctionRole.DEVICE, "a_function_2")]
 
 
 def test_a_function_that_calls_itself_while_translated_is_refused(builder, translations):
     function = SimpleNamespace(py_func=a_function)
     translations.return_value.translate.side_effect = lambda: builder.specialize(
-        function, [CExpression("n", T.INT32)])
+        function, [expression("n", INT32)])
     with pytest.raises(RecursiveCallError, match="a_function"):
-        builder.specialize(function, [CExpression("n", T.INT32)])
+        builder.specialize(function, [expression("n", INT32)])
 
 
 def test_the_helpers_used_are_emitted_once_before_the_functions(builder, translations):
@@ -117,7 +156,7 @@ def test_the_helpers_used_are_emitted_once_before_the_functions(builder, transla
     builder.add_helper("_ug_min", "ignored")
     builder.add_helper("_ug_unused", "int _ug_unused();")
     translations.return_value.translate.return_value = translated(helpers=["_ug_min"])
-    source = builder.translate_kernel(a_function, [T.INT32]).source
+    source = builder.translate_kernel(a_function, [INT32]).source
     assert source == "// header\nint _ug_min();\n\nkernel a_function() {}\n"
 
 
@@ -126,16 +165,17 @@ def test_the_constant_arrays_used_are_declared_once(builder, translations):
     array = builder.constant_array(values, "c")
     assert builder.constant_array(values, "c") is array
     builder.constant_array(np.zeros(3, np.int32), None)
-    assert array.ptr == "_ug_const_c" and array.aty.space is T.MemorySpace.CONSTANT
-    assert [e.const for e in array.shape] == [2]
+    assert array.ptr == "_ug_const_c" and array.aty.space is MemorySpace.CONSTANT
+    assert (array.aty.dtype, array.aty.ndim) == (INT32, 1)
+    assert array.shape == (expression("2", INT32, const=2),)
     translations.return_value.translate.return_value = translated("out[0] = _ug_const_c[0];")
-    source = builder.translate_kernel(a_function, [T.INT32]).source
+    source = builder.translate_kernel(a_function, [INT32]).source
     assert "constant int _ug_const_c[] = {1, 2};" in source and "_ug_const[" not in source
 
 
 def test_the_header_enables_the_types_that_the_program_uses(builder, dialect, translations):
     translations.return_value.translate.return_value = translated("double x;")
-    builder.translate_kernel(a_function, [T.INT32])
+    builder.translate_kernel(a_function, [INT32])
     dialect.header.assert_called_once_with(frozenset({"float64"}))
 
 
@@ -145,6 +185,6 @@ def test_the_called_functions_come_before_their_callers_once_each(builder, diale
     middle = translated("int middle() {}", callees=[leaf])
     kernel = translated("kernel k() {}", callees=[middle, leaf])
     translations.return_value.translate.return_value = kernel
-    source = builder.translate_kernel(a_function, [T.INT32]).source
+    source = builder.translate_kernel(a_function, [INT32]).source
     assert source == "// header\nint leaf() {}\n\nint middle() {}\n\nkernel k() {}\n"
     leaf.render.assert_called_once_with(dialect)
