@@ -1,5 +1,6 @@
-"""Measurements shown as a chart (unit: matplotlib and the measurements are mocked; the
-figure and its axes are plain mocks, matplotlib declaring no interface for them)."""
+"""Measurements shown as a chart (unit: matplotlib, the measurements, their grouping and the
+writing of the sizes are mocked; the figure and its axes are plain mocks, matplotlib declaring
+no interface for them)."""
 
 import sys
 import types
@@ -10,7 +11,19 @@ import pytest
 from unigpu.benchmark import charts
 from unigpu.benchmark.cases import Measurement
 
-from .mocks import mock_of
+from .mocks import mock_of, patched
+
+
+@pytest.fixture(autouse=True)
+def grouped(monkeypatch):
+    """The grouping of the measurements: one group per key, in order of appearance."""
+    return patched(monkeypatch, charts, "grouped", side_effect=lambda rows, key: [
+        (k, [r for r in rows if key(r) == k]) for k in dict.fromkeys(map(key, rows))])
+
+
+@pytest.fixture(autouse=True)
+def format_count(monkeypatch):
+    return patched(monkeypatch, charts, "format_count", side_effect=lambda size: f"<{size}>")
 
 
 def measurement(device="GPU", size=1 << 14, kernel_ms=1.0):
@@ -68,8 +81,10 @@ def test_one_device_shows_the_kernel_with_and_without_transfers(figure):
                                 ("kernel and transfers", [(1 << 14, 4 / 3), (1 << 16, 1.0)])]
 
 
-def test_several_devices_show_the_kernel_on_each(figure):
-    charts.plot([measurement(), measurement("Simulator", 8, 8.0)])
+def test_several_devices_show_the_kernel_on_each(figure, grouped):
+    rows = [measurement(), measurement("Simulator", 8, 8.0)]
+    charts.plot(rows)
+    assert grouped.call_args.args[0] == rows and grouped.call_args.args[1](rows[1]) == "Simulator"
     durations, speedups = charts_of(figure)
     assert curves(durations) == [("GPU", [(1 << 14, 1.0)]), ("Simulator", [(8, 8.0)]),
                                  ("NumPy (CPU)", [(8, 4.0), (1 << 14, 4.0)])]
@@ -131,7 +146,7 @@ def test_both_axes_are_logarithmic_with_a_grid_line_per_size(figure):
 def test_small_or_other_sizes_are_written_out(figure, sizes):
     charts.plot([measurement(size=size) for size in sizes])
     durations, _ = charts_of(figure)
-    labels = [f"{size:,}" for size in sizes]
+    labels = [f"<{size}>" for size in sizes]
     durations.set_xticks.assert_called_once_with(list(sizes), labels)
 
 
