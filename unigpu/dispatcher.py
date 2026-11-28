@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import functools
 from abc import ABC, abstractmethod
-from typing import Any, Callable, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Sequence, Tuple, Union
 
 from .compiler import types as T
 from .compiler.signatures import Signature, parse_signatures
@@ -239,13 +239,9 @@ def jit(func_or_sig: Union[Callable[..., Any], SignatureLike] = None, device: bo
     :raises TypeError: for an unknown option.
     """
     jit_options = JitSettings.from_kwargs(options)
-
-    def decorate(function: Callable[..., Any], signatures: SignatureLike = None):
-        cls = JitDeviceFunction if device else JitKernel
-        return cls(function, jit_options, signatures)
-
+    realization = JitDeviceFunction if device else JitKernel
     if callable(func_or_sig):
-        return decorate(func_or_sig)
-    signatures: Optional[SignatureLike] = func_or_sig
+        return realization(func_or_sig, jit_options)
+    signatures: SignatureLike = func_or_sig
     parse_signatures(signatures)  # immediate error if the signature is malformed
-    return lambda function: decorate(function, signatures)
+    return lambda function: realization(function, jit_options, signatures)
