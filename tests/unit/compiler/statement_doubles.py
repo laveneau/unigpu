@@ -1,10 +1,12 @@
-"""Test doubles of the unit tests of the statement visitors."""
+"""Test doubles of the unit tests of the statement visitors and of the translation of the
+functions."""
 
 import ast
 from contextlib import contextmanager
 
 from unigpu.compiler.context import FunctionContext, PassState
 from unigpu.compiler.dialects.base import Dialect
+from unigpu.compiler.naming import UniqueNames
 from unigpu.compiler.scope import Scope
 from unigpu.compiler.source import FunctionSource
 from unigpu.compiler.translators import Expressions, Statements
@@ -28,6 +30,14 @@ def context(log, **attributes):
     ctx.dialect.ctype.side_effect = str
     ctx.temporary.side_effect = lambda prefix="_ug_t": f"{prefix}0"
     return ctx
+
+
+def pass_state(assigned=(), changed=False):
+    """Mock of the state of a pass, whose lists and sets are real."""
+    return mock_of(PassState, writer=mock_of(CodeWriter), declarations=[], helpers=[],
+                   callees=[], names=mock_of(UniqueNames), changed=changed,
+                   assigned=set(assigned), loop_depth=0, uses_dynamic_shared=False,
+                   uses_sync_counter=False)
 
 
 def writer(log):

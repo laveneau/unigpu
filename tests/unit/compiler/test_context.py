@@ -10,24 +10,16 @@ from unigpu.compiler.context import (DeviceFunctionContext, FunctionContext, Inf
                                      KernelContext, PassState)
 from unigpu.compiler.dialects.base import Dialect
 from unigpu.compiler.intrinsics import IntrinsicRegistry
-from unigpu.compiler.naming import UniqueNames
 from unigpu.compiler.program import Program
 from unigpu.compiler.scope import Scope
 from unigpu.compiler.source import FunctionSource
-from unigpu.compiler.writer import CodeWriter
 from unigpu.errors import TranslationError
 
 from ..mocks import mock_of, patched, realizes
+from .statement_doubles import pass_state
 from .value_doubles import FLOAT32, INT32, INT64, expression
 
 NODE = ast.Pass()
-
-
-def pass_state(assigned=()):
-    """Mock of the state of a pass, whose lists and sets are real."""
-    return mock_of(PassState, writer=mock_of(CodeWriter), declarations=[], helpers=[],
-                   callees=[], names=mock_of(UniqueNames), changed=False, assigned=set(assigned),
-                   loop_depth=0)
 
 
 @pytest.fixture(autouse=True)
