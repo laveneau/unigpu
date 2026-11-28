@@ -133,7 +133,7 @@ ProgramBuilder ──► specialized device functions, constants, helper functio
 ## DRY: what is written only once
 
 * the **semantics of atomics** (`lang/stubs.py`, `ATOMIC_UPDATES` table) for
-  the simulator, and the **compare-and-swap loop** (`Dialect.atomic_update_helper`)
+  the simulator, and the **compare-and-swap loop** (`CasAtomics.update_helper`)
   for every emulated operation in OpenCL and Metal;
 * the **calling convention** of translated kernels (`ParamSlot`);
 * the **launch algorithm** of the translated backends (`TranslatingDriver.launch`);

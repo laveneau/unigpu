@@ -3,7 +3,7 @@
 The translator only knows :class:`Dialect`. Each target language (OpenCL C,
 Metal Shading Language) provides its syntax by implementing the abstract
 methods; everything they share (literals, index formulas, compare-and-swap
-loops of the atomics...) is written only once, here.
+...) is written only once, here.
 """
 
 from __future__ import annotations
@@ -18,12 +18,8 @@ from .. import types as T
 from ..interface import (DriverSlot, KernelInterface, KernelParameter, ParameterLayout, ParamSlot,
                          SlotKind)
 from ..text import strip_parens
-
-_CTYPES: Mapping[str, str] = {
-    "bool": "bool", "int8": "char", "int16": "short", "int32": "int", "int64": "long",
-    "uint8": "uchar", "uint16": "ushort", "uint32": "uint", "uint64": "ulong",
-    "float16": "half", "float32": "float", "float64": "double",
-}
+from .atomics import AtomicSyntax
+from .scalars import c_name
 
 #: C name of the hidden variable used by ``syncthreads_count``.
 SYNC_COUNTER = "_ug_sync_counter"
@@ -32,9 +28,6 @@ DYNAMIC_SHARED = "_ug_dynamic_shared"
 DYNAMIC_SHARED_BYTES = "_ug_dynamic_shared_bytes"
 #: C name of the helper function of ``syncthreads_count``.
 SYNC_COUNT_HELPER = "_ug_syncthreads_count"
-
-#: Types supported by the atomics of the translated backends.
-ATOMIC_TYPES = (T.INT32, T.UINT32, T.FLOAT32)
 
 _AXES = "xyz"
 
@@ -51,8 +44,8 @@ class Dialect(ABC):
     supports_printf = True
     #: Memory space qualifier of each :class:`~unigpu.compiler.types.MemorySpace`.
     qualifiers: ClassVar[Mapping[T.MemorySpace, str]] = {}
-    #: Name of the native atomic function (32-bit integers) of each operation.
-    native_atomics: ClassVar[Mapping[str, str]] = {}
+    #: Atomic operations of the language.
+    atomics: ClassVar[AtomicSyntax]
     #: Type of a Python float.
     default_float: T.ScalarType
 
@@ -73,7 +66,7 @@ class Dialect(ABC):
         if ty == T.FLOAT64 and not self.supports_float64:
             raise TranslationError(f"the {self.name} backend does not support float64 "
                                    "(double precision): use float32")
-        return _CTYPES[ty.name]
+        return c_name(ty)
 
     def storage_ctype(self, ty: T.ScalarType) -> str:
         """C name of the element type of an array."""
@@ -257,37 +250,6 @@ class Dialect(ABC):
     def dynamic_shared_view(self, cty: str) -> str:
         """Typed pointer to the dynamic shared memory."""
         return f"(({self.qualified(T.MemorySpace.SHARED, cty)}*){DYNAMIC_SHARED})"
-
-    # -- atomics --------------------------------------------------------------------
-    def atomic_native(self, op: str, space: T.MemorySpace, ty: T.ScalarType,
-                      address: str, value: str) -> Optional[str]:
-        """Native atomic call, or ``None`` if the operation must be emulated."""
-        function = self.native_atomics.get(op)
-        if function is None or ty not in (T.INT32, T.UINT32):
-            return None
-        return self._native_atomic_call(function, space, ty, address, value)
-
-    @abstractmethod
-    def _native_atomic_call(self, function: str, space: T.MemorySpace, ty: T.ScalarType,
-                            address: str, value: str) -> str:
-        """Call of a native atomic function."""
-
-    def atomic_update_helper(self, name: str, update: str, space: T.MemorySpace,
-                             ty: T.ScalarType) -> str:
-        """Helper function performing ``*p = update(old, v)`` with compare-and-swap.
-
-        ``update`` is a C expression of ``old`` and ``v``.
-        """
-        cty = self.ctype(ty)
-        return self._cas_loop(name, cty, space, f"({cty})({update})")
-
-    @abstractmethod
-    def _cas_loop(self, name: str, cty: str, space: T.MemorySpace, new_value: str) -> str:
-        """32-bit compare-and-swap loop (code of the helper function)."""
-
-    @abstractmethod
-    def atomic_cas_helper(self, name: str, space: T.MemorySpace, ty: T.ScalarType) -> str:
-        """Helper function ``name(p, expected, value)`` (semantics of ``atomicCAS``)."""
 
     # -- divers -----------------------------------------------------------------------
     @abstractmethod

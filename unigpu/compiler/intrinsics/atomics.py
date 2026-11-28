@@ -12,7 +12,7 @@ from typing import Mapping
 
 from ... import lang
 from .. import types as T
-from ..dialects.base import ATOMIC_TYPES
+from ..dialects.atomics import ATOMIC_TYPES, ElementAddress
 from ..values import ArrayValue, CExpression, Value
 from .registry import CallSite, Intrinsic, IntrinsicRegistry
 
@@ -77,12 +77,12 @@ class AtomicOperation(Intrinsic):
         ctx, dialect = site.ctx, site.ctx.dialect
         address = _address(site, array)
         value = ctx.coerce(site.scalar(2), array.dtype)
-        native = dialect.atomic_native(op, array.space, array.dtype, address, value)
+        native = dialect.atomics.native(op, ElementAddress(address, array.aty), value)
         if native is not None:
             return CExpression(native, array.dtype)
         name = _helper_name(op, array)
-        ctx.require_helper(name, dialect.atomic_update_helper(
-            name, UPDATE_EXPRESSIONS[op], array.space, array.dtype))
+        ctx.require_helper(name, dialect.atomics.update_helper(name, UPDATE_EXPRESSIONS[op],
+                                                               array.aty))
         return CExpression(f"{name}({address}, {value})", array.dtype)
 
 
@@ -97,7 +97,7 @@ class AtomicCompareAndSwap(Intrinsic):
         expected = ctx.coerce(site.scalar(2), array.dtype)
         value = ctx.coerce(site.scalar(3), array.dtype)
         name = _helper_name("cas", array)
-        ctx.require_helper(name, ctx.dialect.atomic_cas_helper(name, array.space, array.dtype))
+        ctx.require_helper(name, ctx.dialect.atomics.cas_helper(name, array.aty))
         return CExpression(f"{name}({address}, {expected}, {value})", array.dtype)
 
 

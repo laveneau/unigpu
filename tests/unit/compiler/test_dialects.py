@@ -5,9 +5,14 @@ import pytest
 
 from unigpu.compiler import types as T
 from unigpu.compiler.dialects import DIALECTS, MetalDialect, OpenCLDialect
+from unigpu.compiler.dialects.atomics import AtomicSyntax, AtomicTarget, ElementAddress
+from unigpu.compiler.dialects.metal import MetalAtomics
+from unigpu.compiler.dialects.opencl import OpenCLAtomics
 from unigpu.compiler.interface import CParameter, SlotKind
 from unigpu.errors import TranslationError
 from unigpu.lang.runtime import Geometry
+
+from ..mocks import realizes
 
 OCL, MTL = OpenCLDialect(T.FLOAT64), MetalDialect()
 
@@ -114,16 +119,23 @@ def test_memory_declarations():
 
 
 def test_atomics():
-    g = T.MemorySpace.GLOBAL
-    assert OCL.atomic_native("add", g, T.INT32, "&a[0]", "1") == "atomic_add(&a[0], 1)"
-    assert OCL.atomic_native("add", g, T.FLOAT32, "&a[0]", "1") is None
-    assert OCL.atomic_native("inc", g, T.UINT32, "&a[0]", "1") is None
-    assert MTL.atomic_native("max", T.MemorySpace.SHARED, T.UINT32, "&a[0]", "v") == \
+    g = T.ContiguousArrayType(T.INT32, 1)
+    u, f = (T.ContiguousArrayType(ty, 1) for ty in (T.UINT32, T.FLOAT32))
+    shared_u = T.ContiguousArrayType(T.UINT32, 1, T.MemorySpace.SHARED)
+    assert OCL.atomics.native("add", ElementAddress("&a[0]", g), "1") == "atomic_add(&a[0], 1)"
+    assert OCL.atomics.native("add", ElementAddress("&a[0]", f), "1") is None
+    assert OCL.atomics.native("inc", ElementAddress("&a[0]", u), "1") is None
+    assert MTL.atomics.native("max", ElementAddress("&a[0]", shared_u), "v") == \
         "atomic_fetch_max_explicit((threadgroup atomic_uint*)&a[0], v, memory_order_relaxed)"
-    assert "atomic_cmpxchg" in OCL.atomic_update_helper("h", "old + v", g, T.FLOAT32)
-    assert "as_type<float>" in MTL.atomic_update_helper("h", "old + v", g, T.FLOAT32)
-    assert "as_int(atomic_cmpxchg" in OCL.atomic_cas_helper("c", g, T.INT32)
-    assert "atomic_compare_exchange_weak_explicit" in MTL.atomic_cas_helper("c", g, T.FLOAT32)
+    assert "atomic_cmpxchg" in OCL.atomics.update_helper("h", "old + v", f)
+    assert "as_type<float>" in MTL.atomics.update_helper("h", "old + v", f)
+    assert "as_int(atomic_cmpxchg" in OCL.atomics.cas_helper("c", g)
+    assert "atomic_compare_exchange_weak_explicit" in MTL.atomics.cas_helper("c", f)
+
+
+def test_the_atomics_realize_their_interfaces():
+    assert realizes(ElementAddress, AtomicTarget)
+    assert realizes(OpenCLAtomics, AtomicSyntax) and realizes(MetalAtomics, AtomicSyntax)
 
 
 def test_printf_and_math():
