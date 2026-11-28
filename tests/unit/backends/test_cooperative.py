@@ -13,8 +13,12 @@ from unigpu.backends.sim.cooperative import (
 )
 from unigpu.backends.sim.executor import SequentialBlock, ThreadedBlock
 from unigpu.backends.sim.provider import grid_executor
+from unigpu.compiler.source import SourceReader
 from unigpu.core.launch import LaunchParameters
+from unigpu.errors import UnigpuError
 from unigpu.lang import stubs
+
+from ..mocks import function_of
 
 BLOCK = 8
 
@@ -149,6 +153,14 @@ def test_kernels_without_source_fall_back_to_threads():
     with pytest.raises(CooperativeUnavailableError):
         CooperativeCompiler().compile(namespace["k"])
     assert isinstance(grid_executor().plan(namespace["k"])[1], ThreadedBlock)
+
+
+def test_a_source_that_cannot_be_read_falls_back():
+    sources = function_of(SourceReader)
+    sources.side_effect = UnigpuError("source not found")
+    with pytest.raises(CooperativeUnavailableError, match="source not found"):
+        CooperativeCompiler(sources).compile(reverse_kernel)
+    sources.assert_called_once_with(reverse_kernel)
 
 
 def test_unresolvable_barriers_fall_back():

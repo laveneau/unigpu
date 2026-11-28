@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import ast
 import copy
+import functools
 import inspect
 import weakref
 from abc import ABC, abstractmethod
@@ -26,7 +27,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 from ... import lang
-from ...compiler.source import FunctionSource, ParsedSource, TreeRewriter
+from ...compiler.source import FunctionSource, ParsedSource, SourceReader, TreeRewriter
 from ...errors import DivergentBarrierError, UnigpuError
 from ...lang.runtime import activated
 from ...lang.stubs import check_predicate
@@ -150,43 +151,48 @@ class BarrierCompiler(ABC):
 
 
 class CooperativeCompiler(BarrierCompiler):
-    """Build (and cache) the generator version of kernels with barriers."""
+    """Build (and cache) the generator version of kernels with barriers.
 
-    def __init__(self) -> None:
+    :param sources: reading of the source of a function.
+    """
+
+    def __init__(self, sources: SourceReader = ParsedSource) -> None:
+        self._sources = sources
         self._cache: weakref.WeakKeyDictionary[Callable, Callable] = \
             weakref.WeakKeyDictionary()
         self._in_progress: Set[int] = set()
 
     def compile(self, py_func: Callable[..., Any]) -> Callable[..., Any]:
         cached = self._cache.get(py_func)
-        if cached is not None:
-            return cached
+        if cached is None:
+            cached = self._cache[py_func] = self._built_once(py_func)
+        return cached
+
+    def _built_once(self, py_func: Callable[..., Any]) -> Callable[..., Any]:
+        """Generator version of ``py_func``, refusing a recursion."""
         if id(py_func) in self._in_progress:
             raise CooperativeUnavailableError("recursion between functions with barriers")
         self._in_progress.add(id(py_func))
         try:
-            generator = self._build(py_func)
+            return self._build(py_func)
         finally:
             self._in_progress.discard(id(py_func))
-        self._cache[py_func] = generator
-        return generator
 
     def _build(self, py_func: Callable[..., Any]) -> Callable[..., Any]:
-        try:
-            source = ParsedSource(py_func)
-        except UnigpuError as error:
-            raise CooperativeUnavailableError(str(error)) from None
-        namespace: Dict[str, Any] = dict(source.environment)
-        namespace[REQUEST_FUNCTION] = barrier_request
-        rewriter = BarrierRewriter(source, lambda target: self._device_generator(target,
-                                                                                  namespace))
-        try:
-            generator = source.rebuild(rewriter.visit(copy.deepcopy(source.tree)), namespace)
-        except SyntaxError as error:  # yield forbidden here (comprehension...)
-            raise CooperativeUnavailableError(str(error)) from None
+        source = self._source_of(py_func)
+        namespace: Dict[str, Any] = {**source.environment, REQUEST_FUNCTION: barrier_request}
+        rewriter = BarrierRewriter(source, functools.partial(self._device_generator,
+                                                             namespace=namespace))
+        generator = _rebuilt(source, rewriter.visit(copy.deepcopy(source.tree)), namespace)
         if not inspect.isgeneratorfunction(generator):
             raise CooperativeUnavailableError("barrier not found in the source")
         return generator
+
+    def _source_of(self, py_func: Callable[..., Any]) -> FunctionSource:
+        try:
+            return self._sources(py_func)
+        except UnigpuError as error:
+            raise CooperativeUnavailableError(str(error)) from None
 
     def _device_generator(self, target: Any, namespace: Dict[str, Any]) -> Optional[str]:
         """Name of the generator version of a device function with barriers (else ``None``)."""
@@ -197,27 +203,49 @@ class CooperativeCompiler(BarrierCompiler):
         return name
 
 
+def _rebuilt(source: FunctionSource, tree: Any,
+             namespace: Dict[str, Any]) -> Callable[..., Any]:
+    """Function of the rewritten ``tree``.
+
+    :raises CooperativeUnavailableError: where ``yield`` is forbidden (comprehension...).
+    """
+    try:
+        return source.rebuild(tree, namespace)
+    except SyntaxError as error:
+        raise CooperativeUnavailableError(str(error)) from None
+
+
+#: A thread of a block: its runtime, its generator and what it sends or receives.
+_Thread = Tuple[ThreadRuntime, Any, Any]
+
+
 class CooperativeBlock(BlockStrategy):
     """Run the threads of a block in steps, from one barrier to the next."""
 
     def run(self, kernel: Callable[..., Any], args: Sequence[Any],
             runtimes: Sequence[ThreadRuntime]) -> None:
         """Run the generator version ``kernel`` for each thread of the block."""
-        threads = len(runtimes)
-        pending: List[Tuple[ThreadRuntime, Any, Optional[int]]] = [
-            (runtime, kernel(*args), None) for runtime in runtimes]
+        pending: List[_Thread] = [(runtime, kernel(*args), None) for runtime in runtimes]
         while pending:
-            waiting = []
-            for runtime, generator, reply in pending:
-                request = self._advance(runtime, generator, reply)
-                if request is not None:
-                    waiting.append((runtime, generator, request))
-            if not waiting:
-                return
-            self._check_convergence([request for _, _, request in waiting])
-            count = sum(request.contribution for _, _, request in waiting)
-            pending = [(runtime, generator, request.reply(count, threads))
-                       for runtime, generator, request in waiting]
+            pending = self._released(self._advanced(pending), len(runtimes))
+
+    def _advanced(self, pending: Sequence[_Thread]) -> List[_Thread]:
+        """The threads stopped at a barrier, with their request, after their next step."""
+        waiting = []
+        for runtime, generator, reply in pending:
+            request = self._advance(runtime, generator, reply)
+            if request is not None:
+                waiting.append((runtime, generator, request))
+        return waiting
+
+    def _released(self, waiting: Sequence[_Thread], threads: int) -> List[_Thread]:
+        """The threads waiting at a barrier, with its reply."""
+        if not waiting:
+            return []
+        self._check_convergence([request for _, _, request in waiting])
+        count = sum(request.contribution for _, _, request in waiting)
+        return [(runtime, generator, request.reply(count, threads))
+                for runtime, generator, request in waiting]
 
     @staticmethod
     def _advance(runtime: ThreadRuntime, generator: Any,
