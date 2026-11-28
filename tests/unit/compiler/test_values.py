@@ -1,4 +1,5 @@
-"""The values of the translator alone: expressions, arrays, tuples, Python objects."""
+"""The values of the translator alone: expressions, arrays, tuples, Python objects (unit: the
+types are mocked)."""
 
 from unigpu.compiler import types as T
 from unigpu.compiler.values import (ArrayValue, CExpression, CompileTimeObject, Expr,
@@ -6,8 +7,9 @@ from unigpu.compiler.values import (ArrayValue, CExpression, CompileTimeObject, 
                                     VoidCall, VoidValue)
 
 from ..mocks import realizes
+from .value_doubles import FLOAT32, INT32, array_type
 
-SHARED = T.ContiguousArrayType(T.FLOAT32, 2, T.MemorySpace.SHARED)
+SHARED = array_type(FLOAT32, 2, T.MemorySpace.SHARED)
 
 
 def test_each_value_realizes_its_interface():
@@ -22,11 +24,11 @@ def test_a_call_without_value_is_only_code():
 
 
 def test_an_expression_with_a_python_value_is_constant():
-    one = CExpression("1", T.INT32, const=1)
+    one = CExpression("1", INT32, const=1)
     assert one.is_const and not one.weak and not one.lvalue
 
 
 def test_an_array_reads_its_dimensions_type_and_space_from_its_type():
     array = PointerArray("tile", SHARED)
-    assert (array.ndim, array.dtype, array.space) == (2, T.FLOAT32, T.MemorySpace.SHARED)
+    assert (array.ndim, array.dtype, array.space) == (2, FLOAT32, T.MemorySpace.SHARED)
     assert array.shape == ()

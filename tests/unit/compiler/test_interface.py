@@ -1,13 +1,14 @@
-"""The binary interface between the generated code and the drivers, alone."""
+"""The binary interface between the generated code and the drivers, alone (unit: the types are
+mocked)."""
 
 import pytest
 
-from unigpu.compiler import types as T
 from unigpu.compiler.interface import (CParameter, DriverSlot, KernelInterface, KernelParameter,
                                        ParameterLayout, ParamSlot, ProgramSource, SlotKind,
                                        TranslatedProgram)
 
 from ..mocks import realizes
+from .value_doubles import FLOAT32, INT32, array_type
 
 
 def test_each_description_realizes_its_interface():
@@ -31,10 +32,10 @@ def test_a_program_reads_as_its_source():
 
 
 def test_a_parameter_gives_its_scalar_or_array_type():
-    array = T.ContiguousArrayType(T.FLOAT32, 1)
-    assert CParameter(SlotKind.SHAPE, "n", T.INT32).scalar_type == T.INT32
+    array = array_type(FLOAT32)
+    assert CParameter(SlotKind.SHAPE, "n", INT32).scalar_type == INT32
     assert CParameter(SlotKind.BUFFER, "a", array).array_type == array
     with pytest.raises(TypeError, match="a is not a scalar parameter"):
         CParameter(SlotKind.BUFFER, "a", array).scalar_type
     with pytest.raises(TypeError, match="n is not an array parameter"):
-        CParameter(SlotKind.SHAPE, "n", T.INT32).array_type
+        CParameter(SlotKind.SHAPE, "n", INT32).array_type
