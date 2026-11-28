@@ -72,3 +72,13 @@ def test_arrays_of_another_driver_are_refused(driver):
 def test_inspect_gives_the_python_source(driver):
     source = driver.inspect(mock_of(KernelSpec, py_func=kernel_function), [])
     assert source.startswith("def kernel_function(a, n):")
+
+
+def test_a_buffer_writes_reads_and_copies_its_bytes():
+    stream = mock_of(SimStream)
+    source, target = SimBuffer(4), SimBuffer(4)
+    source.write(np.array([1, 2], np.uint8), stream)
+    target.copy_from(source, stream)
+    out = np.empty(3, np.uint8)
+    target.read(out, stream)
+    assert out.tolist() == [1, 2, 0]
