@@ -67,6 +67,17 @@ tests:
     - python -m unigpu.selftest sim
     - pytest -q
 
+# Unit tests alone (docs/architecture.md): each class tested with its
+# collaborators mocked covers 100 % of the lines and branches, without any
+# optional dependency.
+unit-coverage:
+  stage: test
+  image: python:3.12
+  before_script:
+    - pip install -q -e . pytest pytest-cov
+  script:
+    - pytest -q tests/unit --cov=unigpu --cov-branch --cov-report=term-missing:skip-covered --cov-fail-under=100
+
 # Every kernel of the project compiled to PTX by numba-cuda's real compiler
 # (NVVM, shipped in the pip wheels), for a T4 (sm_75), without a GPU
 # (tests/tools/check_cuda_ptx.py): with CUDA 12 (cuda option) and CUDA 13
