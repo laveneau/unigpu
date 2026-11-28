@@ -100,6 +100,17 @@ class Platform(ABC):
     :param description: name, vendor and version of the platform.
     """
 
+    #: backend name.
+    backend: str
+    #: rank of the platform within its backend.
+    index: int
+    #: name of the platform.
+    name: str
+    #: vendor of the platform.
+    vendor: str
+    #: version of the platform.
+    version: str
+
     def __init__(self, backend: str, index: int, description: Tuple[str, str, str]):
         self.backend = backend
         self.index = index

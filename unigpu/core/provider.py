@@ -26,6 +26,8 @@ class PlatformProvider(ABC):
     backend = "?"
     #: Readable description.
     label = "?"
+    #: Why the backend exposes no platform (``None``: it is available).
+    unavailable_reason: Optional[str]
 
     def __init__(self) -> None:
         self._platforms: Optional[List[Platform]] = None
