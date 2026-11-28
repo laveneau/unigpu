@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import ast
-from typing import Optional, Tuple
+from typing import TYPE_CHECKING, Optional, Tuple
 
 import numpy as np
 
@@ -13,6 +13,9 @@ from ..dialects.base import DYNAMIC_SHARED_BYTES
 from ..naming import c_identifier
 from ..values import ArrayValue, CExpression, PointerArray, StaticValue, Value
 from .registry import CallSite, Intrinsic, IntrinsicRegistry
+
+if TYPE_CHECKING:  # pragma: no cover
+    from ..context import FunctionContext
 
 
 def _argument(site: CallSite, position: int, keyword: str) -> Optional[ast.expr]:
@@ -36,15 +39,8 @@ class ArrayDeclaration(Intrinsic):
         self.space = space
 
     def lower(self, site: CallSite) -> Value:
-        unknown = set(site.keyword_args()) - self._ALLOWED_KEYWORDS
-        if unknown:
-            raise site.error(f"{site.name}(): unknown argument(s) {sorted(unknown)}")
-        shape_node = _argument(site, 0, "shape")
-        dtype_node = _argument(site, 1, "dtype")
-        if shape_node is None or dtype_node is None:
-            raise site.error(f"{site.name}(shape, dtype) expects a shape and a type")
-        dtype = T.storage_type(site.expressions.dtype(dtype_node))
-        shape = self._shape(site, shape_node)
+        self._check_keywords(site)
+        dtype, shape = self._type_and_shape(site)
         if self.space is T.MemorySpace.SHARED:
             site.ctx.require_kernel("shared.array()", site.node)
             if shape == (0,):
@@ -52,6 +48,23 @@ class ArrayDeclaration(Intrinsic):
         if any(extent <= 0 for extent in shape):
             raise site.error(f"{site.name}(): the dimensions must be positive: {shape}")
         return self._static(site, dtype, shape)
+
+    def _check_keywords(self, site: CallSite) -> None:
+        """:raises TranslationError: for an unknown keyword argument."""
+        unknown = set(site.keyword_args()) - self._ALLOWED_KEYWORDS
+        if unknown:
+            raise site.error(f"{site.name}(): unknown argument(s) {sorted(unknown)}")
+
+    def _type_and_shape(self, site: CallSite) -> Tuple[T.ScalarType, Tuple[int, ...]]:
+        """Type of the elements and shape of the array declared.
+
+        :raises TranslationError: if one of them is missing.
+        """
+        shape_node = _argument(site, 0, "shape")
+        dtype_node = _argument(site, 1, "dtype")
+        if shape_node is None or dtype_node is None:
+            raise site.error(f"{site.name}(shape, dtype) expects a shape and a type")
+        return T.storage_type(site.expressions.dtype(dtype_node)), self._shape(site, shape_node)
 
     @staticmethod
     def _shape(site: CallSite, node: ast.expr) -> Tuple[int, ...]:
@@ -62,16 +75,20 @@ class ArrayDeclaration(Intrinsic):
 
     def _static(self, site: CallSite, dtype: T.ScalarType, shape: Tuple[int, ...]) -> ArrayValue:
         ctx = site.ctx
-        hint = ctx.state.binding_hint
-        name = ctx.state.names.unique(c_identifier(hint) if hint else f"_ug_{self.space.value}")
-        size = int(np.prod(shape))
+        name = self._unique_name(ctx)
         cty = ctx.dialect.storage_ctype(dtype)
         declare = (ctx.dialect.shared_declaration if self.space is T.MemorySpace.SHARED
                    else ctx.dialect.local_declaration)
         described = shape[0] if len(shape) == 1 else shape
-        ctx.declare(f"{declare(cty, name, size)}  // {self.space.value}.array({described})")
+        ctx.declare(f"{declare(cty, name, int(np.prod(shape)))}  "
+                    f"// {self.space.value}.array({described})")
         extents = tuple(CExpression(str(s), T.INT32, const=s) for s in shape)
         return PointerArray(name, T.ContiguousArrayType(dtype, len(shape), self.space), extents)
+
+    def _unique_name(self, ctx: FunctionContext) -> str:
+        """C name of the array: that of its Python variable, if it is assigned to one."""
+        hint = ctx.state.binding_hint
+        return ctx.state.names.unique(c_identifier(hint) if hint else f"_ug_{self.space.value}")
 
     @staticmethod
     def _dynamic(site: CallSite, dtype: T.ScalarType) -> ArrayValue:
