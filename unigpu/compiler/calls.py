@@ -27,7 +27,7 @@ def is_kernel(obj: Any) -> bool:
 
 
 def _name_of(obj: Any) -> str:
-    return getattr(obj, "__qualname__", None) or getattr(obj, "__name__", repr(obj))
+    return str(getattr(obj, "__qualname__", None) or getattr(obj, "__name__", repr(obj)))
 
 
 class CallVisitor(NodeVisitor):
@@ -65,7 +65,7 @@ class CallVisitor(NodeVisitor):
         callee = self._specialized(function, arguments, node)
         if callee not in self.ctx.state.callees:
             self.ctx.state.callees.append(callee)
-        codes = [*self._argument_codes(arguments, callee),
+        codes = [*self._argument_codes(arguments),
                  *self.ctx.dialect.device_geometry_arguments()]
         return _call(callee, codes)
 
@@ -85,16 +85,16 @@ class CallVisitor(NodeVisitor):
             raise self.ctx.error("recursive functions are not supported on GPUs",
                                  node) from None
 
-    def _argument_codes(self, arguments: Sequence[Argument],
-                        callee: TranslatedFunction) -> List[str]:
-        """C arguments of the call: each array is passed with its dimensions."""
+    def _argument_codes(self, arguments: Sequence[Argument]) -> List[str]:
+        """C arguments of the call: each array is passed with its dimensions; the
+        function is specialized for the types of the arguments, which keep their type."""
         codes: List[str] = []
-        for value, ty in zip(arguments, callee.param_types):
+        for value in arguments:
             if isinstance(value, ArrayValue):
                 codes.append(value.ptr)
                 codes.extend(extent.code for extent in value.shape)
             else:
-                codes.append(self.ctx.coerce(value, ty))
+                codes.append(self.ctx.coerce(value, value.ty))
         return codes
 
 
