@@ -1,30 +1,51 @@
 """The code of a kernel and of a device function alone: parameters of the ABI and rendering
-(unit: dialect mocked)."""
+(unit: the dialect, the interfaces, the parameters, the types and the C names are mocked)."""
 
 import pytest
 
-from unigpu.compiler import types as T
+from unigpu.compiler import translated
 from unigpu.compiler.dialects.base import Dialect
-from unigpu.compiler.dialects.names import DYNAMIC_SHARED, DYNAMIC_SHARED_BYTES
-from unigpu.compiler.translated import DeviceFunctionCode, KernelCode, TranslatedFunction
-from unigpu.compiler.interface import CParameter, ParameterLayout, SlotKind
+from unigpu.compiler.interface import KernelInterface, KernelParameter, SlotKind
+from unigpu.compiler.translated import (DYNAMIC_SHARED_PARAMETERS, DeviceFunctionCode,
+                                        KernelCode, TranslatedFunction, shape_name)
 
-from ..mocks import mock_of, realizes
+from ..mocks import mock_of, patched, realizes
+from .value_doubles import FLOAT32, INT32, array_type, patched_types
 
-ARRAY = T.ContiguousArrayType(T.FLOAT32, 2, T.MemorySpace.GLOBAL)
+ARRAY = array_type(FLOAT32, 2)
 
 
-def function(kind, return_type=None, **fields):
-    values = dict(cname="f", param_names=("a", "n"), param_types=(ARRAY, T.INT32),
-                  return_type=return_type, body=["    a[0] = n;"], declarations=[],
-                  local_variables=[], helpers=[])
-    return kind(**{**values, **fields})
+def parameter(kind, cname, ty=None, arg_index=-1, dim=0):
+    return mock_of(KernelParameter, kind=kind, cname=cname, ty=ty, arg_index=arg_index, dim=dim)
+
+
+def fields(param):
+    return param.kind, param.cname, param.ty, param.arg_index, param.dim
+
+
+@pytest.fixture(autouse=True)
+def collaborators(monkeypatch):
+    """The types, the parameters and the C names are mocks; a C name is its Python name."""
+    patched_types(monkeypatch, translated)
+    patched(monkeypatch, translated, "c_identifier", side_effect=lambda name: name)
+    return patched(monkeypatch, translated, "CParameter", side_effect=parameter)
+
+
+def function(kind, return_type=None, **values):
+    defaults = dict(cname="f", param_names=("a", "n"), param_types=(ARRAY, INT32),
+                    return_type=return_type, body=["    a[0] = n;"], declarations=[],
+                    local_variables=[], helpers=[])
+    return kind(**{**defaults, **values})
+
+
+def interface(declarations, prologue=()):
+    return mock_of(KernelInterface, declarations=declarations, slots=(), prologue=prologue)
 
 
 @pytest.fixture
 def dialect():
     dialect = mock_of(Dialect)
-    dialect.ctype.side_effect = lambda ty: {T.INT32: "int", T.FLOAT32: "float"}[ty]
+    dialect.ctype.side_effect = lambda ty: {INT32: "int", FLOAT32: "float"}[ty]
     dialect.pointer_type.return_value = "global float*"
     dialect.device_geometry_parameters.return_value = ["uint3 _ug_tid"]
     dialect.device_signature.side_effect = lambda ty, name, declarations: (
@@ -40,41 +61,43 @@ def test_both_codes_realize_a_translated_function():
     assert realizes(DeviceFunctionCode, TranslatedFunction)
 
 
+def test_the_dimensions_of_an_array_have_their_own_c_names():
+    assert shape_name("a", 1) == "a__shape1"
+
+
 def test_an_array_is_passed_with_its_dimensions_then_the_scalars():
-    assert function(KernelCode).kernel_parameters() == [
-        CParameter(SlotKind.BUFFER, "a", ARRAY, 0),
-        CParameter(SlotKind.SHAPE, "a__shape0", T.INT32, 0, 0),
-        CParameter(SlotKind.SHAPE, "a__shape1", T.INT32, 0, 1),
-        CParameter(SlotKind.SCALAR, "n", T.INT32, 1)]
+    assert [fields(p) for p in function(KernelCode).kernel_parameters()] == [
+        (SlotKind.BUFFER, "a", ARRAY, 0, 0), (SlotKind.SHAPE, "a__shape0", INT32, 0, 0),
+        (SlotKind.SHAPE, "a__shape1", INT32, 0, 1), (SlotKind.SCALAR, "n", INT32, 1, 0)]
+    translated.c_identifier.assert_any_call("a")
 
 
 def test_the_dynamic_shared_memory_comes_last_with_its_size():
     parameters = function(KernelCode, uses_dynamic_shared=True).kernel_parameters()
-    assert parameters[-2:] == [
-        CParameter(SlotKind.DYNAMIC_SHARED, DYNAMIC_SHARED),
-        CParameter(SlotKind.DYNAMIC_SHARED_SIZE, DYNAMIC_SHARED_BYTES, T.INT32)]
+    assert parameters[-2:] == list(DYNAMIC_SHARED_PARAMETERS)
 
 
 def test_a_kernel_starts_with_the_prologue_of_its_interface(dialect):
-    interface = ParameterLayout(("global float* a",), (), ("int i = 0;",))
     kernel = function(KernelCode, uses_sync_counter=True, declarations=["local x;"],
-                      local_variables=[("s", T.FLOAT32)])
-    assert kernel.render(dialect, interface).split("\n") == [
-        "kernel void f(global float* a) {", "    int i = 0;", "    int _ug_sync = 0;",
-        "    local x;", "    float s;", "    a[0] = n;", "}"]
+                      local_variables=[("s", FLOAT32)])
+    assert kernel.render(dialect, interface(("global float* a",), ("int i = 0;",))) \
+        .split("\n") == ["kernel void f(global float* a) {", "    int i = 0;",
+                         "    int _ug_sync = 0;", "    local x;", "    float s;", "    a[0] = n;",
+                         "}"]
 
 
-def test_a_kernel_without_interface_gets_that_of_the_dialect(dialect):
-    dialect.kernel_interface.return_value = ParameterLayout(("int n",), (), ())
-    kernel = function(KernelCode)
-    assert kernel.render(dialect).startswith("kernel void f(int n) {")
-    dialect.kernel_interface.assert_called_once_with(kernel.kernel_parameters())
+def test_a_kernel_without_interface_gets_that_of_the_dialect(collaborators, dialect):
+    dialect.kernel_interface.return_value = interface(("int n",))
+    assert function(KernelCode).render(dialect).startswith("kernel void f(int n) {")
+    (parameters,), _ = dialect.kernel_interface.call_args
+    assert [p.cname for p in parameters] == ["a", "a__shape0", "a__shape1", "n"]
 
 
 def test_a_device_function_receives_the_dimensions_and_the_geometry(dialect):
-    rendered = function(DeviceFunctionCode, return_type=T.INT32).render(dialect)
+    rendered = function(DeviceFunctionCode, return_type=INT32).render(dialect)
     assert rendered.split("\n")[0] == (
         "int f(global float* a, int a__shape0, int a__shape1, int n, uint3 _ug_tid) {")
+    dialect.pointer_type.assert_called_once_with(ARRAY)
 
 
 def test_a_device_function_without_return_value_is_void(dialect):
