@@ -117,18 +117,22 @@ class MetalDialect(Dialect):
                            binding: int) -> Tuple[str, Optional[str]]:
         kind, name = param.kind, param.cname
         if kind is SlotKind.BUFFER:
-            return f"{self.pointer_type(param.ty)} {name} [[buffer({binding})]]", None
+            return f"{self.pointer_type(param.array_type)} {name} [[buffer({binding})]]", None
         if kind is SlotKind.DYNAMIC_SHARED:
             return f"threadgroup uchar* {DYNAMIC_SHARED} [[threadgroup({binding})]]", None
         if kind is SlotKind.SCALAR:
-            # Scalars arrive by constant reference: modifiable local copy.
-            ty = param.ty
-            transfer = "int" if ty.is_bool else self.ctype(ty)
-            source = f"_ug_p_{name}"
-            value = f"({source} != 0)" if ty.is_bool else source
-            return (f"constant {transfer}& {source} [[buffer({binding})]]",
-                    f"{self.ctype(ty)} {name} = {value};")
+            return self._scalar_parameter(param, binding)
         return f"constant int& {name} [[buffer({binding})]]", None
+
+    def _scalar_parameter(self, param: KernelParameter,
+                          binding: int) -> Tuple[str, Optional[str]]:
+        """Scalars arrive by constant reference: modifiable local copy."""
+        ty, name = param.scalar_type, param.cname
+        transfer = "int" if ty.is_bool else self.ctype(ty)
+        source = f"_ug_p_{name}"
+        value = f"({source} != 0)" if ty.is_bool else source
+        return (f"constant {transfer}& {source} [[buffer({binding})]]",
+                f"{self.ctype(ty)} {name} = {value};")
 
     def geometry_parameters(self):
         return [f"uint3 {var} [[{attribute}]]" for var, attribute in _GEOMETRY_VARIABLES.values()]

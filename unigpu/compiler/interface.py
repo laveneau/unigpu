@@ -43,6 +43,26 @@ class KernelParameter(ABC):
     arg_index: int
     dim: int
 
+    @property
+    def scalar_type(self) -> ScalarType:
+        """Type of a scalar parameter (a scalar, a dimension, a size).
+
+        :raises TypeError: if the parameter is not a scalar.
+        """
+        if not isinstance(self.ty, ScalarType):
+            raise TypeError(f"{self.cname} is not a scalar parameter")
+        return self.ty
+
+    @property
+    def array_type(self) -> ArrayType:
+        """Type of an array parameter.
+
+        :raises TypeError: if the parameter is not an array.
+        """
+        if not isinstance(self.ty, ArrayType):
+            raise TypeError(f"{self.cname} is not an array parameter")
+        return self.ty
+
 
 @dataclass(frozen=True)
 class CParameter(KernelParameter):

@@ -93,15 +93,19 @@ class OpenCLDialect(Dialect):
                            binding: int) -> Tuple[str, Optional[str]]:
         kind, name = param.kind, param.cname
         if kind is SlotKind.BUFFER:
-            return f"{self.pointer_type(param.ty)} {name}", None
+            return f"{self.pointer_type(param.array_type)} {name}", None
         if kind is SlotKind.DYNAMIC_SHARED:
             return f"__local uchar* {DYNAMIC_SHARED}", None
-        if kind is SlotKind.SCALAR and param.ty.is_bool:
+        if kind is SlotKind.SCALAR:
+            return self._scalar_parameter(param)
+        return f"int {name}", None
+
+    def _scalar_parameter(self, param: KernelParameter) -> Tuple[str, Optional[str]]:
+        name, ty = param.cname, param.scalar_type
+        if ty.is_bool:
             # bool is forbidden as an OpenCL kernel argument: an int is passed instead.
             return f"int _ug_p_{name}", f"bool {name} = (_ug_p_{name} != 0);"
-        if kind is SlotKind.SCALAR:
-            return f"{self.ctype(param.ty)} {name}", None
-        return f"int {name}", None
+        return f"{self.ctype(ty)} {name}", None
 
     def geometry(self, kind: Geometry, axis: int) -> str:
         return f"((int){_GEOMETRY_FUNCTIONS[kind]}({axis}))"

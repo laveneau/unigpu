@@ -1,5 +1,8 @@
 """The binary interface between the generated code and the drivers, alone."""
 
+import pytest
+
+from unigpu.compiler import types as T
 from unigpu.compiler.interface import (CParameter, DriverSlot, KernelInterface, KernelParameter,
                                        ParameterLayout, ParamSlot, ProgramSource, SlotKind,
                                        TranslatedProgram)
@@ -25,3 +28,13 @@ def test_a_slot_without_argument_nor_type():
 
 def test_a_program_reads_as_its_source():
     assert str(ProgramSource("kernel void k() {}", "k", (), ())) == "kernel void k() {}"
+
+
+def test_a_parameter_gives_its_scalar_or_array_type():
+    array = T.ContiguousArrayType(T.FLOAT32, 1)
+    assert CParameter(SlotKind.SHAPE, "n", T.INT32).scalar_type == T.INT32
+    assert CParameter(SlotKind.BUFFER, "a", array).array_type == array
+    with pytest.raises(TypeError, match="a is not a scalar parameter"):
+        CParameter(SlotKind.BUFFER, "a", array).scalar_type
+    with pytest.raises(TypeError, match="n is not an array parameter"):
+        CParameter(SlotKind.SHAPE, "n", T.INT32).array_type

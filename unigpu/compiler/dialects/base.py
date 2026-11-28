@@ -77,8 +77,8 @@ class Dialect(TypeSpelling, ThreadSyntax):
     @staticmethod
     def _transfer_dtype(param: KernelParameter):
         if param.kind is SlotKind.SCALAR:
-            ty = T.INT32 if param.ty.is_bool else param.ty
-            return ty.np_dtype
+            ty = param.scalar_type
+            return (T.INT32 if ty.is_bool else ty).np_dtype
         if param.kind in (SlotKind.SHAPE, SlotKind.DYNAMIC_SHARED_SIZE):
             return T.INT32.np_dtype
         return None
