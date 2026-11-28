@@ -55,6 +55,8 @@ class ThreadRuntime(KernelRuntime):
     :param atomic_lock: lock shared by every thread of the launch.
     """
 
+    block: BlockState
+
     def __init__(self, geometry: Dict[Geometry, Dim3], block: BlockState,
                  atomic_lock: threading.Lock):
         self._geometry = geometry
