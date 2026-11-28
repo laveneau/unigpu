@@ -15,11 +15,14 @@ The :class:`GridExecutor` receives them, indexed by :class:`Execution`.
 
 from __future__ import annotations
 
+import contextlib
 import enum
+import functools
 import itertools
 import threading
 from abc import ABC, abstractmethod
-from typing import Any, Callable, Dict, Iterator, List, Mapping, Protocol, Sequence, Tuple
+from typing import (Any, Callable, Dict, Iterator, List, Mapping, Optional, Protocol, Sequence,
+                    Tuple)
 
 from ...core.dims import Dim3, Extent3
 from ...core.launch import LaunchConfig
@@ -62,41 +65,57 @@ class ThreadedBlock(BlockStrategy):
 
     def run(self, kernel, args, runtimes) -> None:
         errors: List[BaseException] = []
-
-        def body(runtime: ThreadRuntime) -> None:
-            with activated(runtime):
-                try:
-                    kernel(*args)
-                except BarrierAbortedError:
-                    pass
-                except BaseException as error:
-                    annotate(error, describe_thread(runtime))
-                    errors.append(error)
-                    runtime.block.barrier.abort()
-                finally:
-                    runtime.block.barrier.leave()
-
-        threads = self._spawn(body, runtimes)
+        body = functools.partial(_thread_body, functools.partial(kernel, *args), errors)
+        with _thread_stack(THREAD_STACK_SIZE):
+            threads = [threading.Thread(target=body, args=(r,), daemon=True) for r in runtimes]
+            for thread in threads:
+                thread.start()
         for thread in threads:
             thread.join()
         if errors:
             raise errors[0]
 
-    @staticmethod
-    def _spawn(body, runtimes) -> List[threading.Thread]:
-        previous = threading.stack_size()
+
+def _thread_body(call: Callable[[], Any], errors: List[BaseException],
+                 runtime: ThreadRuntime) -> None:
+    """Run ``call`` as the GPU thread of ``runtime``, recording its error in ``errors``."""
+    with activated(runtime):
         try:
-            threading.stack_size(THREAD_STACK_SIZE)
-        except (ValueError, RuntimeError):  # size imposed by the platform (iOS...)
-            previous = None
-        try:
-            threads = [threading.Thread(target=body, args=(r,), daemon=True) for r in runtimes]
-            for thread in threads:
-                thread.start()
+            call()
+        except BarrierAbortedError:
+            pass
+        except BaseException as error:
+            _record(error, runtime, errors)
         finally:
-            if previous is not None:
-                threading.stack_size(previous)
-        return threads
+            runtime.block.barrier.leave()
+
+
+def _record(error: BaseException, runtime: ThreadRuntime, errors: List[BaseException]) -> None:
+    """Note on ``error`` the thread that raised it, keep it, and release the other threads."""
+    annotate(error, describe_thread(runtime))
+    errors.append(error)
+    runtime.block.barrier.abort()
+
+
+@contextlib.contextmanager
+def _thread_stack(size: int) -> Iterator[None]:
+    """Threads started in this context have a stack of ``size`` bytes, if the platform lets."""
+    previous = _swapped_stack_size(size)
+    try:
+        yield
+    finally:
+        if previous is not None:
+            threading.stack_size(previous)
+
+
+def _swapped_stack_size(size: int) -> Optional[int]:
+    """Set the stack size of the new threads: the previous one, or None if it is imposed."""
+    previous = threading.stack_size()
+    try:
+        threading.stack_size(size)
+    except (ValueError, RuntimeError):  # size imposed by the platform (iOS...)
+        return None
+    return previous
 
 
 class GridRunner(ABC):
