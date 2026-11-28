@@ -80,17 +80,15 @@ def _scalar(name: str) -> T.ScalarType:
 
 
 def _split_arguments(text: str) -> List[str]:
-    parts, depth, current = [], 0, []
-    for char in text:
+    """The arguments of ``text``, split at the commas outside the brackets."""
+    parts, depth, start = [], 0, 0
+    for position, char in enumerate(text):
         depth += (char == "[") - (char == "]")
         if char == "," and depth == 0:
-            parts.append("".join(current))
-            current = []
-        else:
-            current.append(char)
-    if "".join(current).strip():
-        parts.append("".join(current))
-    return parts
+            parts.append(text[start:position])
+            start = position + 1
+    last = text[start:]
+    return [*parts, last] if last.strip() else parts
 
 
 def _argument(text: str) -> ArgType:
@@ -101,11 +99,16 @@ def _argument(text: str) -> ArgType:
     dims = match.group("dims")
     if dims is None:
         return scalar
+    return T.ContiguousArrayType(T.storage_type(scalar), _dimensions(dims))
+
+
+def _dimensions(dims: str) -> int:
+    """Number of dimensions of an array written ``[dims]`` (``:, ::1``...)."""
     axes = dims.split(",")
     if not all(_DIMENSION.match(axis) for axis in axes):
         raise SignatureError(f"malformed array dimensions: [{dims}] "
                              "(use [:], [:, :] or [:, ::1])")
-    return T.ContiguousArrayType(T.storage_type(scalar), len(axes))
+    return len(axes)
 
 
 def parse_signature(text: str) -> Signature:
