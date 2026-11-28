@@ -6,6 +6,7 @@ import ast
 import pytest
 
 from unigpu.compiler import types as T
+from unigpu.compiler.arithmetic import BinaryOperators
 from unigpu.compiler.context import FunctionContext
 from unigpu.compiler.dialects.base import Dialect
 from unigpu.compiler.expressions import ExpressionTranslator
@@ -37,6 +38,13 @@ def literal(value):
 
 def test_the_operator_lowering_realizes_the_operators():
     assert issubclass(OperatorLowering, Operators)
+
+
+def test_the_operator_lowering_delegates_the_binary_operators():
+    binary = mock_of(BinaryOperators)
+    lowering = OperatorLowering(mock_of(FunctionContext, dialect=mock_of(Dialect)), binary)
+    assert lowering.binary("+", literal(1), literal(2)) is binary.lower.return_value
+    binary.lower.assert_called_once_with("+", literal(1), literal(2))
 
 
 @pytest.mark.parametrize("text, method, arguments", [
