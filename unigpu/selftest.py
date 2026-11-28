@@ -41,21 +41,21 @@ BINS = 8
 
 
 @jit
-def _vector_add(a, b, out):
+def vector_add(a, b, out):
     i = grid(1)
     if i < out.size:
         out[i] = a[i] + b[i]
 
 
 @jit
-def _grid_2d(out):
+def grid_2d(out):
     x, y = grid(2)
     if y < out.shape[0] and x < out.shape[1]:
         out[y, x] = y * 100 + x
 
 
 @jit(device=True)
-def _sum_in_block(cache, tid):
+def sum_in_block(cache, tid):
     """Add the values of the block up into ``cache[0]``, by halves."""
     step = BLOCK // 2
     while step > 0:
@@ -66,44 +66,44 @@ def _sum_in_block(cache, tid):
 
 
 @jit
-def _block_sum(a, partial):
+def block_sum(a, partial):
     cache = shared.array(BLOCK, float32)
     tid = threadIdx.x
     i = grid(1)
     cache[tid] = a[i] if i < a.size else 0
     syncthreads()
-    _sum_in_block(cache, tid)
+    sum_in_block(cache, tid)
     if tid == 0:
         partial[grid(1) // BLOCK] = cache[0]
 
 
 @jit
-def _histogram(data, hist):
+def histogram(data, hist):
     for i in range(grid(1), data.size, gridsize(1)):
         atomic.add(hist, data[i], 1)
 
 
 @jit
-def _float_sum(values, total):
+def float_sum(values, total):
     i = grid(1)
     if i < values.size:
         atomic.add(total, 0, values[i])
 
 
 @jit(device=True)
-def _squared(x):
+def squared(x):
     return x * x
 
 
 @jit
-def _device_call(a, out):
+def device_call(a, out):
     i = grid(1)
     if i < a.size:
-        out[i] = _squared(a[i]) + 1
+        out[i] = squared(a[i]) + 1
 
 
 @jit
-def _dynamic_reverse(a, out):
+def dynamic_reverse(a, out):
     buffer = shared.array(0, float32)
     tid = threadIdx.x
     buffer[tid] = a[grid(1)]
@@ -112,7 +112,7 @@ def _dynamic_reverse(a, out):
 
 
 @jit
-def _smooth(a, out):
+def smooth(a, out):
     w = const.array_like(WEIGHTS)
     i = grid(1)
     if 0 < i < a.size - 1:
@@ -120,7 +120,7 @@ def _smooth(a, out):
 
 
 @jit
-def _vote(values, counts):
+def vote(values, counts):
     positive = int(values[grid(1)] > 0)
     total = syncthreads_count(positive)
     if threadIdx.x == 0:
@@ -128,7 +128,7 @@ def _vote(values, counts):
 
 
 @jit
-def _maths(x, out):
+def maths(x, out):
     i = grid(1)
     if i < x.size:
         out[i] = math.sqrt(x[i]) + math.exp(-x[i]) + math.sin(x[i])
@@ -143,14 +143,14 @@ def check_vector_add() -> None:
     """Global index ``grid(1)``, host ↔ device transfers."""
     a, b = _random(1000), _random(1000, seed=8)
     out = api.device_array(1000, np.float32)
-    _vector_add[(1000 + BLOCK - 1) // BLOCK, BLOCK](api.to_device(a), api.to_device(b), out)
+    vector_add[(1000 + BLOCK - 1) // BLOCK, BLOCK](api.to_device(a), api.to_device(b), out)
     np.testing.assert_allclose(out.copy_to_host(), a + b, rtol=1e-6)
 
 
 def check_grid_2d() -> None:
     """Two-dimensional grid and blocks."""
     out = api.device_array((20, 30), np.int32)
-    _grid_2d[(4, 3), (8, 8)](out)
+    grid_2d[(4, 3), (8, 8)](out)
     y, x = np.indices((20, 30))
     np.testing.assert_array_equal(out.copy_to_host(), y * 100 + x)
 
@@ -159,7 +159,7 @@ def check_shared_memory() -> None:
     """Shared memory and ``syncthreads`` (tree reduction)."""
     a = _random(4 * BLOCK)
     partial = api.device_array(4, np.float32)
-    _block_sum[4, BLOCK](api.to_device(a), partial)
+    block_sum[4, BLOCK](api.to_device(a), partial)
     np.testing.assert_allclose(partial.copy_to_host(), a.reshape(4, BLOCK).sum(axis=1),
                                rtol=1e-5)
 
@@ -168,7 +168,7 @@ def check_integer_atomics() -> None:
     """``atomic.add`` on integers (histogram)."""
     data = (np.arange(500) % BINS).astype(np.int32)
     hist = api.to_device(np.zeros(BINS, np.int32))
-    _histogram[2, BLOCK](api.to_device(data), hist)
+    histogram[2, BLOCK](api.to_device(data), hist)
     np.testing.assert_array_equal(hist.copy_to_host(), np.bincount(data, minlength=BINS))
 
 
@@ -176,7 +176,7 @@ def check_float_atomics() -> None:
     """``atomic.add`` on floats."""
     values = _random(300)
     total = api.to_device(np.zeros(1, np.float32))
-    _float_sum[(300 + BLOCK - 1) // BLOCK, BLOCK](api.to_device(values), total)
+    float_sum[(300 + BLOCK - 1) // BLOCK, BLOCK](api.to_device(values), total)
     np.testing.assert_allclose(total.copy_to_host()[0], values.sum(), rtol=1e-4)
 
 
@@ -184,7 +184,7 @@ def check_device_function() -> None:
     """Call of a ``@jit(device=True)`` function."""
     a = _random(200)
     out = api.device_array_like(a)
-    _device_call[(200 + BLOCK - 1) // BLOCK, BLOCK](api.to_device(a), out)
+    device_call[(200 + BLOCK - 1) // BLOCK, BLOCK](api.to_device(a), out)
     np.testing.assert_allclose(out.copy_to_host(), a * a + 1, rtol=1e-6)
 
 
@@ -192,7 +192,7 @@ def check_dynamic_shared_memory() -> None:
     """Dynamic shared memory (4th launch parameter)."""
     a = np.arange(2 * BLOCK, dtype=np.float32)
     out = api.device_array_like(a)
-    _dynamic_reverse[2, BLOCK, 0, BLOCK * 4](api.to_device(a), out)
+    dynamic_reverse[2, BLOCK, 0, BLOCK * 4](api.to_device(a), out)
     np.testing.assert_array_equal(out.copy_to_host(), a.reshape(2, BLOCK)[:, ::-1].ravel())
 
 
@@ -200,7 +200,7 @@ def check_constant_memory() -> None:
     """Constant memory (``const.array_like``)."""
     a = _random(BLOCK)
     out = api.to_device(np.zeros(BLOCK, np.float32))
-    _smooth[1, BLOCK](api.to_device(a), out)
+    smooth[1, BLOCK](api.to_device(a), out)
     expected = 0.25 * a[:-2] + 0.5 * a[1:-1] + 0.25 * a[2:]
     np.testing.assert_allclose(out.copy_to_host()[1:-1], expected, rtol=1e-5)
 
@@ -209,7 +209,7 @@ def check_block_vote() -> None:
     """``syncthreads_count``: block barrier and vote."""
     values = np.where(np.arange(2 * BLOCK) % 3 == 0, 1.0, -1.0).astype(np.float32)
     counts = api.device_array(2, np.int32)
-    _vote[2, BLOCK](api.to_device(values), counts)
+    vote[2, BLOCK](api.to_device(values), counts)
     expected = (values.reshape(2, BLOCK) > 0).sum(axis=1)
     np.testing.assert_array_equal(counts.copy_to_host(), expected)
 
@@ -221,7 +221,7 @@ def check_streams_and_events() -> None:
     a = api.to_device(np.ones(BLOCK, np.float32), stream=stream)
     out = api.device_array(BLOCK, np.float32)
     start.record(stream)
-    _vector_add[1, BLOCK, stream](a, a, out)
+    vector_add[1, BLOCK, stream](a, a, out)
     end.record(stream)
     end.synchronize()
     assert isinstance(start.elapsed_time(end), float)
@@ -232,7 +232,7 @@ def check_math_functions() -> None:
     """Math functions (``math.sqrt``, ``exp``, ``sin``)."""
     x = _random(BLOCK) + 0.1
     out = api.device_array_like(x)
-    _maths[1, BLOCK](api.to_device(x), out)
+    maths[1, BLOCK](api.to_device(x), out)
     np.testing.assert_allclose(out.copy_to_host(), np.sqrt(x) + np.exp(-x) + np.sin(x),
                                rtol=1e-5)
 

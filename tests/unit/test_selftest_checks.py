@@ -61,24 +61,24 @@ def smoothed(memory, a, out):
 
 
 CHECKS = [
-    (selftest.check_vector_add, "_vector_add", (16, 64),
+    (selftest.check_vector_add, "vector_add", (16, 64),
      lambda m, a, b, out: m.write(out, m[a] + m[b])),
-    (selftest.check_grid_2d, "_grid_2d", ((4, 3), (8, 8)),
+    (selftest.check_grid_2d, "grid_2d", ((4, 3), (8, 8)),
      lambda m, out: m.write(out, np.add.outer(np.arange(20) * 100, np.arange(30)))),
-    (selftest.check_shared_memory, "_block_sum", (4, 64),
+    (selftest.check_shared_memory, "block_sum", (4, 64),
      lambda m, a, partial: m.write(partial, m[a].reshape(4, 64).sum(axis=1))),
-    (selftest.check_integer_atomics, "_histogram", (2, 64),
+    (selftest.check_integer_atomics, "histogram", (2, 64),
      lambda m, data, hist: m.write(hist, np.bincount(m[data], minlength=8))),
-    (selftest.check_float_atomics, "_float_sum", (5, 64),
+    (selftest.check_float_atomics, "float_sum", (5, 64),
      lambda m, values, total: m.write(total, [m[values].sum()])),
-    (selftest.check_device_function, "_device_call", (4, 64),
+    (selftest.check_device_function, "device_call", (4, 64),
      lambda m, a, out: m.write(out, m[a] * m[a] + 1)),
-    (selftest.check_dynamic_shared_memory, "_dynamic_reverse", (2, 64, 0, 256),
+    (selftest.check_dynamic_shared_memory, "dynamic_reverse", (2, 64, 0, 256),
      lambda m, a, out: m.write(out, m[a].reshape(2, 64)[:, ::-1].ravel())),
-    (selftest.check_constant_memory, "_smooth", (1, 64), smoothed),
-    (selftest.check_block_vote, "_vote", (2, 64),
+    (selftest.check_constant_memory, "smooth", (1, 64), smoothed),
+    (selftest.check_block_vote, "vote", (2, 64),
      lambda m, values, counts: m.write(counts, (m[values].reshape(2, 64) > 0).sum(axis=1))),
-    (selftest.check_math_functions, "_maths", (1, 64),
+    (selftest.check_math_functions, "maths", (1, 64),
      lambda m, x, out: m.write(out, np.sqrt(m[x]) + np.exp(-m[x]) + np.sin(m[x]))),
 ]
 
@@ -117,7 +117,7 @@ def events(api):
 
 @pytest.fixture
 def doubling(monkeypatch, memory):
-    launched = kernel(monkeypatch, "_vector_add")
+    launched = kernel(monkeypatch, "vector_add")
     launched.__getitem__.return_value.side_effect = \
         lambda a, b, out: memory.write(out, memory[a] + memory[b])
     return launched
@@ -141,6 +141,6 @@ def test_the_events_must_give_a_duration(api, stream, events, doubling):
 
 
 def test_the_stream_must_compute_the_result(monkeypatch, api, stream, events):
-    kernel(monkeypatch, "_vector_add")
+    kernel(monkeypatch, "vector_add")
     with pytest.raises(AssertionError):
         selftest.check_streams_and_events()
