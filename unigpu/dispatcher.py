@@ -35,6 +35,10 @@ class CompiledFunction(ABC):
         :raises TypeError: if no declared signature accepts these arguments.
         """
 
+    @abstractmethod
+    def __call__(self, *args: Any) -> Any:
+        """Call from Python."""
+
 
 class DeviceFunction(CompiledFunction):
     """Function callable from a kernel (``__device__`` in CUDA).

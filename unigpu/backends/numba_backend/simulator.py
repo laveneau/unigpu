@@ -79,7 +79,8 @@ class KernelContextProxy(SimulatorPrimitive):
 
 
 def simulator_objects() -> Dict[int, Any]:
-    objects = {id(getattr(lang, name)): KernelContextProxy(name) for name in lang.PRIMITIVE_NAMES}
+    objects: Dict[int, Any] = {id(getattr(lang, name)): KernelContextProxy(name)
+                               for name in lang.PRIMITIVE_NAMES}
     objects.update({id(getattr(lang, name)): CallableScalarType(getattr(lang, name))
                     for name in lang.DTYPE_NAMES})
     return objects

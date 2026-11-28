@@ -56,7 +56,8 @@ def size_tuple(value: Any) -> Tuple[int, int, int]:
     """Components ``(width, height, depth)`` of an ``MTLSize``."""
     if hasattr(value, "width"):
         return int(value.width), int(value.height), int(value.depth)
-    return tuple(int(getattr(value, field[0])) for field in value._fields_)[:3]
+    width, height, depth = (int(getattr(value, field[0])) for field in value._fields_[:3])
+    return width, height, depth
 
 
 def describe_error(error: Any) -> Optional[str]:

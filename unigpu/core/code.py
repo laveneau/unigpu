@@ -41,7 +41,7 @@ def referenced(function: Callable[..., Any], name: str) -> Any:
     code = function.__code__
     if name in code.co_freevars:
         try:
-            return function.__closure__[code.co_freevars.index(name)].cell_contents
+            return (function.__closure__ or ())[code.co_freevars.index(name)].cell_contents
         except ValueError:  # variable of the enclosing function not assigned yet
             return None
     return function.__globals__.get(name)
