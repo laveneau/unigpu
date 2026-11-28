@@ -36,7 +36,7 @@ def test_promote(a, b, expected):
     (T.BOOL, True, T.BOOL, False, (T.BOOL, False)),
 ])
 def test_unify_with_weak_literals(a, aw, b, bw, expected):
-    assert T.unify(a, aw, b, bw, T.FLOAT64) == expected
+    assert T.unify((a, aw), (b, bw), T.FLOAT64) == expected
 
 
 def test_unify_all():

@@ -115,7 +115,7 @@ class OperatorLowering(Operators):
 
     # -- binary --------------------------------------------------------------------
     def binary(self, op: str, a: Expr, b: Expr) -> Expr:
-        ty, weak = T.unify(a.ty, a.weak, b.ty, b.weak, self.ctx.default_float)
+        ty, weak = T.unify((a.ty, a.weak), (b.ty, b.weak), self.ctx.default_float)
         folded = self._fold(op, a, b, ty, weak)
         if folded is not None:
             return folded
@@ -204,7 +204,7 @@ class OperatorLowering(Operators):
 
     # -- comparisons and logic ----------------------------------------------------------
     def compare(self, op: str, a: Expr, b: Expr) -> Expr:
-        ty, _ = T.unify(a.ty, a.weak, b.ty, b.weak, self.ctx.default_float)
+        ty, _ = T.unify((a.ty, a.weak), (b.ty, b.weak), self.ctx.default_float)
         return CExpression(f"({self.ctx.coerce(a, ty)} {op} {self.ctx.coerce(b, ty)})", T.BOOL)
 
     def conjunction(self, parts: Sequence[Expr], joiner: str = " && ") -> Expr:
@@ -212,7 +212,7 @@ class OperatorLowering(Operators):
         return CExpression(codes[0] if len(codes) == 1 else "(" + joiner.join(codes) + ")", T.BOOL)
 
     def conditional(self, condition: Expr, a: Expr, b: Expr) -> Expr:
-        ty, weak = T.unify(a.ty, a.weak, b.ty, b.weak, self.ctx.default_float)
+        ty, weak = T.unify((a.ty, a.weak), (b.ty, b.weak), self.ctx.default_float)
         if a.ty.is_bool and b.ty.is_bool:
             ty = T.BOOL
         code = f"({condition.code} ? {self.ctx.coerce(a, ty)} : {self.ctx.coerce(b, ty)})"

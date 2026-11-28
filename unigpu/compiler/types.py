@@ -13,6 +13,7 @@ they take the type of the other operand, as in NumPy 2.
 from __future__ import annotations
 
 import enum
+import functools
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, replace
 from typing import Iterable, Tuple
@@ -207,39 +208,47 @@ def promote(a: ScalarType, b: ScalarType) -> ScalarType:
     if a == b:
         return a
     if a.is_float or b.is_float:
-        floats = [t for t in (a, b) if t.is_float]
-        return max(floats, key=lambda t: t.bits)
+        return max((t for t in (a, b) if t.is_float), key=lambda t: t.bits)
     if a.kind is b.kind:
         return a if a.bits >= b.bits else b
+    return _of_both_signedness(a, b)
+
+
+def _of_both_signedness(a: ScalarType, b: ScalarType) -> ScalarType:
+    """Signed integer type holding the values of ``a`` and ``b``, one signed, one not."""
     signed, unsigned = (a, b) if a.is_signed else (b, a)
     if signed.bits > unsigned.bits:
         return signed
     return integer_type(True, min(64, max(32, unsigned.bits * 2)))
 
 
-def unify(a: ScalarType, a_weak: bool, b: ScalarType, b_weak: bool,
-          default_float: ScalarType) -> Tuple[ScalarType, bool]:
+#: A type and its "weakness": a weak value (Python literal) adapts to a strong one.
+Typing = Tuple[ScalarType, bool]
+
+
+def unify(a: Typing, b: Typing, default_float: ScalarType) -> Typing:
     """Type (and "weakness") of the result of an operation between two values.
 
     A weak value (Python literal) adapts to a strong value; a float literal
     combined with a strong integer gives ``default_float``.
     """
-    if a_weak and not b_weak:
-        a, a_weak, b, b_weak = b, b_weak, a, a_weak
+    if a[1] and not b[1]:
+        a, b = b, a
+    (a_ty, a_weak), (b_ty, b_weak) = a, b
     if b_weak and not a_weak:
-        if b.is_float and not a.is_float:
-            return default_float, False
-        if a.is_bool and not b.is_bool:
-            return INT32, False
-        return a, False
-    return promote(a, b), a_weak and b_weak
+        return _adapted(a_ty, b_ty, default_float), False
+    return promote(a_ty, b_ty), a_weak and b_weak
 
 
-def unify_all(typed: Iterable[Tuple[ScalarType, bool]],
-              default_float: ScalarType) -> Tuple[ScalarType, bool]:
+def _adapted(strong: ScalarType, weak: ScalarType, default_float: ScalarType) -> ScalarType:
+    """Type of the result of an operation between a strong and a weak value."""
+    if weak.is_float and not strong.is_float:
+        return default_float
+    if strong.is_bool and not weak.is_bool:
+        return INT32
+    return strong
+
+
+def unify_all(typed: Iterable[Typing], default_float: ScalarType) -> Typing:
     """Unify a sequence of ``(type, weak)`` pairs (at least one element)."""
-    iterator = iter(typed)
-    ty, weak = next(iterator)
-    for other_ty, other_weak in iterator:
-        ty, weak = unify(ty, weak, other_ty, other_weak, default_float)
-    return ty, weak
+    return functools.reduce(lambda first, second: unify(first, second, default_float), typed)

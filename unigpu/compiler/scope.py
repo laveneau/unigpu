@@ -122,7 +122,7 @@ class SymbolTable(Scope):
             return True
         if current.fixed:
             return False
-        new_ty, new_weak = unify(current.ty, current.weak, ty, weak, self._default_float)
+        new_ty, new_weak = unify((current.ty, current.weak), (ty, weak), self._default_float)
         if current.ty.is_bool and ty.is_bool:
             new_ty = current.ty
         if (new_ty, new_weak) == (current.ty, current.weak):

@@ -197,7 +197,7 @@ class TranslationContext(FunctionContext):
         if self.return_type is None:
             merged = (expr.ty, expr.weak)
         else:
-            merged = unify(self.return_type, self._return_weak, expr.ty, expr.weak,
+            merged = unify((self.return_type, self._return_weak), (expr.ty, expr.weak),
                            self.default_float)
         if merged != (self.return_type, self._return_weak):
             self.return_type, self._return_weak = merged
