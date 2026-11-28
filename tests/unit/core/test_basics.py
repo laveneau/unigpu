@@ -1,14 +1,16 @@
-"""Small modules of the core: dimensions, launch, options, report."""
+"""Small modules of the core: dimensions, launch, options, report (unit: the
+characteristics of the device are mocked)."""
 
 import pytest
 
+from unigpu.core.device import DeviceInfo
 from unigpu.core.dims import Dim3, Extent3, normalize_dim
 from unigpu.core.launch import DEFAULT_FORALL_BLOCK, LaunchParameters, forall_dims
 from unigpu.core.options import JitSettings
 from unigpu.core.report import format_bytes
 from unigpu.errors import LaunchError
 
-from fakes.platforms import make_info
+from ..mocks import mock_of
 
 
 def test_a_triple_of_extents_is_a_tuple_with_named_axes():
@@ -43,7 +45,8 @@ def test_launch_config_validation():
 
 
 def test_launch_config_check_against_device():
-    info = make_info(max_threads=256, shared=1024)
+    info = mock_of(DeviceInfo, name="Fake", max_threads_per_block=256,
+                   max_block_dims=Extent3(1024, 1024, 64), shared_memory_per_block=1024)
     LaunchParameters.create((1, 256), sharedmem=1024).check(info)
     with pytest.raises(LaunchError, match="at most 256"):
         LaunchParameters.create((1, 512)).check(info)
