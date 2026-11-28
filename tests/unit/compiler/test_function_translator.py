@@ -9,7 +9,8 @@ import pytest
 from unigpu.compiler import function as module
 from unigpu.compiler import types as T
 from unigpu.compiler.context import FunctionContext, FunctionRole, InferencePass
-from unigpu.compiler.dialects.base import DYNAMIC_SHARED_BYTES, Dialect
+from unigpu.compiler.dialects.base import Dialect
+from unigpu.compiler.dialects.names import DYNAMIC_SHARED_BYTES
 from unigpu.compiler.function import (FunctionRequest, FunctionTranslation, FunctionTranslations,
                                       FunctionTranslator, FunctionTranslatorFactory)
 from unigpu.compiler.program import Program

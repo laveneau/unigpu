@@ -8,7 +8,8 @@ from ...lang.runtime import Geometry
 from .. import types as T
 from ..interface import KernelParameter, SlotKind
 from .atomics import AtomicSyntax, AtomicTarget, CasAtomics
-from .base import DYNAMIC_SHARED, SYNC_COUNT_HELPER, SYNC_COUNTER, Dialect
+from .base import Dialect
+from .names import DYNAMIC_SHARED, SYNC_COUNT_HELPER, SYNC_COUNTER
 from .scalars import c_name
 
 _GEOMETRY_FUNCTIONS = {

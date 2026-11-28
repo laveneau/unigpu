@@ -9,7 +9,7 @@ import numpy as np
 
 from ... import lang
 from .. import types as T
-from ..dialects.base import DYNAMIC_SHARED_BYTES
+from ..dialects.names import DYNAMIC_SHARED_BYTES
 from ..naming import c_identifier
 from ..values import ArrayValue, CExpression, PointerArray, StaticValue, Value
 from .registry import CallSite, Intrinsic, IntrinsicRegistry

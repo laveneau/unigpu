@@ -16,7 +16,7 @@ from ..errors import TranslationError
 from . import types as T
 from .context import (DeviceFunctionContext, FunctionContext, FunctionRole, KernelContext,
                       TranslationContext)
-from .dialects.base import DYNAMIC_SHARED_BYTES
+from .dialects.names import DYNAMIC_SHARED_BYTES
 from .naming import c_identifier
 from .scope import SymbolTable
 from .source import ParsedSource

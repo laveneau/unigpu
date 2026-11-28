@@ -4,7 +4,8 @@
 import pytest
 
 from unigpu.compiler import types as T
-from unigpu.compiler.dialects.base import DYNAMIC_SHARED, DYNAMIC_SHARED_BYTES, Dialect
+from unigpu.compiler.dialects.base import Dialect
+from unigpu.compiler.dialects.names import DYNAMIC_SHARED, DYNAMIC_SHARED_BYTES
 from unigpu.compiler.translated import DeviceFunctionCode, KernelCode, TranslatedFunction
 from unigpu.compiler.interface import CParameter, ParameterLayout, SlotKind
 

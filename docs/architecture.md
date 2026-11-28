@@ -139,7 +139,7 @@ ProgramBuilder ──► specialized device functions, constants, helper functio
 * the **launch algorithm** of the translated backends (`TranslatingDriver.launch`);
 * the **validation** of a configuration (`LaunchConfig.check`) and of the
   signatures (`ConfiguredKernel`), shared by every backend;
-* the **index formulas** (`Dialect.global_index`, `linear_thread_index`);
+* the **index formulas** (`ThreadSyntax.global_index`, `linear_thread_index`);
 * the **messages without arguments** sent to Objective-C (`objc_send`), which
   work whether the bridge presents them as methods or as properties;
 * the **inspection of the bytecode** of kernels (`core/code.py`: names used,

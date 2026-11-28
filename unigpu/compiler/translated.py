@@ -7,7 +7,8 @@ from dataclasses import dataclass, field
 from typing import List, Optional, Tuple, Union
 
 from . import types as T
-from .dialects.base import DYNAMIC_SHARED, DYNAMIC_SHARED_BYTES, Dialect
+from .dialects.base import Dialect
+from .dialects.names import DYNAMIC_SHARED, DYNAMIC_SHARED_BYTES
 from .interface import CParameter, KernelInterface, KernelParameter, SlotKind
 from .naming import c_identifier
 

@@ -6,7 +6,7 @@ from typing import Callable
 
 from ... import lang
 from .. import types as T
-from ..dialects.base import SYNC_COUNT_HELPER
+from ..dialects.names import SYNC_COUNT_HELPER
 from ..values import CExpression, Value
 from .registry import CallSite, Intrinsic, IntrinsicRegistry
 
