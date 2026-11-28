@@ -165,7 +165,7 @@ class ExpressionTranslator(Expressions):
             raise self.ctx.error(f"unsupported attribute: .{node.attr}", node)
         handler = self.ctx.registry.attribute(base.obj)
         if handler is not None:
-            return handler.lower_attribute(base.obj, node.attr, self.ctx, node)
+            return handler.lower_attribute(base.obj, self.ctx, node)
         try:
             return self.classify(getattr(base.obj, node.attr))
         except AttributeError:

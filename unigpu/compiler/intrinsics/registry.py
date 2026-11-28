@@ -116,9 +116,8 @@ class AttributeIntrinsic(ABC):
     """Translator of an attribute access on a primitive (``threadIdx.x``...)."""
 
     @abstractmethod
-    def lower_attribute(self, obj: Any, attr: str, ctx: FunctionContext,
-                        node: ast.AST) -> Value:
-        """C value of ``obj.attr``."""
+    def lower_attribute(self, obj: Any, ctx: FunctionContext, node: ast.Attribute) -> Value:
+        """C value of the attribute ``node.attr`` of ``obj``."""
 
 
 class IntrinsicRegistry(ABC):

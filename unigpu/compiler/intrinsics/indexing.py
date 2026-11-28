@@ -4,12 +4,15 @@
 from __future__ import annotations
 
 import ast
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 from ... import lang
 from .. import types as T
 from ..values import CExpression, ScalarTuple, Value
 from .registry import AttributeIntrinsic, CallSite, Intrinsic, IntrinsicRegistry
+
+if TYPE_CHECKING:  # pragma: no cover
+    from ..context import FunctionContext
 
 _AXES = {"x": 0, "y": 1, "z": 2}
 
@@ -17,10 +20,10 @@ _AXES = {"x": 0, "y": 1, "z": 2}
 class GeometryAttribute(AttributeIntrinsic):
     """``threadIdx.x`` → ``get_local_id(0)`` (OpenCL), ``_ug_tid.x`` (Metal)..."""
 
-    def lower_attribute(self, obj: Any, attr: str, ctx, node: ast.AST) -> Value:
-        if attr not in _AXES:
+    def lower_attribute(self, obj: Any, ctx: FunctionContext, node: ast.Attribute) -> Value:
+        if node.attr not in _AXES:
             raise ctx.error(f"{obj!r} only has the components x, y and z", node)
-        return CExpression(ctx.dialect.geometry(obj.kind, _AXES[attr]), T.INT32)
+        return CExpression(ctx.dialect.geometry(obj.kind, _AXES[node.attr]), T.INT32)
 
 
 class GridFunction(Intrinsic):
