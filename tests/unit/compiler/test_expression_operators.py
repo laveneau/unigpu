@@ -13,6 +13,7 @@ from unigpu.compiler.operations import OperatorVisitor
 from unigpu.compiler.operators import OperatorLowering, Operators
 from unigpu.compiler.translators import Expressions
 from unigpu.compiler.values import CExpression
+from unigpu.errors import TranslationError
 
 from ..mocks import mock_of
 
@@ -32,7 +33,9 @@ def expressions():
 
 @pytest.fixture
 def unit(operators):
-    return OperatorVisitor(mock_of(FunctionContext), operators)
+    ctx = mock_of(FunctionContext)
+    ctx.error.side_effect = lambda message, node=None: TranslationError(message)
+    return OperatorVisitor(ctx, operators)
 
 
 def expression(text):
@@ -84,3 +87,13 @@ def test_a_boolean_operation_is_a_conjunction_of_its_operands(unit, operators, e
 
 def test_a_unary_plus_is_its_operand(unit, expressions):
     assert unit.visit(expression("+1"), expressions) == literal(1)
+
+
+@pytest.mark.parametrize("text, message", [
+    ("1 @ 2", r"unsupported operator \(@: matrix product\)"),
+    ("1 is 2", r"unsupported comparison \(is, in...\)"),
+    ("1 < 2 in 3", r"unsupported comparison \(is, in...\)"),
+])
+def test_other_operators_are_not_supported(unit, expressions, text, message):
+    with pytest.raises(TranslationError, match=message):
+        unit.visit(expression(text), expressions)
