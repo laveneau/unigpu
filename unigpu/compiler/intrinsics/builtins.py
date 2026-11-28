@@ -177,21 +177,20 @@ def _default_float(ctx: FunctionContext) -> T.ScalarType:
     return ctx.default_float
 
 
-#: The built-in functions (and their NumPy equivalents), with their lowering.
-BUILTINS: Sequence[Tuple[object, Intrinsic]] = (
-    (builtins.min, MinMax("min")), (np.minimum, MinMax("min")),
-    (builtins.max, MinMax("max")), (np.maximum, MinMax("max")),
-    (builtins.abs, Absolute()), (np.abs, Absolute()), (np.absolute, Absolute()),
-    (builtins.len, Length()), (builtins.range, RangeOutsideLoop()), (builtins.print, Print()),
-    (builtins.int, Conversion(_fixed(T.INT64))),
-    (builtins.float, Conversion(_default_float)),
-    (builtins.bool, Conversion(_fixed(T.BOOL))),
-)
+def builtin_functions() -> Sequence[Tuple[object, Intrinsic]]:
+    """The built-in functions (and their NumPy equivalents), with their lowering."""
+    return ((builtins.min, MinMax("min")), (np.minimum, MinMax("min")),
+            (builtins.max, MinMax("max")), (np.maximum, MinMax("max")),
+            (builtins.abs, Absolute()), (np.abs, Absolute()), (np.absolute, Absolute()),
+            (builtins.len, Length()), (builtins.range, RangeOutsideLoop()),
+            (builtins.print, Print()), (builtins.int, Conversion(_fixed(T.INT64))),
+            (builtins.float, Conversion(_default_float)),
+            (builtins.bool, Conversion(_fixed(T.BOOL))))
 
 
 def register(registry: IntrinsicRegistry) -> None:
     """Register the built-in functions and the type conversions."""
-    for function, intrinsic in BUILTINS:
+    for function, intrinsic in builtin_functions():
         registry.register(function, intrinsic)
     for scalar in T.SCALAR_TYPES:
         registry.register(scalar.np_dtype.type, Conversion(_fixed(scalar)))

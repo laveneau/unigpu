@@ -3,7 +3,6 @@ expressions, all mocked."""
 
 import ast
 
-from unigpu.compiler import types as T
 from unigpu.compiler.context import FunctionContext, PassState
 from unigpu.compiler.dialects.atomics import AtomicSyntax
 from unigpu.compiler.dialects.base import Dialect
@@ -13,6 +12,7 @@ from unigpu.compiler.translators import Expressions
 from unigpu.errors import TranslationError
 
 from ...mocks import mock_of
+from ..value_doubles import FLOAT64
 
 
 def dialect():
@@ -25,7 +25,7 @@ def dialect():
 
 def context(**attributes):
     """Context converting ``code`` to ``ty`` as ``ty(code)`` (unless it has that type)."""
-    attributes = {"dialect": dialect(), "default_float": T.FLOAT64,
+    attributes = {"dialect": dialect(), "default_float": FLOAT64,
                   "state": mock_of(PassState, binding_hint=None, names=mock_of(UniqueNames),
                                    uses_dynamic_shared=False, uses_sync_counter=False),
                   **attributes}
