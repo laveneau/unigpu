@@ -88,7 +88,8 @@ FunctionSource ──► FunctionTranslator ──► passes until the types rea
   environment)        ├── StatementTranslator ──┤ statements → CodeWriter
                       ├── ExpressionTranslator ─┤ expressions → Expr/ArrayValue/...
                       │     └── IntrinsicRegistry  (primitives, math, built-in functions)
-                      ├── Operators: OperatorLowering (Python semantics of //, %, **)
+                      ├── Operators: OperatorLowering
+                      │     └── BinaryLowering     (Python semantics of //, %, **)
                       └── Scope                    (typed variables, arrays)
 ProgramBuilder ──► specialized device functions, constants, helper functions
                ──► Dialect (OpenCLDialect / MetalDialect): syntax of the target language
@@ -124,7 +125,7 @@ ProgramBuilder ──► specialized device functions, constants, helper functio
 
 | Principle | How it is applied |
 |-----------|-------------------|
-| **S**ingle responsibility | One module = one responsibility: `source.py` (reading the code), `scope.py` (symbols), `operators.py` (operators), `statements.py`, `expressions.py`, `program.py` (assembly), `report.py` (output of `detect()`), `arguments.py` (automatic transfers)... |
+| **S**ingle responsibility | One module = one responsibility: `source.py` (reading the code), `scope.py` (symbols), `operators.py` and `arithmetic.py` (operators), `statements.py`, `expressions.py`, `program.py` (assembly), `report.py` (output of `detect()`), `arguments.py` (automatic transfers)... |
 | **O**pen/closed | Primitives are `Intrinsic` objects registered in an `IntrinsicRegistry`: new ones are added without modifying the translator. Backends are `PlatformProvider`s added to a list (`backends/__init__.py`). The execution strategies of the simulator (`SequentialBlock`, `ThreadedBlock`) are interchangeable. |
 | **L**iskov substitution | Every driver honours the `Driver` contract: the functional tests run exactly the same code on the simulator, OpenCL and CUDA. `OpenCLDialect` and `MetalDialect` can replace each other wherever a `Dialect` is expected. |
 | **I**nterface segregation | The driver is made of `MemoryManager`, `StreamManager` and `KernelExecutor`; a `DeviceArray` and `prepare_arguments` only depend on a `MemoryManager`, streams and events on a `StreamManager`; the compiler only sees `py_func` of a kernel (`KernelSpec` protocol). |
