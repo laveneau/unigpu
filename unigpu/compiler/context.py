@@ -48,15 +48,25 @@ class PassState(ABC):
     loop_depth: int
 
 
+def _new_writer() -> CodeWriter:
+    """Writer of a new pass."""
+    return IndentedWriter()
+
+
+def _new_names() -> UniqueNames:
+    """Unique names of a new pass."""
+    return NameCounter()
+
+
 @dataclass
 class InferencePass(PassState):
     """State of one inference pass over the body of a function."""
 
-    writer: CodeWriter = field(default_factory=IndentedWriter)
+    writer: CodeWriter = field(default_factory=_new_writer)
     declarations: List[str] = field(default_factory=list)
     helpers: List[str] = field(default_factory=list)
     callees: List[TranslatedFunction] = field(default_factory=list)
-    names: UniqueNames = field(default_factory=NameCounter)
+    names: UniqueNames = field(default_factory=_new_names)
     changed: bool = False
     binding_hint: Optional[str] = None
     uses_dynamic_shared: bool = False
