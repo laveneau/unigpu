@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from abc import ABC, abstractmethod
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, FrozenSet, List, Optional, Sequence, Set, Tuple, Union
 
 import numpy as np
 
@@ -77,33 +77,37 @@ class ProgramBuilder(Program):
 
     def constant_array(self, array: np.ndarray, hint: Optional[str]) -> ArrayValue:
         entry = self._constants.get(id(array))
-        if entry is not None:
-            return entry[1]
+        if entry is None:
+            entry = self._constants[id(array)] = self._constant(array, hint)
+        return entry[1]
+
+    def _constant(self, array: np.ndarray,
+                  hint: Optional[str]) -> Tuple[np.ndarray, ArrayValue, str]:
+        """``array``, the array in constant memory that holds it, and its declaration."""
         dtype = T.storage_type(T.scalar_from_dtype(array.dtype))
-        base = "_ug_const_" + c_identifier(hint) if hint else "_ug_const"
-        name = self._names.unique(base)
+        name = self._names.unique("_ug_const_" + c_identifier(hint) if hint else "_ug_const")
         values = [self.dialect.literal(v, dtype) for v in np.asarray(array).ravel().tolist()]
         declaration = self.dialect.constant_declaration(self.dialect.ctype(dtype), name, values)
         extents = tuple(CExpression(str(n), T.INT32, const=n) for n in array.shape)
         aty = T.ContiguousArrayType(dtype, array.ndim, T.MemorySpace.CONSTANT)
-        value = PointerArray(name, aty, extents)
-        self._constants[id(array)] = (array, value, declaration)
-        return value
+        return array, PointerArray(name, aty, extents), declaration
 
     def specialize(self, function: Any, arguments: Sequence[Argument]) -> TranslatedFunction:
         param_types = tuple(a.aty if isinstance(a, ArrayValue) else a.ty for a in arguments)
         key = (id(function.py_func), param_types)
-        if key in self._specializations:
-            translated = self._specializations[key]
-            if translated is None:
-                raise RecursiveCallError(function.py_func.__name__)
-            return translated
-        self._specializations[key] = None
-        cname = self._names.unique(c_identifier(function.py_func.__name__))
-        translated = self._translate(FunctionRequest(function.py_func, param_types,
-                                                  FunctionRole.DEVICE, cname))
-        self._specializations[key] = translated
+        if key not in self._specializations:
+            self._specializations[key] = None  # being translated
+            self._specializations[key] = self._specialized(function.py_func, param_types)
+        translated = self._specializations[key]
+        if translated is None:
+            raise RecursiveCallError(function.py_func.__name__)
         return translated
+
+    def _specialized(self, py_func: Callable[..., Any],
+                     param_types: Tuple[ParamType, ...]) -> TranslatedFunction:
+        """Device function ``py_func`` translated for ``param_types``, under a unique name."""
+        cname = self._names.unique(c_identifier(py_func.__name__))
+        return self._translate(FunctionRequest(py_func, param_types, FunctionRole.DEVICE, cname))
 
     # -- entry point ----------------------------------------------------------------------
     def translate_kernel(self, py_func: Callable[..., Any],
@@ -122,33 +126,40 @@ class ProgramBuilder(Program):
     # -- assembly ------------------------------------------------------------------------
     def _assemble(self, kernel: TranslatedFunction, interface: KernelInterface) -> str:
         functions = _callees_in_dependency_order(kernel)
-        rendered = [f.render(self.dialect) for f in functions]
-        rendered.append(kernel.render(self.dialect, interface))
-        code = "\n\n".join(rendered)
+        rendered = [*(f.render(self.dialect) for f in functions),
+                    kernel.render(self.dialect, interface)]
+        helpers = [self._helpers[name] for name in _used_helpers([*functions, kernel])]
+        body = "\n\n".join(helpers + self._used_constants("\n\n".join(rendered)) + rendered)
+        return self.dialect.header(_features(body)) + "\n" + body + "\n"
+
+    def _used_constants(self, code: str) -> List[str]:
+        """The declarations of the constant arrays that ``code`` uses, as one chunk (or none)."""
         constants = [declaration for _, value, declaration in self._constants.values()
                      if re.search(rf"\b{re.escape(value.ptr)}\b", code)]
-        helpers = [self._helpers[name] for name in _used_helpers([*functions, kernel])]
-        chunks = helpers + (["\n".join(constants)] if constants else []) + rendered
-        body = "\n\n".join(chunks)
-        features = frozenset(name for name, ctype in (("float64", "double"), ("float16", "half"))
-                             if re.search(rf"\b{ctype}\b", body))
-        return self.dialect.header(features) + "\n" + body + "\n"
+        return ["\n".join(constants)] if constants else []
+
+
+def _features(code: str) -> FrozenSet[str]:
+    """The optional types (``float64``, ``float16``) that ``code`` uses."""
+    return frozenset(name for name, ctype in (("float64", "double"), ("float16", "half"))
+                     if re.search(rf"\b{ctype}\b", code))
 
 
 def _callees_in_dependency_order(root: TranslatedFunction) -> List[TranslatedFunction]:
     """Called device functions, each before its callers (postorder traversal)."""
     ordered: List[TranslatedFunction] = []
-    seen = set()
-
-    def visit(function: TranslatedFunction) -> None:
-        for callee in function.callees:
-            if id(callee) not in seen:
-                seen.add(id(callee))
-                visit(callee)
-                ordered.append(callee)
-
-    visit(root)
+    _append_callees(root, ordered, set())
     return ordered
+
+
+def _append_callees(function: TranslatedFunction, ordered: List[TranslatedFunction],
+                    seen: Set[int]) -> None:
+    """Append to ``ordered`` the callees of ``function`` not ``seen``, after their callees."""
+    for callee in function.callees:
+        if id(callee) not in seen:
+            seen.add(id(callee))
+            _append_callees(callee, ordered, seen)
+            ordered.append(callee)
 
 
 def _used_helpers(functions: Sequence[TranslatedFunction]) -> List[str]:
