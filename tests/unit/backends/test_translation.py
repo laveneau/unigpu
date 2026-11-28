@@ -11,7 +11,7 @@ from unigpu.compiler.interface import TranslatedProgram, Translator
 from unigpu.core.cache import CompilationCache
 from unigpu.core.driver import KernelSpec
 
-from ..mocks import function_of, mock_of
+from ..mocks import function_of, mock_of, patched
 
 ARGS = ["array", 8]
 TYPES = ("float32[:]", "int64")
@@ -89,7 +89,7 @@ def test_a_cached_program_is_neither_translated_nor_built_again(
 
 
 def test_the_translated_backends_cache_their_translations(monkeypatch, dialect):
-    monkeypatch.setattr(module, "CachedTranslation", lambda *parts: parts)
-    translated_in, translator, cache = module.translation_in(dialect)
-    assert (translated_in, translator) == (dialect, module.translate)
-    assert isinstance(cache, module.WeakCompilationCache)
+    translation = patched(monkeypatch, module, "CachedTranslation")
+    cache = patched(monkeypatch, module, "WeakCompilationCache")
+    assert module.translation_in(dialect) is translation.return_value
+    translation.assert_called_once_with(dialect, module.translate, cache.return_value)
