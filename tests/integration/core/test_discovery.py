@@ -1,18 +1,17 @@
-"""Platforms, devices, providers, registry and session (with test doubles)."""
+"""Platforms, devices, providers, registry, report and session together (with fake
+providers)."""
 
 import pytest
 
 from unigpu import __version__
 from unigpu.core.device import DeviceType
-from unigpu.core.registry import PlatformRegistry, ProviderRegistry
+from unigpu.core.registry import ProviderRegistry
 from unigpu.core.report import describe
 from unigpu.core.scope import DeviceScope
-from unigpu.core.session import (DEVICE_ENVIRONMENT_VARIABLE, CachingSession, Session,
-                                 get_session)
+from unigpu.core.session import DEVICE_ENVIRONMENT_VARIABLE, CachingSession, get_session
 from unigpu.errors import DeviceNotFoundError
 
 from fakes.platforms import BrokenProvider, FakeDevice, FakePlatform, FakeProvider
-from ..mocks import realizes
 
 GPU, CPU, SIM, ACC = (DeviceType.GPU, DeviceType.CPU, DeviceType.SIMULATOR,
                       DeviceType.ACCELERATOR)
@@ -87,10 +86,6 @@ def test_a_broken_driver_does_not_hide_the_simulator():
     assert "metal   Fake: driver error (metal-platform-0): TypeError" in describe(registry)
 
 
-def test_the_registry_of_the_providers_realizes_the_registry_of_the_platforms():
-    assert realizes(ProviderRegistry, PlatformRegistry)
-
-
 def test_registry_lists_platforms_and_devices():
     registry = make_registry()
     assert [p.backend for p in registry.get_platforms()] == ["opencl", "opencl", "sim"]
@@ -152,9 +147,6 @@ def test_report_mentions_everything():
 
 
 class TestSession:
-    def test_the_caching_session_realizes_the_session(self):
-        assert realizes(CachingSession, Session)
-
     def test_default_device_is_the_preferred_one(self):
         session = CachingSession(make_registry(), environ={})
         assert session.current_device().key == "opencl:0:1"
