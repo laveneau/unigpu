@@ -28,9 +28,25 @@ def typeof(value: Any, default_float: T.ScalarType) -> ArgType:
     :raises UnigpuError: for an unsupported argument type.
     """
     if is_array_like(value):
-        if value.ndim == 0:
-            raise UnigpuError("0-dimensional arrays are not supported")
-        return T.ContiguousArrayType(T.storage_type(T.scalar_from_dtype(value.dtype)), value.ndim)
+        return _array_type(value)
+    return _scalar_type(value, default_float)
+
+
+def _array_type(array: Any) -> T.ArrayType:
+    """Type of an array (NumPy or device) argument.
+
+    :raises UnigpuError: for a 0-dimensional array.
+    """
+    if array.ndim == 0:
+        raise UnigpuError("0-dimensional arrays are not supported")
+    return T.ContiguousArrayType(T.storage_type(T.scalar_from_dtype(array.dtype)), array.ndim)
+
+
+def _scalar_type(value: Any, default_float: T.ScalarType) -> T.ScalarType:
+    """Type of a scalar argument.
+
+    :raises UnigpuError: for an unsupported argument type.
+    """
     if isinstance(value, (bool, np.bool_)):
         return T.BOOL
     if isinstance(value, int):
