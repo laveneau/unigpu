@@ -12,7 +12,8 @@ import pytest
 
 import unigpu as gpu
 from unigpu.backends import metal as mtl
-from unigpu.backends.metal.bridge import describe_error, size_tuple
+from unigpu.backends.metal.bridge import (CtypesRuntime, ObjCRuntime, describe_error,
+                                         size_tuple)
 from unigpu.core.launch import LaunchParameters
 from unigpu.core.options import JitSettings
 from unigpu.core.provider import BackendUnavailableError
@@ -20,6 +21,8 @@ from unigpu.errors import CompilationError, DeviceMemoryError, LaunchError, Unig
 
 from fakes.metal import FakeMetalModule, FakeMTLDevice
 from fakes.objc_ctypes import Skin, ctypes_api
+
+from ..mocks import realizes
 
 BLOCK = 32
 
@@ -37,8 +40,8 @@ def make_bridge(kind, devices, *, copy_all=True):
     if kind == "pyobjc":
         return mtl.PyObjCBridge(FakeMetalModule(devices, copy_all=copy_all))
     api = ctypes_api(devices, copy_all=copy_all, properties=kind == "rubicon-proprietes")
-    return mtl.CtypesBridge("fake ctypes", objc_class=api.objc_class,
-                            objc_instance=api.objc_instance, symbols=api.symbols)
+    return mtl.CtypesBridge(CtypesRuntime("fake ctypes", api.objc_class, api.objc_instance),
+                            api.symbols)
 
 
 def inner(value):
@@ -315,3 +318,7 @@ def test_rubicon_and_pythonista_bridges_are_built_from_their_modules(monkeypatch
     bridge = mtl.pythonista_bridge()
     assert "Pythonista" in bridge.name and loaded == ["Metal"]
     assert len(bridge.devices()) == 1
+
+
+def test_the_runtime_of_a_ctypes_library_realizes_its_interface():
+    assert realizes(CtypesRuntime, ObjCRuntime)

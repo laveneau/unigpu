@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import ctypes
 from abc import ABC, abstractmethod
-from typing import Any, List, Optional, Tuple
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -132,6 +133,33 @@ class PyObjCBridge(ObjCBridge):
         return self.metal.MTLSizeMake(width, height, depth)
 
 
+class ObjCRuntime(ABC):
+    """What an Objective-C library built on ctypes gives to reach the objects."""
+
+    #: displayed name of the library
+    name: str
+    #: Objective-C class constructor (``ObjCClass``)
+    objc_class: Any
+    #: wrapper of an object pointer (``ObjCInstance``)
+    objc_instance: Any
+    #: ctypes type of an object pointer (``objc_id``...)
+    pointer_type: Any
+
+
+@dataclass(frozen=True)
+class CtypesRuntime(ObjCRuntime):
+    """The constructors and the pointer type of an Objective-C library built on ctypes."""
+
+    name: str
+    objc_class: Any
+    objc_instance: Any
+    pointer_type: Any = ctypes.c_void_p
+
+
+#: C functions of the Metal framework that give the GPUs.
+DEVICE_FUNCTIONS = ("MTLCreateSystemDefaultDevice", "MTLCopyAllDevices")
+
+
 class CtypesBridge(ObjCBridge):
     """Generic bridge for the Objective-C libraries built on ctypes.
 
@@ -139,25 +167,16 @@ class CtypesBridge(ObjCBridge):
     ``objc_util`` (Pythonista, iPadOS). Both accept PyObjC's flat syntax; only
     the way to find Metal's C functions and the type of pointers differ.
 
-    :param name: displayed name of the library.
-    :param objc_class: Objective-C class constructor (``ObjCClass``).
-    :param objc_instance: wrapper of an object pointer (``ObjCInstance``).
+    :param runtime: the constructors and the pointer type of the library.
     :param symbols: object giving access to the C functions of the Metal framework.
-    :param pointer_type: ctypes type of an object pointer (``objc_id``...).
     """
 
-    def __init__(self, name: str, *, objc_class: Any, objc_instance: Any, symbols: Any,
-                 pointer_type: Any = ctypes.c_void_p):
-        self.name = name
-        self._class = objc_class
-        self._wrap = objc_instance
-        self._pointer = pointer_type
-        self._functions = {}
-        for symbol in ("MTLCreateSystemDefaultDevice", "MTLCopyAllDevices"):
-            function = getattr(symbols, symbol, None)
-            if function is not None:
-                function.restype, function.argtypes = pointer_type, []
-                self._functions[symbol] = function
+    def __init__(self, runtime: ObjCRuntime, symbols: Any):
+        self.name = runtime.name
+        self._class = runtime.objc_class
+        self._wrap = runtime.objc_instance
+        self._pointer = runtime.pointer_type
+        self._functions = _device_functions(symbols, runtime.pointer_type)
 
     def _instance(self, pointer: Any) -> Any:
         return self._wrap(pointer) if pointer else None
@@ -195,6 +214,17 @@ class CtypesBridge(ObjCBridge):
         return np.ctypeslib.as_array(memory)
 
 
+def _device_functions(symbols: Any, pointer_type: Any) -> Dict[str, Any]:
+    """The functions of :data:`DEVICE_FUNCTIONS` found in ``symbols``, typed for ctypes."""
+    functions = {}
+    for symbol in DEVICE_FUNCTIONS:
+        function = getattr(symbols, symbol, None)
+        if function is not None:
+            function.restype, function.argtypes = pointer_type, []
+            functions[symbol] = function
+    return functions
+
+
 def rubicon_bridge() -> CtypesBridge:
     """rubicon-objc bridge (``pip install rubicon-objc``, pure Python).
 
@@ -205,9 +235,8 @@ def rubicon_bridge() -> CtypesBridge:
     """
     objc = import_module("rubicon.objc")
     runtime = import_module("rubicon.objc.runtime")
-    return CtypesBridge("rubicon-objc", objc_class=objc.ObjCClass,
-                        objc_instance=objc.ObjCInstance,
-                        symbols=runtime.load_library("Metal"), pointer_type=runtime.objc_id)
+    return CtypesBridge(CtypesRuntime("rubicon-objc", objc.ObjCClass, objc.ObjCInstance,
+                                      runtime.objc_id), runtime.load_library("Metal"))
 
 
 def pythonista_bridge() -> CtypesBridge:
@@ -217,5 +246,5 @@ def pythonista_bridge() -> CtypesBridge:
     """
     import objc_util
     objc_util.load_framework("Metal")
-    return CtypesBridge("objc_util (Pythonista)", objc_class=objc_util.ObjCClass,
-                        objc_instance=objc_util.ObjCInstance, symbols=objc_util.c)
+    return CtypesBridge(CtypesRuntime("objc_util (Pythonista)", objc_util.ObjCClass,
+                                      objc_util.ObjCInstance), objc_util.c)
