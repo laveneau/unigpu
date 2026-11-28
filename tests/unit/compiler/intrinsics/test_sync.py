@@ -1,9 +1,9 @@
-"""Synchronizations (unit: the call site, its context and its dialect are mocked)."""
+"""Synchronizations (unit: the call site, its context, its dialect, the values and the types
+are mocked)."""
 
 import pytest
 
 from unigpu import lang
-from unigpu.compiler import types as T
 from unigpu.compiler.intrinsics import sync
 from unigpu.compiler.intrinsics.registry import IntrinsicRegistry
 from unigpu.compiler.intrinsics.sync import Syncthreads, SyncthreadsCount
@@ -11,15 +11,24 @@ from unigpu.compiler.values import CExpression, VoidCall
 from unigpu.errors import TranslationError
 
 from ...mocks import mock_of
+from ..value_doubles import BOOL, FLOAT32, INT32, built, expression, patched_types
 from .site_doubles import site
 
-P = CExpression("p", T.INT32)
+P = expression("p", INT32)
 
 
-def test_syncthreads_is_a_barrier():
+@pytest.fixture(autouse=True)
+def values(monkeypatch):
+    """The values built and the types are mocks."""
+    patched_types(monkeypatch, sync)
+    return built(monkeypatch, sync, CExpression, VoidCall)
+
+
+def test_syncthreads_is_a_barrier(values):
     call = site("syncthreads()")
     call.ctx.dialect.barrier.return_value = "barrier()"
-    assert Syncthreads().lower(call) == VoidCall("barrier()")
+    assert Syncthreads().lower(call).code == "barrier()"
+    values[1].assert_called_once_with("barrier()")
     call.expect_arity.assert_called_once_with(0)
 
 
@@ -33,16 +42,16 @@ def counted(predicate, finish=lambda count, size: f"{count}/{size}"):
 
 def test_a_counting_barrier_reduces_its_predicate():
     call, value = counted(P)
-    assert value == CExpression("count(p != 0)/size", T.INT32)
+    assert value == expression("count(p != 0)/size", INT32)
     call.ctx.require_kernel.assert_called_once_with("syncthreads_count()", call.node)
     call.ctx.require_helper.assert_called_once_with("_ug_syncthreads_count", "helper")
     assert call.ctx.state.uses_sync_counter is True
 
 
-@pytest.mark.parametrize("ty", [T.BOOL, T.FLOAT32])
+@pytest.mark.parametrize("ty", [BOOL, FLOAT32])
 def test_the_predicate_is_an_integer(ty):
     with pytest.raises(TranslationError, match=r"write syncthreads_count\(int\(condition\)\)"):
-        counted(CExpression("p", ty))
+        counted(expression("p", ty))
 
 
 @pytest.mark.parametrize("stub, code", [
