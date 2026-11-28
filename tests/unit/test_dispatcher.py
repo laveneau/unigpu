@@ -1,6 +1,8 @@
 """The ``@jit`` decorator, its kernels, device functions and launches (unit: the session,
-its driver, the signatures, the typing, the arguments and the configurations are mocked)."""
+its driver, the signatures, the types, the typing, the arguments and the configurations are
+mocked)."""
 
+from types import SimpleNamespace
 from unittest.mock import Mock, call
 
 import pytest
@@ -32,6 +34,15 @@ def signature(text, args=(), accepts=False):
     sig.accepts.return_value = accepts
     sig.__str__.return_value = text
     return sig
+
+
+def scalar_type(name):
+    ty = mock_of(T.ScalarType)
+    ty.__str__.return_value = name
+    return ty
+
+
+FLOAT32, FLOAT64 = scalar_type("float32"), scalar_type("float64")
 
 
 @pytest.fixture
@@ -80,14 +91,14 @@ def test_a_decorated_function_wraps_the_python_function(parsed):
 
 
 def test_without_signature_the_types_are_inferred(parsed, typed):
-    assert kernel().argument_types([1, 2.0], T.FLOAT32) == ("1:float32", "2.0:float32")
+    assert kernel().argument_types([1, 2.0], FLOAT32) == ("1:float32", "2.0:float32")
 
 
 def test_the_types_are_those_of_the_first_accepting_signature(parsed, typed):
     function = kernel()
     function.signatures = (signature("a"), signature("b", ("B",), True),
                            signature("c", ("C",), True))
-    assert function.argument_types([1], T.FLOAT64) == ("B",)
+    assert function.argument_types([1], FLOAT64) == ("B",)
     function.signatures[0].accepts.assert_called_once_with(("1:float64",))
 
 
@@ -96,7 +107,7 @@ def test_arguments_must_be_accepted_by_a_signature(parsed, typed):
     function.signatures = (signature("void(int32)"), signature("void(int64)"))
     with pytest.raises(TypeError, match=r"square\(\): no declared signature \(void\(int32\), "
                                         r"void\(int64\)\) accepts these arguments \(1.5:float64\)"):
-        function.argument_types([1.5], T.FLOAT64)
+        function.argument_types([1.5], FLOAT64)
 
 
 def test_a_device_function_runs_on_the_cpu(parsed):
@@ -195,9 +206,10 @@ def test_a_launch_is_checked_prepared_launched_and_finished(driver, prepared):
     target.argument_types.assert_not_called()
 
 
-def test_a_launch_checks_the_declared_signatures(driver, prepared):
+def test_a_launch_checks_the_declared_signatures(monkeypatch, driver, prepared):
+    monkeypatch.setattr(dispatcher, "T", SimpleNamespace(FLOAT64=FLOAT64))
     target, _ = launch(("void(int32)",))
-    target.argument_types.assert_called_once_with(["v"], T.FLOAT64)
+    target.argument_types.assert_called_once_with(["v"], FLOAT64)
 
 
 def test_a_forall_launches_blocks_sized_by_the_device(monkeypatch, session):
