@@ -18,7 +18,7 @@ import benchmarks  # noqa: E402  (in examples/, added to the import path above)
 @pytest.mark.parametrize("case", benchmarks.ALL, ids=lambda case: case.name.split(" (")[0])
 def test_each_benchmark_is_correct_on_each_device(device, case):
     # the smallest simulator size: fast everywhere (numba's simulator included)
-    (result,) = benchmark.run(case, sizes=case.simulator_sizes[:1], repeats=1)
+    (result,) = benchmark.run(case, plan=benchmark.Plan(sizes=case.simulator_sizes[:1], repeats=1))
     assert result.correct, benchmark.format_table([result])
     assert result.kernel_ms > 0 and result.numpy_ms >= 0
 

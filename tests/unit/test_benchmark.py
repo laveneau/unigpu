@@ -11,9 +11,9 @@ import unigpu as gpu
 from unigpu import benchmark
 from unigpu.benchmark import BenchmarkWarning, Case, measures, tables
 from unigpu.benchmark.cases import CaseTiming, Experiment, Measurement
-from unigpu.core.device import DeviceType
+from unigpu.core.device import Device, DeviceType
 
-from .mocks import realizes
+from .mocks import mock_of, realizes
 
 
 @gpu.jit
@@ -51,6 +51,18 @@ def measurement(**changes):
     return CaseTiming(**values)
 
 
+def test_the_plan_realizes_the_sampling():
+    assert realizes(measures.Plan, measures.Sampling)
+
+
+def test_the_plan_gives_its_sizes_or_those_of_the_case():
+    case, device = mock_of(Experiment), mock_of(Device)
+    case.sizes_for.return_value = [1 << 20]
+    assert measures.Plan(sizes=(8, 16)).sizes_for(case, device) == [8, 16]
+    assert measures.Plan(limit=1).sizes_for(case, device) == [1 << 20]
+    case.sizes_for.assert_called_once_with(device, 1)
+
+
 def test_default_helpers():
     assert benchmark.format_count(1048576) == "1,048,576"
     assert benchmark.close_enough(np.float32([1, 2]), [1, 2.00001])
@@ -76,7 +88,7 @@ def test_measurement_derived_values():
 
 
 def test_run_measures_and_checks_each_size(sim_device):
-    results = benchmark.run(vector_case(), limit=2)
+    results = benchmark.run(vector_case(), plan=benchmark.Plan(limit=2))
     assert [m.size for m in results] == [16, 32] and all(m.correct for m in results)
     first = results[0]
     assert first.device == sim_device.name and first.case == "addition"
@@ -89,7 +101,7 @@ def test_kernels_that_accumulate_are_checked_on_fresh_data(sim_device):
     case = vector_case(arrays=lambda n: (np.ones(n, np.float32), np.zeros(n, np.float32)),
                        launch=lambda a, out: accumulate[1, 64](a, out),
                        reference=lambda a, out: out + a, flops=lambda n: n)
-    (result,) = benchmark.run(case, sizes=[32], repeats=4)
+    (result,) = benchmark.run(case, plan=benchmark.Plan(sizes=[32], repeats=4))
     assert result.correct and result.flops == 32
 
 
@@ -111,14 +123,15 @@ def test_events_without_timing_fall_back_to_the_host_clock(sim_device, monkeypat
 
 def test_a_wrong_result_is_reported(sim_device):
     case = vector_case(reference=lambda a, b, c: a - b)
-    (result,) = benchmark.run(case, sizes=[16], device=sim_device)
+    (result,) = benchmark.run(case, sim_device, benchmark.Plan(sizes=[16]))
     assert not result.correct
 
 
 def test_repetitions_stop_at_the_budget():
     durations = iter([600.0, 700.0, 800.0, 900.0])
-    assert measures._median_ms(lambda: next(durations), repeats=5, budget_ms=1000) == 650.0
-    assert measures._median_ms(lambda: 1.0, repeats=3, budget_ms=1000) == 1.0
+    plan = benchmark.Plan(repeats=5, budget_ms=1000)
+    assert measures._median_ms(lambda: next(durations), plan) == 650.0
+    assert measures._median_ms(lambda: 1.0, benchmark.Plan(repeats=3, budget_ms=1000)) == 1.0
 
 
 class BrokenDevice:
@@ -134,14 +147,14 @@ def test_compare_runs_every_device_and_reports_failures(sim_device, monkeypatch)
     monkeypatch.setattr(measures.api, "list_devices", lambda: [sim_device, BrokenDevice()])
     with pytest.warns(BenchmarkWarning,
                       match="addition on broken GPU: RuntimeError: missing driver"):
-        results = benchmark.compare(vector_case(), limit=1)
+        results = benchmark.compare(vector_case(), plan=benchmark.Plan(limit=1))
     assert [m.device for m in results] == [sim_device.name]
 
 
 def test_compare_on_chosen_devices(sim_device):
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        results = benchmark.compare(vector_case(), [sim_device], limit=1, repeats=1)
+        results = benchmark.compare(vector_case(), [sim_device], benchmark.Plan(limit=1, repeats=1))
     assert len(results) == 1
 
 

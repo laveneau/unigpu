@@ -11,7 +11,7 @@ on the command line, they all run:
 
 The default sizes go from "too small for a GPU" to "large enough to keep it
 busy"; on the simulator, which is very slow, they stay tiny. Change them
-(``benchmark.run(case, sizes=[...])``) to see where the GPU pays off.
+(``benchmark.run(case, plan=benchmark.Plan(sizes=[...]))``) to see where the GPU pays off.
 """
 
 import importlib
@@ -262,7 +262,7 @@ def main():
     limit = 1 if "--quick" in sys.argv[1:] else None
     all_correct = True
     for case in ALL:
-        results = benchmark.run(case, limit=limit)
+        results = benchmark.run(case, plan=benchmark.Plan(limit=limit))
         print(benchmark.format_table(results))
         print(benchmark.summarize(results), end="\n\n")
         all_correct = all_correct and all(r.correct for r in results)
