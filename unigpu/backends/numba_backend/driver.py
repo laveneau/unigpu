@@ -25,6 +25,8 @@ if TYPE_CHECKING:
 class NumbaStream(Stream["NumbaDriver"]):
     """numba stream."""
 
+    raw: Any
+
     def __init__(self, driver: NumbaDriver, raw: Any):
         super().__init__(driver)
         self.raw = raw
@@ -36,6 +38,8 @@ class NumbaStream(Stream["NumbaDriver"]):
 
 class NumbaEvent(Event["NumbaDriver", NumbaStream]):
     """numba event."""
+
+    raw: Any
 
     def __init__(self, driver: NumbaDriver, raw: Any, timing: bool):
         super().__init__(driver, timing)
@@ -70,6 +74,8 @@ class NumbaBuffer(Buffer[NumbaStream]):
 
     :param activated: makes the GPU of the buffer current (:meth:`NumbaDriver.activated`).
     """
+
+    raw: Any
 
     def __init__(self, raw: Any, activated: Callable[[], ContextManager[None]]):
         super().__init__(raw.size)
