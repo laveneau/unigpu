@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import builtins
 import functools
-from typing import Callable, List, Sequence, Tuple
+from typing import TYPE_CHECKING, Callable, List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -13,6 +13,9 @@ from ..text import strip_parens
 from ..values import (ArrayValue, CExpression, Expr, StaticValue, TupleValue, Value,
                       VoidCall)
 from .registry import CallSite, Intrinsic, IntrinsicRegistry
+
+if TYPE_CHECKING:  # pragma: no cover
+    from ..context import FunctionContext
 
 
 class MinMax(Intrinsic):
@@ -68,7 +71,7 @@ class Conversion(Intrinsic):
     :param target: returns the target type (it can depend on the dialect).
     """
 
-    def __init__(self, target: Callable[[object], T.ScalarType]):
+    def __init__(self, target: Callable[[FunctionContext], T.ScalarType]):
         self._target = target
 
     def lower(self, site: CallSite) -> Value:
@@ -110,11 +113,11 @@ class Print(Intrinsic):
         """
         options = {"sep": " ", "end": "\n"}
         for key, node in site.keyword_args().items():
-            value = site.expressions.value(node)
-            if key not in self._OPTIONS or not self._is_text(value):
+            text = self._text(site.expressions.value(node))
+            if key not in self._OPTIONS or text is None:
                 raise site.error("print(): only the sep='...' and end='...' arguments are "
                                  "accepted")
-            options[key] = value.obj
+            options[key] = text
         return self._escape(options["sep"]), self._escape(options["end"])
 
     def _formats(self, site: CallSite) -> Tuple[List[str], List[str]]:
@@ -132,16 +135,20 @@ class Print(Intrinsic):
 
         :raises TranslationError: for an argument neither scalar nor string.
         """
-        if self._is_text(value):
-            return self._escape(value.obj), []
+        text = self._text(value)
+        if text is not None:
+            return self._escape(text), []
         if isinstance(value, Expr):
             fmt, argument = self._format(value)
             return fmt, [argument]
         raise site.error("print() only accepts scalars and strings")
 
     @staticmethod
-    def _is_text(value: Value) -> bool:
-        return isinstance(value, StaticValue) and isinstance(value.obj, str)
+    def _text(value: Value) -> Optional[str]:
+        """The string ``value``, if it is one."""
+        if isinstance(value, StaticValue) and isinstance(value.obj, str):
+            return value.obj
+        return None
 
     @staticmethod
     def _escape(text: str) -> str:
@@ -160,15 +167,25 @@ class Print(Intrinsic):
         return ("%ld" if ty.is_signed else "%lu"), code
 
 
+def _fixed(ty: T.ScalarType) -> Callable[[FunctionContext], T.ScalarType]:
+    """Target type ``ty``, whatever the dialect."""
+    return lambda ctx: ty
+
+
+def _default_float(ctx: FunctionContext) -> T.ScalarType:
+    """Type of a Python float in the dialect of ``ctx``."""
+    return ctx.default_float
+
+
 #: The built-in functions (and their NumPy equivalents), with their lowering.
 BUILTINS: Sequence[Tuple[object, Intrinsic]] = (
     (builtins.min, MinMax("min")), (np.minimum, MinMax("min")),
     (builtins.max, MinMax("max")), (np.maximum, MinMax("max")),
     (builtins.abs, Absolute()), (np.abs, Absolute()), (np.absolute, Absolute()),
     (builtins.len, Length()), (builtins.range, RangeOutsideLoop()), (builtins.print, Print()),
-    (builtins.int, Conversion(lambda ctx: T.INT64)),
-    (builtins.float, Conversion(lambda ctx: ctx.default_float)),
-    (builtins.bool, Conversion(lambda ctx: T.BOOL)),
+    (builtins.int, Conversion(_fixed(T.INT64))),
+    (builtins.float, Conversion(_default_float)),
+    (builtins.bool, Conversion(_fixed(T.BOOL))),
 )
 
 
@@ -177,4 +194,4 @@ def register(registry: IntrinsicRegistry) -> None:
     for function, intrinsic in BUILTINS:
         registry.register(function, intrinsic)
     for scalar in T.SCALAR_TYPES:
-        registry.register(scalar.np_dtype.type, Conversion(lambda ctx, s=scalar: s))
+        registry.register(scalar.np_dtype.type, Conversion(_fixed(scalar)))
