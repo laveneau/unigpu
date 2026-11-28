@@ -93,6 +93,9 @@ def device_info(mtl_device: Any) -> DeviceInfo:
 class MetalDevice(Device["MetalPlatform"]):
     """GPU Metal."""
 
+    #: the ``MTLDevice`` of the GPU.
+    mtl_device: Any
+
     def __init__(self, platform_: MetalPlatform, index: int, mtl_device: Any):
         super().__init__(platform_, index, device_info(mtl_device))
         self.mtl_device = mtl_device

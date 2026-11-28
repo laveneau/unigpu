@@ -123,6 +123,13 @@ class Platform(ABC):
 class Device(ABC, Generic[PlatformT]):
     """Compute device (``with gpus[1]:`` makes it current: :class:`DeviceScope`)."""
 
+    #: platform of the device.
+    platform: PlatformT
+    #: rank of the device on its platform.
+    index: int
+    #: characteristics of the device.
+    info: DeviceInfo
+
     def __init__(self, platform: PlatformT, index: int, info: DeviceInfo):
         self.platform = platform
         self.index = index
