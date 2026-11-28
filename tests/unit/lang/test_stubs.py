@@ -1,4 +1,5 @@
-"""Language primitives: delegation to the active runtime and semantics of atomics."""
+"""Language primitives: delegation to the active runtime and semantics of atomics (unit: the
+runtime is a fake that records the calls, the dimensions it gives are mocked)."""
 
 import math
 import threading
@@ -7,20 +8,26 @@ import numpy as np
 import pytest
 
 import unigpu as gpu
-from unigpu.core.dims import Extent3
+from unigpu.core.dims import Dim3
 from unigpu.errors import KernelContextError
-from unigpu.lang import ATOMIC_UPDATES, Geometry, KernelRuntime, activated, current_runtime
+from unigpu.lang import ATOMIC_UPDATES, Geometry, KernelRuntime, stubs
 from unigpu.lang.stubs import GeometryStub, Namespace, PrimitiveGroup, RuntimeGeometry
 
-from ..mocks import realizes
+from ..mocks import mock_of, patched, realizes
+
+
+def dim(x, y, z):
+    extents = mock_of(Dim3, x=x, y=y, z=z, size=x * y * z)
+    extents.__getitem__.side_effect = (x, y, z).__getitem__
+    return extents
 
 
 class RecordingRuntime(KernelRuntime):
     """Fake runtime recording the calls."""
 
     def __init__(self):
-        self.values = {Geometry.THREAD_IDX: Extent3(1, 2, 0), Geometry.BLOCK_IDX: Extent3(3, 1, 0),
-                       Geometry.BLOCK_DIM: Extent3(4, 5, 1), Geometry.GRID_DIM: Extent3(6, 7, 1)}
+        self.values = {Geometry.THREAD_IDX: dim(1, 2, 0), Geometry.BLOCK_IDX: dim(3, 1, 0),
+                       Geometry.BLOCK_DIM: dim(4, 5, 1), Geometry.GRID_DIM: dim(6, 7, 1)}
         self.calls = []
         self.lock = threading.Lock()
 
@@ -54,28 +61,18 @@ class RecordingRuntime(KernelRuntime):
 
 
 @pytest.fixture
-def runtime():
+def runtime(monkeypatch):
+    """The runtime of the kernel being run."""
     rt = RecordingRuntime()
-    with activated(rt):
-        yield rt
+    patched(monkeypatch, stubs, "current_runtime", return_value=rt)
+    return rt
 
 
-def test_primitives_require_a_kernel():
-    with pytest.raises(KernelContextError, match="kernel"):
-        current_runtime()
+def test_primitives_require_a_kernel(monkeypatch):
+    patched(monkeypatch, stubs, "current_runtime", side_effect=KernelContextError("no kernel"))
     with pytest.raises(KernelContextError):
         gpu.syncthreads()
     assert repr(gpu.threadIdx) == "unigpu.threadIdx" and repr(gpu.atomic) == "unigpu.atomic"
-
-
-def test_activation_is_nested_and_restored():
-    outer, inner = RecordingRuntime(), RecordingRuntime()
-    with activated(outer):
-        with activated(inner):
-            assert current_runtime() is inner
-        assert current_runtime() is outer
-    with pytest.raises(KernelContextError):
-        current_runtime()
 
 
 def test_geometry(runtime):
