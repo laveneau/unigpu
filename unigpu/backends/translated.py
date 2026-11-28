@@ -62,6 +62,24 @@ def bind_arguments(slots: Sequence[ParamSlot], args: Sequence[Any],
     return [SlotValue(slot, _SLOT_VALUES[slot.kind](slot, args, sharedmem)) for slot in slots]
 
 
+class KernelLaunch(ABC):
+    """What a translated backend submits: the compiled program, its configuration
+    and the values of its slots."""
+
+    compiled: CompiledProgram
+    config: LaunchConfig
+    arguments: List[BoundArgument]
+
+
+@dataclass(frozen=True)
+class BoundLaunch(KernelLaunch):
+    """Launch whose arguments are bound to the slots of its program."""
+
+    compiled: CompiledProgram
+    config: LaunchConfig
+    arguments: List[BoundArgument]
+
+
 class TranslatingDriver(Driver[BufferT, StreamT, EventT]):
     """Driver of a translated backend; subclasses provide compilation and submission.
 
@@ -79,8 +97,8 @@ class TranslatingDriver(Driver[BufferT, StreamT, EventT]):
         compiled = self._translation.compiled(
             kernel, args, lambda program: self._build(program, kernel.options))
         self.order_with_default_stream(stream)
-        self._enqueue(compiled, config, stream,
-                      bind_arguments(compiled.program.slots, args, config.sharedmem))
+        arguments = bind_arguments(compiled.program.slots, args, config.sharedmem)
+        self._enqueue(BoundLaunch(compiled, config, arguments), stream)
 
     def inspect(self, kernel: KernelSpec, args: Sequence[Any]) -> str:
         return self._translation.source(kernel, args)
@@ -93,8 +111,7 @@ class TranslatingDriver(Driver[BufferT, StreamT, EventT]):
         """
 
     @abstractmethod
-    def _enqueue(self, compiled: CompiledProgram, config: LaunchConfig, stream: StreamT,
-                 arguments: List[BoundArgument]) -> None:
+    def _enqueue(self, launch: KernelLaunch, stream: StreamT) -> None:
         """Submit the kernel to ``stream``."""
 
     # -- semantics of the default stream (CUDA's "legacy default stream") ---------------------

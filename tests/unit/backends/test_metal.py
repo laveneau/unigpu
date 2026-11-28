@@ -232,7 +232,8 @@ def test_pipeline_limits(driver, metal_device):
 
 
 def test_too_many_buffers(driver):
-    from unigpu.backends.translated import SlotValue
+    from unigpu.backends.translated import BoundLaunch, SlotValue
+    from unigpu.backends.translation import BuiltProgram
     from unigpu.compiler.interface import DriverSlot, SlotKind
 
     class Pipeline:
@@ -244,7 +245,8 @@ def test_too_many_buffers(driver):
 
     arguments = [SlotValue(DriverSlot(SlotKind.SHAPE, i), np.int32(1)) for i in range(40)]
     with pytest.raises(LaunchError, match="too many arguments"):
-        driver._check_pipeline_limits(Pipeline(), LaunchParameters.create((1, 1)), arguments)
+        driver._check_pipeline_limits(BoundLaunch(BuiltProgram(None, Pipeline()),
+                                                  LaunchParameters.create((1, 1)), arguments))
 
 
 def test_execution_errors_are_reported(driver, metal_device):

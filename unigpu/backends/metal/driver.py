@@ -22,8 +22,8 @@ from ...core.memory import MIN_ALLOCATION, Buffer
 from ...core.options import JitOptions
 from ...core.streams import HostTimestampEvent, Stream
 from ...errors import CompilationError, DeviceMemoryError, LaunchError, UnigpuError
-from ..translated import BoundArgument, TranslatingDriver
-from ..translation import CompiledProgram, KernelTranslation, translation_in
+from ..translated import BoundArgument, KernelLaunch, TranslatingDriver
+from ..translation import KernelTranslation, translation_in
 from .bridge import STORAGE_MODE_SHARED, ObjCBridge, objc_property, objc_send, size_tuple
 
 #: Maximum number of buffers bound to a Metal kernel.
@@ -193,6 +193,18 @@ class MetalDriver(TranslatingDriver[MetalBuffer, MetalStream, MetalEvent]):
         return MetalEvent(self, timing)
 
     def _build(self, program: TranslatedProgram, options: JitOptions) -> Any:
+        function = self._library(program, options).newFunctionWithName_(program.kernel_name)
+        pipeline, error = self.bridge.new_pipeline(self.mtl_device, function)
+        if pipeline is None:
+            raise CompilationError(f"cannot create the Metal pipeline:\n{error or '?'}",
+                                   program.source)
+        return pipeline
+
+    def _library(self, program: TranslatedProgram, options: JitOptions) -> Any:
+        """The ``MTLLibrary`` of the source.
+
+        :raises CompilationError: if the Metal compiler rejects the source.
+        """
         compile_options = self.bridge.compile_options()
         compile_options.setFastMathEnabled_(bool(options.fastmath))
         library, error = self.bridge.new_library(self.mtl_device, program.source,
@@ -200,26 +212,23 @@ class MetalDriver(TranslatingDriver[MetalBuffer, MetalStream, MetalEvent]):
         if library is None:
             raise CompilationError(f"the Metal compiler rejected the kernel:\n{error or '?'}",
                                    program.source)
-        function = library.newFunctionWithName_(program.kernel_name)
-        pipeline, error = self.bridge.new_pipeline(self.mtl_device, function)
-        if pipeline is None:
-            raise CompilationError(f"cannot create the Metal pipeline:\n{error or '?'}",
-                                   program.source)
-        return pipeline
+        return library
 
-    def _enqueue(self, compiled: CompiledProgram, config: LaunchConfig, stream: MetalStream,
-                 arguments: List[BoundArgument]) -> None:
-        pipeline = compiled.handle
-        self._check_pipeline_limits(pipeline, config, arguments)
+    def _enqueue(self, launch: KernelLaunch, stream: MetalStream) -> None:
+        self._check_pipeline_limits(launch)
         command_buffer = objc_send(stream.queue, "commandBuffer")
-        encoder = objc_send(command_buffer, "computeCommandEncoder")
-        encoder.setComputePipelineState_(pipeline)
-        for argument in arguments:
+        self._encode(objc_send(command_buffer, "computeCommandEncoder"), launch)
+        stream.submit(command_buffer)
+
+    def _encode(self, encoder: Any, launch: KernelLaunch) -> None:
+        """The pipeline, the arguments and the grid of ``launch``, in ``encoder``."""
+        config = launch.config
+        encoder.setComputePipelineState_(launch.compiled.handle)
+        for argument in launch.arguments:
             self._bind(encoder, argument)
         encoder.dispatchThreadgroups_threadsPerThreadgroup_(self.bridge.size(*config.griddim),
                                                             self.bridge.size(*config.blockdim))
         objc_send(encoder, "endEncoding")
-        stream.submit(command_buffer)
 
     @staticmethod
     def _bind(encoder: Any, argument: BoundArgument) -> None:
@@ -233,18 +242,26 @@ class MetalDriver(TranslatingDriver[MetalBuffer, MetalStream, MetalEvent]):
             data = value.tobytes()
             encoder.setBytes_length_atIndex_(data, len(data), slot.binding)
 
-    def _check_pipeline_limits(self, pipeline: Any, config: LaunchConfig,
-                               arguments: List[BoundArgument]) -> None:
+    def _check_pipeline_limits(self, launch: KernelLaunch) -> None:
+        pipeline, config = launch.compiled.handle, launch.config
         limit = objc_property(pipeline, "maxTotalThreadsPerThreadgroup")
         if config.threads_per_block > limit:
             raise LaunchError(f"this kernel accepts at most {limit} threads per threadgroup "
                               f"({config.threads_per_block} requested)")
-        buffers = sum(a.slot.kind is not SlotKind.DYNAMIC_SHARED for a in arguments)
-        if buffers > MAX_BUFFER_BINDINGS:
-            raise LaunchError(f"too many arguments for Metal: {buffers} > "
-                              f"{MAX_BUFFER_BINDINGS} (each array counts as 1 + ndim)")
+        _check_bindings(launch.arguments)
+        self._check_threadgroup_memory(pipeline, config)
+
+    def _check_threadgroup_memory(self, pipeline: Any, config: LaunchConfig) -> None:
         static = objc_property(pipeline, "staticThreadgroupMemoryLength")
         available = self.device.info.shared_memory_per_block
         if static + config.sharedmem > available:
             raise LaunchError(f"not enough threadgroup memory: {static} + "
                               f"{config.sharedmem} bytes requested, {available} available")
+
+
+def _check_bindings(arguments: List[BoundArgument]) -> None:
+    """:raises LaunchError: beyond the buffers that Metal binds to a kernel."""
+    buffers = sum(a.slot.kind is not SlotKind.DYNAMIC_SHARED for a in arguments)
+    if buffers > MAX_BUFFER_BINDINGS:
+        raise LaunchError(f"too many arguments for Metal: {buffers} > "
+                          f"{MAX_BUFFER_BINDINGS} (each array counts as 1 + ndim)")

@@ -7,7 +7,8 @@ import pytest
 
 import unigpu as gpu
 from unigpu.backends.sim.driver import SimBuffer, SimStream
-from unigpu.backends.translated import BoundArgument, TranslatingDriver, bind_arguments
+from unigpu.backends.translated import (BoundArgument, BoundLaunch, KernelLaunch,
+                                        TranslatingDriver, bind_arguments)
 from unigpu.backends.translation import BuiltProgram, CachedTranslation, KernelTranslation
 from unigpu.compiler import translate
 from unigpu.compiler import types as T
@@ -21,7 +22,7 @@ from unigpu.core.streams import HostTimestampEvent, Stream
 
 from fakes.platforms import FakePlatform
 
-from ..mocks import mock_of, realization_of
+from ..mocks import mock_of, realization_of, realizes
 
 
 class RecordingStream(SimStream):
@@ -59,8 +60,9 @@ class RecordingDriver(TranslatingDriver):
         self.log.append(("build", program.kernel_name, options.fastmath))
         return "handle"
 
-    def _enqueue(self, compiled, config, stream, arguments):
-        self.log.append(("enqueue", stream.name, [a.slot.kind.value for a in arguments]))
+    def _enqueue(self, launch, stream):
+        self.log.append(("enqueue", stream.name,
+                         [a.slot.kind.value for a in launch.arguments]))
 
 
 @pytest.fixture
@@ -151,7 +153,7 @@ class TestTranslatingDriver:
         config = mock_of(LaunchConfig, stream=0, sharedmem=0)
         unit.launch(kernel, config, ["args"])
         translation.compiled.assert_called_once_with(kernel, ["args"], mock.ANY)
-        unit._enqueue.assert_called_once_with(compiled, config, stream, [])
+        unit._enqueue.assert_called_once_with(BoundLaunch(compiled, config, []), stream)
 
     def test_the_driver_builds_the_programs_with_the_options_of_the_kernel(
             self, unit, translation, kernel):
@@ -162,3 +164,7 @@ class TestTranslatingDriver:
         unit._build.return_value = "built"
         assert build("program") == "built"
         unit._build.assert_called_once_with("program", "options")
+
+
+def test_a_bound_launch_realizes_a_kernel_launch():
+    assert realizes(BoundLaunch, KernelLaunch)

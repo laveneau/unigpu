@@ -21,8 +21,8 @@ from ..core.options import JitOptions
 from ..core.provider import BackendUnavailableError, PlatformProvider
 from ..core.streams import Stream, TimestampEvent
 from ..errors import CompilationError, LaunchError, UnigpuError
-from .translated import BoundArgument, TranslatingDriver
-from .translation import CompiledProgram, KernelTranslation, translation_in
+from .translated import BoundArgument, KernelLaunch, TranslatingDriver
+from .translation import KernelTranslation, translation_in
 
 #: Compilation option matching ``fastmath=True``.
 FAST_MATH_OPTION = "-cl-fast-relaxed-math"
@@ -258,23 +258,29 @@ class OpenCLDriver(TranslatingDriver[OpenCLBuffer, OpenCLStream, OpenCLEvent]):
 
     # -- compilation and launch -----------------------------------------------------------
     def _build(self, program: TranslatedProgram, options: JitOptions) -> OpenCLKernel:
-        build_options = [FAST_MATH_OPTION] if options.fastmath else []
-        try:
-            built = self.cl.Program(self.context, program.source).build(options=build_options)
-        except self.cl.Error as error:
-            raise CompilationError(f"the OpenCL compiler rejected the kernel:\n{error}",
-                                   program.source) from None
-        kernel = self.cl.Kernel(built, program.kernel_name)
+        kernel = self.cl.Kernel(self._program(program, options), program.kernel_name)
         info = self.cl.kernel_work_group_info
         return MeasuredKernel(kernel,
                               kernel.get_work_group_info(info.WORK_GROUP_SIZE, self.cl_device),
                               kernel.get_work_group_info(info.LOCAL_MEM_SIZE, self.cl_device))
 
-    def _enqueue(self, compiled: CompiledProgram, config: LaunchConfig, stream: OpenCLStream,
-                 arguments: List[BoundArgument]) -> None:
-        handle: OpenCLKernel = compiled.handle
+    def _program(self, program: TranslatedProgram, options: JitOptions) -> Any:
+        """The built ``cl.Program``.
+
+        :raises CompilationError: if the OpenCL compiler rejects the source.
+        """
+        build_options = [FAST_MATH_OPTION] if options.fastmath else []
+        try:
+            return self.cl.Program(self.context, program.source).build(options=build_options)
+        except self.cl.Error as error:
+            raise CompilationError(f"the OpenCL compiler rejected the kernel:\n{error}",
+                                   program.source) from None
+
+    def _enqueue(self, launch: KernelLaunch, stream: OpenCLStream) -> None:
+        handle: OpenCLKernel = launch.compiled.handle
+        config = launch.config
         self._check_kernel_limits(handle, config)
-        handle.kernel.set_args(*[self._argument_value(a) for a in arguments])
+        handle.kernel.set_args(*[self._argument_value(a) for a in launch.arguments])
         global_size = tuple(g * b for g, b in zip(config.griddim, config.blockdim))
         self.cl.enqueue_nd_range_kernel(stream.queue, handle.kernel, global_size,
                                         tuple(config.blockdim))
