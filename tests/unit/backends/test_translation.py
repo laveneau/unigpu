@@ -4,6 +4,7 @@ from unittest import mock
 
 import pytest
 
+from unigpu.backends import translation as module
 from unigpu.backends.translation import BuiltProgram, CachedTranslation, KernelTranslation
 from unigpu.compiler.dialects.base import Dialect
 from unigpu.compiler.interface import TranslatedProgram, Translator
@@ -85,3 +86,10 @@ def test_a_cached_program_is_neither_translated_nor_built_again(
     assert translation.compiled(kernel, ARGS, build) == "cached"
     translate.assert_not_called()
     build.assert_not_called()
+
+
+def test_the_translated_backends_cache_their_translations(monkeypatch, dialect):
+    monkeypatch.setattr(module, "CachedTranslation", lambda *parts: parts)
+    translated_in, translator, cache = module.translation_in(dialect)
+    assert (translated_in, translator) == (dialect, module.translate)
+    assert isinstance(cache, module.WeakCompilationCache)
