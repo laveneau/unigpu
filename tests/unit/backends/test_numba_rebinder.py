@@ -1,8 +1,10 @@
-"""Rebinding of a unigpu function to a numba module, its collaborators mocked."""
+"""Rebinding of a unigpu function to a numba module (unit: the equivalents, the sources, the
+cache of the device functions, the inspection of the code, the rewriting of the namespaces and,
+for the composition, the simulator and the rebinder are mocked)."""
 
 import ast
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import ANY, Mock
 
 import pytest
 
@@ -10,14 +12,15 @@ import unigpu as gpu
 from unigpu.backends.numba_backend import rebinding as rebinding_module
 from unigpu.backends.numba_backend.equivalents import NumbaEquivalents
 from unigpu.backends.numba_backend.rebinding import (NUMBA_MODULE_NAME, KernelRebinder,
-                                                     NumbaRebinder, rebinder_for)
-from unigpu.backends.numba_backend.simulator import SimulatorPrimitive
+                                                     NamespaceRewriter, NumbaRebinder,
+                                                     rebinder_for)
 from unigpu.compiler.source import FunctionSource, SourceReader
+from unigpu.core.cache import CompilationCache
 from unigpu.core.options import JitOptions
 from unigpu.dispatcher import DeviceFunction, Kernel
 from unigpu.errors import UnigpuError
 
-from ..mocks import function_of, mock_of, realizes
+from ..mocks import function_of, mock_of, patched, realizes
 
 
 def fast_math():
@@ -47,6 +50,24 @@ def recording_module():
     return module
 
 
+@pytest.fixture(autouse=True)
+def code_names(monkeypatch):
+    """The names that the functions use: those of the kernels of these tests."""
+    return patched(monkeypatch, rebinding_module, "code_names",
+                   return_value={"gpu", "grid", "x"})
+
+
+@pytest.fixture(autouse=True)
+def cache(monkeypatch):
+    """The cache of the device functions compiles each function once."""
+    compiled = {}
+    cache = mock_of(CompilationCache)
+    cache.get_or_compile.side_effect = lambda owner, key, compile_: \
+        compiled[owner] if owner in compiled else compiled.setdefault(owner, compile_())
+    patched(monkeypatch, rebinding_module, "WeakCompilationCache", return_value=cache)
+    return cache
+
+
 class Rebinding:
     """Rebinder whose equivalents return the objects themselves, by default."""
 
@@ -68,16 +89,28 @@ def test_the_numba_rebinder_realizes_the_kernel_rebinder():
 
 
 class TestRebinderFor:
-    def test_the_simulator_gets_its_own_objects(self):
-        rebinder = rebinder_for(SimpleNamespace(FakeCUDAKernel=object, jit=None))
-        assert isinstance(rebinder.replacement(gpu.threadIdx), SimulatorPrimitive)
+    @pytest.fixture
+    def parts(self, monkeypatch):
+        names = ("is_cuda_simulator", "simulator_objects", "ObjectEquivalents",
+                 "ModuleEquivalents", "add_missing_types", "NumbaRebinder")
+        return SimpleNamespace(**{name: patched(monkeypatch, rebinding_module, name)
+                                  for name in names})
 
-    def test_a_compiling_module_gets_the_missing_types_and_its_attributes(self, monkeypatch):
-        completed = []
-        monkeypatch.setattr(rebinding_module, "add_missing_types", completed.append)
-        module = SimpleNamespace(grid="numba-grid", jit=None)
-        rebinder = rebinder_for(module)
-        assert rebinder.replacement(gpu.grid) == "numba-grid" and completed == [module]
+    def test_the_simulator_gets_its_own_objects(self, parts):
+        parts.is_cuda_simulator.return_value = True
+        module = SimpleNamespace(jit=None)
+        assert rebinder_for(module) is parts.NumbaRebinder.return_value
+        parts.ObjectEquivalents.assert_called_once_with(parts.simulator_objects.return_value)
+        parts.NumbaRebinder.assert_called_once_with(module, parts.ObjectEquivalents.return_value)
+        parts.add_missing_types.assert_not_called()
+
+    def test_a_compiling_module_gets_the_missing_types_and_its_attributes(self, parts):
+        parts.is_cuda_simulator.return_value = False
+        module = SimpleNamespace(jit=None)
+        assert rebinder_for(module) is parts.NumbaRebinder.return_value
+        parts.add_missing_types.assert_called_once_with(module)
+        parts.ModuleEquivalents.assert_called_once_with(module)
+        parts.NumbaRebinder.assert_called_once_with(module, parts.ModuleEquivalents.return_value)
 
 
 class TestReplacement:
@@ -93,11 +126,12 @@ class TestReplacement:
         assert rebinding.rebinder.replacement(gpu.grid) == "numba-grid"
         rebinding.equivalents.of.assert_called_once_with(gpu.grid)
 
-    def test_a_device_function_is_compiled_once(self):
+    def test_a_device_function_is_compiled_once(self, cache):
         rebinding = Rebinding()
         function = device_function()
         first = rebinding.rebinder.replacement(function)
         assert rebinding.rebinder.replacement(function) is first
+        cache.get_or_compile.assert_called_with(function, "device", ANY)
         assert rebinding.module.calls == [((), {"device": True, "fastmath": True})]
         assert first[0] == "compiled" and first[1].__name__ == "helper"
 
@@ -138,16 +172,19 @@ class TestRebind:
         assert rebound.__qualname__ == kernel.__qualname__ and rebound.__doc__ is None
         rebinding.sources.assert_not_called()
 
-    def test_the_namespaces_on_their_own_are_rewritten_in_the_source(self):
+    def test_the_namespaces_on_their_own_are_rewritten_in_the_source(self, monkeypatch):
+        rewriter = patched(monkeypatch, rebinding_module, "NamespaceRewriter")
         rebinding = Rebinding(namespaces={"sh": "shared"})
         tree = ast.parse("def kernel(out):\n    out[0] = sh.array(1, int)[0]\n").body[0]
         source = mock_of(FunctionSource, tree=tree, environment={"gpu": gpu, "other": 1})
         source.rebuild.return_value = rebuilt = Mock()
         rebinding.sources.return_value = source
         assert rebinding.rebinder.rebind(reads_a_global) is rebuilt
+        rewriter.assert_called_once_with({"sh": "shared"})
+        (copied,) = rewriter.return_value.visit.call_args.args
+        assert copied is not tree and ast.dump(copied) == ast.dump(tree)
         rewritten, namespace = source.rebuild.call_args.args
-        assert "_ug_numba.shared.array" in ast.unparse(rewritten)
-        assert "sh.array" in ast.unparse(tree)  # the source itself is left as it is
+        assert rewritten is rewriter.return_value.visit.return_value
         assert namespace == {"gpu": rebinding.module, "other": 1,
                              NUMBA_MODULE_NAME: rebinding.module}
         assert rebuilt.__qualname__ == reads_a_global.__qualname__
@@ -159,3 +196,12 @@ class TestRebind:
         with pytest.raises(UnigpuError, match=r"no source\. numba needs it to rewrite shared, "
                                               r"threadIdx.*write gpu\.shared"):
             rebinding.rebinder.rebind(reads_a_global)
+
+
+class TestNamespaceRewriter:
+    def test_the_names_read_become_attributes_of_the_numba_module(self):
+        tree = ast.parse("sh = tid\nother = tid.x + sh.array(1)")
+        rewritten = NamespaceRewriter({"tid": "threadIdx", "sh": "shared"}).visit(tree)
+        assert ast.unparse(rewritten) == (
+            f"sh = {NUMBA_MODULE_NAME}.threadIdx\n"
+            f"other = {NUMBA_MODULE_NAME}.threadIdx.x + {NUMBA_MODULE_NAME}.shared.array(1)")
