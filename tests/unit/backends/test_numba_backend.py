@@ -23,13 +23,13 @@ from unigpu.backends.numba_backend.limitations import Limitations, PackageLimita
 from unigpu.backends.numba_backend.rebinding import NamespaceRewriter
 from unigpu.backends.numba_backend.simulator import (CallableScalarType, KernelContextProxy,
                                                      SimulatorPrimitive, SimulatorScalarType)
-from unigpu.compiler.source import TreeRewriter
+from unigpu.compiler.source import ParsedSource, SourceReader, TreeRewriter
 from unigpu.core.launch import LaunchParameters
 from unigpu.errors import CompilationError, UnigpuError
 
 from helpers import requires_cuda
 
-from ..mocks import realizes
+from ..mocks import function_of, realizes
 
 
 def cuda_module():
@@ -258,6 +258,13 @@ def test_dynamic_shared_memory_without_source_is_left_to_numba():
     namespace = {"gpu": gpu}
     exec("def kernel(out):\n    out[0] = gpu.shared.array(0, gpu.float32)[0]\n", namespace)
     assert nb.uses_dynamic_shared(namespace["kernel"]) is False
+
+
+def test_dynamic_shared_memory_is_found_in_the_source_read():
+    sources = function_of(SourceReader)
+    sources.side_effect = ParsedSource
+    assert nb.uses_dynamic_shared(kernel_calling_dynamic_shared, sources=sources) is True
+    assert sources.call_count == 2
 
 
 def test_missing_numba_types_are_added():

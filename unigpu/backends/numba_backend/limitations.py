@@ -5,10 +5,10 @@ from __future__ import annotations
 import ast
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import Any, Callable, Mapping, Optional, Set
+from typing import Any, Callable, Iterator, Mapping, Optional, Set
 
 from ... import lang
-from ...compiler.source import FunctionSource, ParsedSource
+from ...compiler.source import FunctionSource, ParsedSource, SourceReader
 from ...core.code import code_names, names_with_callees, referenced
 from ...core.driver import KernelSpec
 from ...errors import CompilationError, UnigpuError
@@ -65,24 +65,36 @@ HIP_LIMITATIONS = PackageLimitations(
            "gpu.select_device(\"opencl\").")
 
 
-def uses_dynamic_shared(function: Callable[..., Any], seen: Optional[Set[int]] = None) -> bool:
+def uses_dynamic_shared(function: Callable[..., Any], seen: Optional[Set[int]] = None,
+                        sources: SourceReader = ParsedSource) -> bool:
     """True if ``function``, or a device function it calls, declares dynamic shared
-    memory (``shared.array(0, dtype)``). A function without source code counts as not."""
+    memory (``shared.array(0, dtype)``). A function without source code counts as not.
+
+    :param seen: the functions already examined (by their ``id``).
+    :param sources: reading of the source of a function.
+    """
     seen = set() if seen is None else seen
     if id(function) in seen:
         return False
     seen.add(id(function))
+    return _declares_dynamic_shared(function, sources) or any(
+        uses_dynamic_shared(callee.py_func, seen, sources) for callee in _device_callees(function))
+
+
+def _declares_dynamic_shared(function: Callable[..., Any], sources: SourceReader) -> bool:
+    """The source of ``function`` itself declares dynamic shared memory."""
     try:
-        source = ParsedSource(function)
+        source = sources(function)
     except UnigpuError:
-        pass
-    else:
-        if any(_is_dynamic_shared(node, source) for node in ast.walk(source.tree)):
-            return True
+        return False
+    return any(_is_dynamic_shared(node, source) for node in ast.walk(source.tree))
+
+
+def _device_callees(function: Callable[..., Any]) -> Iterator[Any]:
+    """The device functions that ``function`` refers to."""
     names = code_names(function) | set(function.__code__.co_freevars)
     callees = (referenced(function, name) for name in names)
-    return any(uses_dynamic_shared(callee.py_func, seen) for callee in callees
-               if getattr(callee, "__unigpu_device__", False))
+    return (callee for callee in callees if getattr(callee, "__unigpu_device__", False))
 
 
 def _is_dynamic_shared(node: ast.AST, source: FunctionSource) -> bool:
