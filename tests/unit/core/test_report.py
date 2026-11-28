@@ -1,19 +1,26 @@
 """Readable report on the platforms and devices (unit: the registry, its providers, the
-platforms, the devices and their characteristics are mocked)."""
+platforms, the devices, their characteristics, their type and the formatting of the sizes are
+mocked)."""
 
 import pytest
 
 from unigpu import __version__
+from unigpu.core import report
 from unigpu.core.device import Device, DeviceInfo, DeviceType, Platform
 from unigpu.core.provider import PlatformProvider
 from unigpu.core.registry import PlatformRegistry
 from unigpu.core.report import describe, describe_device, describe_platform
 
-from ..mocks import mock_of
+from ..mocks import mock_of, patched
+
+
+@pytest.fixture(autouse=True)
+def format_bytes(monkeypatch):
+    return patched(monkeypatch, report, "format_bytes", side_effect=lambda n: f"{n} bytes")
 
 
 def info(**changes):
-    values = {"name": "Radeon", "vendor": "AMD", "device_type": DeviceType.GPU,
+    values = {"name": "Radeon", "vendor": "AMD", "device_type": mock_of(DeviceType, label="GPU"),
               "compute_units": 32, "max_threads_per_block": 256, "max_block_dims": (256, 256, 1),
               "shared_memory_per_block": 64 << 10, "global_memory": 8 << 30,
               "supports_float64": True, "max_allocation": 0, "compute_capability": None,
@@ -33,8 +40,8 @@ def test_a_device_shows_what_every_driver_tells():
         "          compute units              : 32",
         "          threads per block (max)    : 256",
         "          block dimensions (max)     : 256 x 256 x 1",
-        "          shared memory per block    : 64.0 KiB",
-        "          global memory              : 8.0 GiB",
+        "          shared memory per block    : 65536 bytes",
+        "          global memory              : 8589934592 bytes",
         "          float64                    : yes"]
 
 
@@ -44,7 +51,7 @@ def test_unknown_characteristics_are_marked():
 
 
 @pytest.mark.parametrize("changes, line", [
-    ({"max_allocation": 2 << 30}, "largest array              : 2.0 GiB"),
+    ({"max_allocation": 2 << 30}, "largest array              : 2147483648 bytes"),
     ({"compute_capability": (8, 6)}, "compute capability         : 8.6"),
     ({"driver_version": "535.104"}, "driver                     : 535.104"),
 ])
