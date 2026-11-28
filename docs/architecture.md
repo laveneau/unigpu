@@ -291,12 +291,13 @@ yet. What remains, in the order in which it is done:
 * Most of `tests/unit` tests several real units together (the translator
   through `translate()`, the backends on the simulator): these tests move to
   `tests/integration`, and unit tests are written for each class.
-* `mypy unigpu` still reports errors (the `typing` job of the CI lists them),
-  and the unit tests alone do not cover the whole code yet (the whole suite
+* The unit tests alone do not cover the whole code yet (the whole suite
   covers 99 % of the lines and branches).
-* `check_clean_code.py` reports nothing any more: every class realizes an
-  interface, and the classes, the functions and their parameters stay within
-  their limits.
+
+`mypy unigpu` reports no error, and `check_clean_code.py` reports nothing:
+every class realizes an interface, and the classes, the functions and their
+parameters stay within their limits. The `typing` and `clean-code` jobs of the
+CI keep it so: they fail at the first error.
 
 ## Tests
 
