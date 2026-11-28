@@ -6,7 +6,7 @@ import numpy as np
 
 from unigpu import benchmark
 from unigpu.benchmark import Case
-from unigpu.benchmark.cases import CaseTiming, Experiment, Measurement
+from unigpu.benchmark.cases import CaseTiming, Experiment, Measurement, grouped
 from unigpu.core.device import DeviceType
 
 from .mocks import realizes
@@ -24,6 +24,12 @@ def test_default_helpers():
     assert benchmark.close_enough(np.float32([1, 2]), [1, 2.00001])
     assert not benchmark.close_enough(np.float32([1, 2]), [1, 3])
     assert benchmark.fetch_last(None, SimpleNamespace(copy_to_host=lambda: "host")) == "host"
+
+
+def test_the_measurements_are_grouped_by_key_in_order_of_appearance():
+    rows = ["GPU 1", "CPU 1", "GPU 2"]
+    assert grouped(rows, lambda row: row.split()[0]) == [("GPU", ["GPU 1", "GPU 2"]),
+                                                         ("CPU", ["CPU 1"])]
 
 
 def test_sizes_depend_on_the_device():
