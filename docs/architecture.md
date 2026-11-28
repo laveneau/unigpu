@@ -278,21 +278,22 @@ code and its tests.
 | Check | Command | Target |
 |-------|---------|--------|
 | Style and errors | `ruff check .` | no error (reached) |
-| Types | `mypy unigpu` | no error |
-| Clean code | `python tests/tools/check_clean_code.py --strict` | no class without an interface, no class nor function too long, no function with too many parameters |
-| Unit tests alone | `pytest tests/unit --cov=unigpu --cov-branch` | 100 % of the lines and branches |
+| Types | `mypy unigpu` | no error (reached) |
+| Clean code | `python tests/tools/check_clean_code.py --strict` | no class without an interface, no class nor function too long, no function with too many parameters (reached) |
+| Unit tests alone | `pytest tests/unit --cov=unigpu --cov-branch` | 100 % of the lines and branches (reached) |
 | Whole suite | `pytest` | every test passes (reached) |
 
 ### Where the code stands
 
-The rules above are the target; the code does not follow them everywhere
-yet. What remains, in the order in which it is done:
+The unit tests alone cover 100 % of the lines and branches, without any
+optional dependency: the `unit-coverage` job of the CI fails below. The tests
+that use several real units together are in `tests/integration`. What
+remains:
 
-* Most of `tests/unit` tests several real units together (the translator
-  through `translate()`, the backends on the simulator): these tests move to
-  `tests/integration`, and unit tests are written for each class.
-* The unit tests alone do not cover the whole code yet (the whole suite
-  covers 99 % of the lines and branches).
+* Each interface with several realizations gets its contract test
+  (`tests/contracts`): the dialects, the platform providers and the buffers
+  have theirs; the streams, the events, the Objective-C bridges and the other
+  interfaces follow.
 
 `mypy unigpu` reports no error, and `check_clean_code.py` reports nothing:
 every class realizes an interface, and the classes, the functions and their
@@ -303,7 +304,9 @@ CI keep it so: they fail at the first error.
 
 | Folder              | Contents |
 |---------------------|----------|
-| `tests/unit`        | Tests of the types, dialects, operators, statements, primitives, registry, session, memory, streams, simulator, OpenCL, Metal (fake PyObjC and rubicon-objc), numba (numba's simulator and fake modules), benchmarks. |
+| `tests/unit`        | One class (or one pure function) at a time, its collaborators mocked (`tests/unit/mocks.py`): compiler, core, backends, language, benchmarks, self-test. |
+| `tests/contracts`   | One abstract suite per interface, passed by each of its realizations: dialects, platform providers, buffers. |
+| `tests/integration` | Several real units together: the translator through `translate()`, the drivers on the simulator and on POCL, the discovery with fake providers, the dispatcher and the public functions, the benchmarks and their charts. |
 | `tests/functional`  | The kernels of the course, run on **every** detected device; student-side errors; discovery; examples and their benchmarks; notebooks; `clang` check of the generated OpenCL C and Metal code. |
 | `tests/fakes`       | Test doubles: fake platforms, fake `Metal` module and its ctypes skin (rubicon-objc, objc_util), stand-in `<metal_stdlib>` header. |
 | `tests/tools`       | `check_cuda_ptx.py`: every kernel of the project (tests, self-test, examples, benchmarks) compiled to PTX by numba-cuda's real compiler, without a GPU; `check_hip_codeobj.py`: the same kernels compiled to AMD GPU code objects by numba-hip and COMGR (Linux with ROCm, no GPU). |
