@@ -1,5 +1,7 @@
 """Foundation of the translated backends: argument binding and the driver alone."""
 
+import gc
+import weakref
 from unittest import mock
 
 import numpy as np
@@ -76,23 +78,55 @@ class TestTranslatingDriver:
         assert build("program") == "built"
         unit._build.assert_called_once_with("program", "options")
 
-    def test_the_default_stream_waits_for_the_streams_of_the_user(self, unit, stream):
-        other = unit.register_stream(mock_of(Stream))
-        unit.order_with_default_stream(stream)
-        other.synchronize.assert_called_once_with()
-        stream.synchronize.assert_not_called()
+    @pytest.fixture
+    def busy(self, unit, stream):
+        """A stream of the user that was given commands."""
+        other = mock_of(Stream)
+        unit.order_with_default_stream(other)
+        stream.synchronize.reset_mock()
+        return other
 
     def test_a_stream_of_the_user_waits_for_the_default_stream(self, unit, stream):
-        other = unit.register_stream(mock_of(Stream))
+        other = mock_of(Stream)
         unit.order_with_default_stream(other)
         stream.synchronize.assert_called_once_with()
         other.synchronize.assert_not_called()
 
-    def test_synchronize_waits_for_every_stream(self, unit, stream):
-        other = unit.register_stream(mock_of(Stream))
+    def test_the_default_stream_waits_for_the_streams_given_commands(self, unit, stream, busy):
+        unit.order_with_default_stream(stream)
+        busy.synchronize.assert_called_once_with()
+        stream.synchronize.assert_not_called()
+
+    def test_synchronize_waits_for_the_default_stream_and_the_streams_given_commands(
+            self, unit, stream, busy):
         unit.synchronize()
-        other.synchronize.assert_called_once_with()
+        busy.synchronize.assert_called_once_with()
         stream.synchronize.assert_called_once_with()
+
+    def test_a_stream_given_commands_is_kept_until_waited_for(self, unit):
+        """The user may drop it before its commands complete (``kernel[g, b, stream()]``)."""
+        other = mock_of(Stream)
+        unit.order_with_default_stream(other)
+        kept = weakref.ref(other)
+        del other
+        gc.collect()
+        assert kept() is not None
+
+    def test_a_stream_waited_for_is_forgotten(self, unit, busy):
+        unit.synchronize()
+        unit.synchronize()
+        busy.synchronize.assert_called_once_with()
+
+    def test_a_stream_that_fails_leaves_the_others_to_wait_for(self, unit):
+        failing, other = mock_of(Stream), mock_of(Stream)
+        failing.synchronize.side_effect = KeyError("failure")
+        unit.order_with_default_stream(failing)
+        unit.order_with_default_stream(other)
+        with pytest.raises(KeyError):
+            unit.synchronize()
+        unit.synchronize()
+        other.synchronize.assert_called_with()
+        failing.synchronize.assert_called_once_with()
 
 
 def test_a_bound_launch_realizes_a_kernel_launch():

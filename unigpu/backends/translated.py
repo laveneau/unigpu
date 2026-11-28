@@ -8,10 +8,9 @@ the submission to the sub-backend.
 
 from __future__ import annotations
 
-import weakref
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Sequence, Set
 
 import numpy as np
 
@@ -89,7 +88,7 @@ class TranslatingDriver(Driver[BufferT, StreamT, EventT]):
     def __init__(self, device: Device[Any], translation: KernelTranslation):
         super().__init__(device)
         self._translation = translation
-        self._streams: weakref.WeakSet[StreamT] = weakref.WeakSet()
+        self._busy: Set[StreamT] = set()
 
     # -- template method of the launch ------------------------------------------------------
     def launch(self, kernel: KernelSpec, config: LaunchConfig, args: Sequence[Any]) -> None:
@@ -115,22 +114,21 @@ class TranslatingDriver(Driver[BufferT, StreamT, EventT]):
         """Submit the kernel to ``stream``."""
 
     # -- semantics of the default stream (CUDA's "legacy default stream") ---------------------
-    def register_stream(self, stream: StreamT) -> StreamT:
-        """Remember a stream created by the user."""
-        self._streams.add(stream)
-        return stream
-
     def order_with_default_stream(self, stream: StreamT) -> None:
-        """Order the streams as CUDA does: the default stream waits for the other
-        streams, and the other streams wait for the default stream."""
+        """Order the streams as CUDA does before ``stream`` is given commands: the default
+        stream waits for the other streams, and the other streams wait for the default
+        stream. The other streams are kept until waited for, even if the user drops them."""
         if stream is self.default_stream:
-            for other in list(self._streams):
-                other.synchronize()
+            self._wait_for_busy_streams()
         else:
             self.default_stream.synchronize()
+            self._busy.add(stream)
+
+    def _wait_for_busy_streams(self) -> None:
+        """Wait for the streams given commands; a stream that fails leaves the others."""
+        while self._busy:
+            self._busy.pop().synchronize()
 
     def synchronize(self) -> None:
-        for other in list(self._streams):
-            other.synchronize()
+        self._wait_for_busy_streams()
         self.default_stream.synchronize()
-

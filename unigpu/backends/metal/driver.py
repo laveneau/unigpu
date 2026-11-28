@@ -201,8 +201,7 @@ class MetalDriver(TranslatingDriver[MetalBuffer, MetalStream, MetalEvent]):
         return self._default
 
     def create_stream(self) -> MetalStream:
-        return self.register_stream(MetalStream(self, objc_send(self.mtl_device,
-                                                                "newCommandQueue")))
+        return MetalStream(self, objc_send(self.mtl_device, "newCommandQueue"))
 
     def create_event(self, timing: bool = True) -> MetalEvent:
         return MetalEvent(self, timing)

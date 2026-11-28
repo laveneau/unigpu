@@ -34,7 +34,7 @@ class RecordingDriver(TranslatingDriver):
     def __init__(self, device):
         super().__init__(device, CachedTranslation(OpenCLDialect(T.FLOAT64), translate,
                                                    WeakCompilationCache()))
-        self.log = []
+        self.log, self.streams = [], 0
         self._default = RecordingStream(self, self.log, "default")
 
     def allocate(self, nbytes):
@@ -45,7 +45,8 @@ class RecordingDriver(TranslatingDriver):
         return self._default
 
     def create_stream(self):
-        return self.register_stream(RecordingStream(self, self.log, f"stream{len(self.log)}"))
+        self.streams += 1
+        return RecordingStream(self, self.log, f"stream{self.streams}")
 
     def create_event(self, timing=True):
         return HostTimestampEvent(self, timing)
@@ -84,17 +85,32 @@ def test_compilation_is_cached_per_types(driver):
     assert "__kernel void zero_fill" in driver.inspect(zero_fill, [array, 8])
 
 
+def launch_on(driver, array, stream=0):
+    driver.launch(zero_fill, LaunchParameters.create((1, 8), stream=stream), [array, 8])
+
+
 def test_default_stream_semantics(driver):
     array = driver.device_array(8, np.float32)
-    first, second = driver.create_stream(), driver.create_stream()
-    driver.launch(zero_fill, LaunchParameters.create((1, 8)), [array, 8])  # compilation
+    first, second, idle = driver.create_stream(), driver.create_stream(), driver.create_stream()
+    launch_on(driver, array)  # compilation
     driver.log.clear()
-    driver.launch(zero_fill, LaunchParameters.create((1, 8), stream=first), [array, 8])
+    launch_on(driver, array, first)
     assert driver.log[0] == ("sync", "default")  # a stream waits for the default stream
+    launch_on(driver, array, second)
     driver.log.clear()
-    driver.launch(zero_fill, LaunchParameters.create((1, 8)), [array, 8])
+    launch_on(driver, array)
     synced = {entry[1] for entry in driver.log if entry[0] == "sync"}
     assert synced == {first.name, second.name}  # the default stream waits for the others
+    launch_on(driver, array, first)
     driver.log.clear()
     driver.synchronize()
-    assert {e[1] for e in driver.log} == {first.name, second.name, "default"}
+    assert driver.log == [("sync", first.name), ("sync", "default")]
+    assert idle.name not in {entry[1] for entry in driver.log}
+
+
+def test_a_dropped_stream_is_waited_for(driver):
+    array = driver.device_array(8, np.float32)
+    launch_on(driver, array, driver.create_stream())
+    driver.log.clear()
+    driver.synchronize()
+    assert [entry[0] for entry in driver.log] == ["sync", "sync"]

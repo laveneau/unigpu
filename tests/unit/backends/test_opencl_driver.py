@@ -74,13 +74,11 @@ def test_the_driver_has_a_context_and_a_profiled_default_queue(driver, cl, made)
     made.stream.assert_called_once_with(driver, cl.CommandQueue.return_value)
 
 
-def test_a_stream_of_the_user_has_its_own_queue_and_is_synchronized_with_the_driver(driver,
+def test_a_stream_of_the_user_has_its_own_queue(driver,
                                                                                       cl):
     queue = cl.CommandQueue.return_value = Mock(name="queue")
     stream = driver.create_stream()
     assert stream.queue is queue
-    driver.synchronize()
-    stream.synchronize.assert_called_once_with()
 
 
 def test_the_events_and_the_buffers_are_those_of_the_driver(driver, made):

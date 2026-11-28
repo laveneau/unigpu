@@ -81,13 +81,11 @@ def test_the_default_stream_is_a_command_queue_of_the_device(driver, mtl_device,
     made.stream.assert_called_once_with(driver, mtl_device.newCommandQueue.return_value)
 
 
-def test_a_stream_of_the_user_has_its_own_queue_and_is_synchronized_with_the_driver(
+def test_a_stream_of_the_user_has_its_own_queue(
         driver, mtl_device):
     mtl_device.newCommandQueue.return_value = "queue"
     stream = driver.create_stream()
     assert stream.queue == "queue"
-    driver.synchronize()
-    stream.synchronize.assert_called_once_with()
 
 
 def test_the_events_and_the_buffers_are_those_of_the_driver(driver, made):

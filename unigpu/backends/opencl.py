@@ -268,7 +268,7 @@ class OpenCLDriver(TranslatingDriver[OpenCLBuffer, OpenCLStream, OpenCLEvent]):
         return self._default
 
     def create_stream(self) -> OpenCLStream:
-        return self.register_stream(OpenCLStream(self, self._new_queue()))
+        return OpenCLStream(self, self._new_queue())
 
     def create_event(self, timing: bool = True) -> OpenCLEvent:
         return OpenCLEvent(self, timing)
