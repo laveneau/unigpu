@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import builtins
-from typing import Callable, List
+import functools
+from typing import Callable, List, Sequence, Tuple
 
 import numpy as np
 
@@ -24,12 +25,11 @@ class MinMax(Intrinsic):
             raise site.error(f"{site.name}() expects at least two scalar arguments")
         args = site.scalars()
         ty, weak = T.unify_all(((a.ty, a.weak) for a in args), site.ctx.default_float)
-        if ty.is_bool:
-            ty = T.INT32
+        ty = T.INT32 if ty.is_bool else ty
         cfunction = ("f" + self.function) if ty.is_float else self.function
-        code = site.ctx.coerce(args[0], ty)
-        for arg in args[1:]:
-            code = f"{cfunction}({code}, {site.ctx.coerce(arg, ty)})"
+        code = functools.reduce(
+            lambda code, arg: f"{cfunction}({code}, {site.ctx.coerce(arg, ty)})",
+            args[1:], site.ctx.coerce(args[0], ty))
         return CExpression(code, ty, weak)
 
 
@@ -98,6 +98,15 @@ class Print(Intrinsic):
         dialect = site.ctx.dialect
         if not dialect.supports_printf:
             dialect.printf("", ())  # raises an explanatory error
+        sep, end = self._options(site)
+        formats, arguments = self._formats(site)
+        return CExpression.void(dialect.printf('"' + sep.join(formats) + end + '"', arguments))
+
+    def _options(self, site: CallSite) -> Tuple[str, str]:
+        """The separator and the end of the line, escaped for C.
+
+        :raises TranslationError: for another keyword argument, or one that is not a string.
+        """
         options = {"sep": " ", "end": "\n"}
         for key, node in site.keyword_args().items():
             value = site.expressions.value(node)
@@ -105,21 +114,29 @@ class Print(Intrinsic):
                 raise site.error("print(): only the sep='...' and end='...' arguments are "
                                  "accepted")
             options[key] = value.obj
-        sep, end = self._escape(options["sep"]), self._escape(options["end"])
+        return self._escape(options["sep"]), self._escape(options["end"])
+
+    def _formats(self, site: CallSite) -> Tuple[List[str], List[str]]:
+        """The format of each argument, and the C values of those that are not text."""
         formats: List[str] = []
         arguments: List[str] = []
         for node in site.args:
-            value = site.expressions.value(node)
-            if self._is_text(value):
-                formats.append(self._escape(value.obj))
-            elif isinstance(value, Expr) and not value.is_void:
-                fmt, arg = self._format(value)
-                formats.append(fmt)
-                arguments.append(arg)
-            else:
-                raise site.error("print() only accepts scalars and strings")
-        fmt = '"' + sep.join(formats) + end + '"'
-        return CExpression.void(dialect.printf(fmt, arguments))
+            fmt, values = self._piece(site, site.expressions.value(node))
+            formats.append(fmt)
+            arguments.extend(values)
+        return formats, arguments
+
+    def _piece(self, site: CallSite, value: Value) -> Tuple[str, List[str]]:
+        """Format of an argument, and its C value unless it is text.
+
+        :raises TranslationError: for an argument neither scalar nor string.
+        """
+        if self._is_text(value):
+            return self._escape(value.obj), []
+        if isinstance(value, Expr) and not value.is_void:
+            fmt, argument = self._format(value)
+            return fmt, [argument]
+        raise site.error("print() only accepts scalars and strings")
 
     @staticmethod
     def _is_text(value: Value) -> bool:
@@ -142,19 +159,21 @@ class Print(Intrinsic):
         return ("%ld" if ty.is_signed else "%lu"), code
 
 
+#: The built-in functions (and their NumPy equivalents), with their lowering.
+BUILTINS: Sequence[Tuple[object, Intrinsic]] = (
+    (builtins.min, MinMax("min")), (np.minimum, MinMax("min")),
+    (builtins.max, MinMax("max")), (np.maximum, MinMax("max")),
+    (builtins.abs, Absolute()), (np.abs, Absolute()), (np.absolute, Absolute()),
+    (builtins.len, Length()), (builtins.range, RangeOutsideLoop()), (builtins.print, Print()),
+    (builtins.int, Conversion(lambda ctx: T.INT64)),
+    (builtins.float, Conversion(lambda ctx: ctx.default_float)),
+    (builtins.bool, Conversion(lambda ctx: T.BOOL)),
+)
+
+
 def register(registry: IntrinsicRegistry) -> None:
     """Register the built-in functions and the type conversions."""
-    registry.register(builtins.min, MinMax("min"))
-    registry.register(np.minimum, MinMax("min"))
-    registry.register(builtins.max, MinMax("max"))
-    registry.register(np.maximum, MinMax("max"))
-    for function in (builtins.abs, np.abs, np.absolute):
-        registry.register(function, Absolute())
-    registry.register(builtins.len, Length())
-    registry.register(builtins.range, RangeOutsideLoop())
-    registry.register(builtins.print, Print())
-    registry.register(builtins.int, Conversion(lambda ctx: T.INT64))
-    registry.register(builtins.float, Conversion(lambda ctx: ctx.default_float))
-    registry.register(builtins.bool, Conversion(lambda ctx: T.BOOL))
+    for function, intrinsic in BUILTINS:
+        registry.register(function, intrinsic)
     for scalar in T.SCALAR_TYPES:
         registry.register(scalar.np_dtype.type, Conversion(lambda ctx, s=scalar: s))
