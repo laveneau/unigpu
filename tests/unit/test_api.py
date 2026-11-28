@@ -1,5 +1,5 @@
-"""Public host-side functions (unit: the session, its registry, its driver, the report
-and the compiler are mocked)."""
+"""Public host-side functions (unit: the session, its registry, its driver, the report,
+the scopes of the devices and the compiler are mocked)."""
 
 from types import SimpleNamespace
 
@@ -18,7 +18,7 @@ from unigpu.core.session import Session
 from unigpu.dispatcher import Kernel
 from unigpu.errors import DeviceNotFoundError, UnigpuError
 
-from .mocks import mock_of
+from .mocks import mock_of, patched
 
 
 @pytest.fixture
@@ -130,13 +130,11 @@ def test_detection_fails_without_a_device(session, report, capsys):
     assert "Current device" not in capsys.readouterr().out
 
 
-def test_a_device_scope_makes_the_device_current_in_the_session(session):
+def test_a_device_scope_is_over_the_session(monkeypatch, session):
     device = mock_of(Device)
-    scope = api.device_scope(device)
-    assert scope.device is device
-    with scope:
-        session.push.assert_called_once_with(device)
-    session.pop.assert_called_once_with()
+    scope = patched(monkeypatch, api, "DeviceScope")
+    assert api.device_scope(device) is scope.return_value
+    scope.assert_called_once_with(device, session)
 
 
 def test_the_list_of_devices_is_that_of_the_session():

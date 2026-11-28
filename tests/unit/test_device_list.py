@@ -1,14 +1,15 @@
-"""List of the devices, ``gpus`` (unit: the session, its registry and the devices are mocked)."""
+"""List of the devices, ``gpus`` (unit: the session, its registry, the devices and their scopes
+are mocked)."""
 
 import pytest
 
+from unigpu import api
 from unigpu.api import DeviceList
 from unigpu.core.device import Device
 from unigpu.core.registry import PlatformRegistry
-from unigpu.core.scope import DeviceScope
 from unigpu.core.session import Session
 
-from .mocks import mock_of
+from .mocks import mock_of, patched
 
 
 @pytest.fixture
@@ -24,21 +25,23 @@ def session(devices):
 
 
 @pytest.fixture
-def gpus(session):
+def scope(monkeypatch):
+    return patched(monkeypatch, api, "DeviceScope", side_effect=lambda device, session: device)
+
+
+@pytest.fixture
+def gpus(session, scope):
     return DeviceList(lambda: session)
 
 
-def test_it_lists_the_devices_of_the_session(gpus, devices):
-    assert len(gpus) == 2
-    assert [scope.device for scope in gpus] == devices
+def test_it_lists_the_scopes_of_the_devices_of_the_session(gpus, session, scope, devices):
+    assert len(gpus) == 2 and list(gpus) == devices
+    assert [c.args for c in scope.call_args_list] == [(d, session) for d in devices]
 
 
-def test_a_device_of_the_list_is_a_scope_over_the_session(gpus, session, devices):
-    scope = gpus[1]
-    assert isinstance(scope, DeviceScope) and scope.device is devices[1]
-    with scope:
-        session.push.assert_called_once_with(devices[1])
-    session.pop.assert_called_once_with()
+def test_a_device_of_the_list_is_a_scope_over_the_session(gpus, session, scope, devices):
+    assert gpus[1] is devices[1]
+    scope.assert_called_once_with(devices[1], session)
 
 
 def test_the_current_device_is_that_of_the_session(gpus, session, devices):
