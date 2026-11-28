@@ -255,8 +255,8 @@ the length of the classes and functions, and their parameters.
 
 | Kind | What is tested | Collaborators |
 |------|----------------|---------------|
-| **Unit** (`tests/unit`) | One class, against the contract of its interface (or one pure function): its results and what it delegates (to whom, with which arguments). | All replaced by mocks built from their interface (`create_autospec(Interface, instance=True)`), whose answers the test sets, value objects included. No other unit, no I/O, no GPU. |
-| **Contract** (`tests/contracts`) | One interface: an abstract test suite that every realization passes (Liskov substitution). | Those of each realization, mocked as in a unit test. |
+| **Unit** (`tests/unit`) | One class, against the contract of its interface (or one pure function): its results and what it delegates (to whom, with which arguments). | All replaced by mocks built from their interface (`create_autospec(Interface, instance=True)`), whose answers the test sets: value objects, the other classes of the same module and the public functions of the other modules included. The code that the class inherits from its base classes is part of the unit. No other unit, no I/O, no GPU. Only the errors, the enumerations, NumPy and the standard library are used as they are. |
+| **Contract** (`tests/contracts`) | One interface: an abstract test suite that every realization passes (Liskov substitution). | The libraries, the devices and the outside collaborators of each realization are fakes or mocks; the intrinsics are called through the real translator. No GPU. |
 | **Integration and functional** (`tests/integration`, `tests/functional`) | Several real units together: the translator through `translate()`, the drivers on the simulator and on POCL, the kernels of the course on every detected device, the examples, the notebooks, the generated code (clang), PTX and AMD code objects. | Real. |
 
 A mock built from the interface refuses a method or a signature that the
@@ -291,9 +291,13 @@ that use several real units together are in `tests/integration`. What
 remains:
 
 * Each interface with several realizations gets its contract test
-  (`tests/contracts`): the dialects, the platform providers and the buffers
-  have theirs; the streams, the events, the Objective-C bridges and the other
-  interfaces follow.
+  (`tests/contracts`): the dialects (with their thread, type and atomic
+  syntaxes), the platform providers, the drivers, the buffers, the streams,
+  the events, the block strategies of the simulator, the Objective-C bridges,
+  the numba equivalents and the intrinsics have theirs; the platforms, the
+  devices, the compiled functions, the translators of statements and
+  expressions, the translation contexts, the translated functions and the
+  tree rewriters follow.
 
 `mypy unigpu` reports no error, and `check_clean_code.py` reports nothing:
 every class realizes an interface, and the classes, the functions and their
@@ -305,7 +309,7 @@ CI keep it so: they fail at the first error.
 | Folder              | Contents |
 |---------------------|----------|
 | `tests/unit`        | One class (or one pure function) at a time, its collaborators mocked (`tests/unit/mocks.py`): compiler, core, backends, language, benchmarks, self-test. |
-| `tests/contracts`   | One abstract suite per interface, passed by each of its realizations: dialects, platform providers, buffers. |
+| `tests/contracts`   | One abstract suite per interface, passed by each of its realizations: dialects, platform providers, drivers, buffers, streams, events, block strategies, Objective-C bridges, numba equivalents, intrinsics. |
 | `tests/integration` | Several real units together: the translator through `translate()`, the drivers on the simulator and on POCL, the discovery with fake providers, the dispatcher and the public functions, the benchmarks and their charts. |
 | `tests/functional`  | The kernels of the course, run on **every** detected device; student-side errors; discovery; examples and their benchmarks; notebooks; `clang` check of the generated OpenCL C and Metal code. |
 | `tests/fakes`       | Test doubles: fake platforms, fake `Metal` module and its ctypes skin (rubicon-objc, objc_util), stand-in `<metal_stdlib>` header. |
