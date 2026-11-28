@@ -99,13 +99,7 @@ class ParsedSource(FunctionSource):
 
     @staticmethod
     def _parse(py_func: Callable[..., Any]) -> Tuple[str, int, ast.FunctionDef]:
-        try:
-            lines, firstline = inspect.getsourcelines(py_func)
-            filename = inspect.getsourcefile(py_func) or "<unknown>"
-        except (OSError, TypeError) as exc:
-            raise TranslationError(
-                f"source code of {py_func.__name__}() not found: a kernel must be "
-                "defined in a .py file or in a notebook cell") from exc
+        lines, firstline, filename = _source_lines(py_func)
         module = ast.parse(textwrap.dedent("".join(lines)))
         functions = [n for n in module.body if isinstance(n, ast.FunctionDef)]
         if not functions:
@@ -151,3 +145,17 @@ class ParsedSource(FunctionSource):
         if name in self.environment:
             return self.environment[name]
         return getattr(builtins, name, _MISSING)
+
+
+def _source_lines(py_func: Callable[..., Any]) -> Tuple[List[str], int, str]:
+    """Lines of the source of ``py_func``, number of the first one, and name of its file.
+
+    :raises TranslationError: if the source cannot be found.
+    """
+    try:
+        lines, firstline = inspect.getsourcelines(py_func)
+        return lines, firstline, inspect.getsourcefile(py_func) or "<unknown>"
+    except (OSError, TypeError) as exc:
+        raise TranslationError(
+            f"source code of {py_func.__name__}() not found: a kernel must be "
+            "defined in a .py file or in a notebook cell") from exc
