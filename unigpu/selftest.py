@@ -54,6 +54,17 @@ def _grid_2d(out):
         out[y, x] = y * 100 + x
 
 
+@jit(device=True)
+def _sum_in_block(cache, tid):
+    """Add the values of the block up into ``cache[0]``, by halves."""
+    step = BLOCK // 2
+    while step > 0:
+        if tid < step:
+            cache[tid] += cache[tid + step]
+        syncthreads()
+        step //= 2
+
+
 @jit
 def _block_sum(a, partial):
     cache = shared.array(BLOCK, float32)
@@ -61,12 +72,7 @@ def _block_sum(a, partial):
     i = grid(1)
     cache[tid] = a[i] if i < a.size else 0
     syncthreads()
-    step = BLOCK // 2
-    while step > 0:
-        if tid < step:
-            cache[tid] += cache[tid + step]
-        syncthreads()
-        step //= 2
+    _sum_in_block(cache, tid)
     if tid == 0:
         partial[grid(1) // BLOCK] = cache[0]
 
