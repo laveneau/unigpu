@@ -1,5 +1,5 @@
-"""Loading of the Objective-C bridge of Metal, and the name of the system (unit: the
-system and the factories of the bridges are mocked)."""
+"""Loading of the Objective-C bridge of Metal (unit: the system and the factories of the
+bridges are mocked)."""
 
 import sys
 import types
@@ -7,7 +7,6 @@ import types
 import pytest
 
 from unigpu.backends import metal as mtl
-from unigpu.backends.metal import driver as metal_driver
 from unigpu.backends.metal.bridge import ObjCBridge
 from unigpu.backends.metal.driver import MetalPlatform
 from unigpu.core.provider import BackendUnavailableError, PlatformProvider
@@ -65,7 +64,7 @@ def test_the_pyobjc_bridge_wraps_the_metal_module(monkeypatch):
     module = types.ModuleType("Metal")
     monkeypatch.setitem(sys.modules, "Metal", module)
     monkeypatch.setattr(mtl, "PyObjCBridge", lambda metal: ("bridge", metal))
-    assert mtl._pyobjc_bridge() == ("bridge", module)
+    assert mtl.BRIDGE_FACTORIES[0]() == ("bridge", module)
 
 
 def test_the_provider_gives_the_platform_of_its_bridge():
@@ -75,18 +74,3 @@ def test_the_provider_gives_the_platform_of_its_bridge():
     assert issubclass(mtl.MetalProvider, PlatformProvider)
     (platform,) = provider.get_platforms()
     assert isinstance(platform, MetalPlatform) and platform.bridge is bridge
-
-
-@pytest.mark.parametrize("system, release, machine, mac_release, expected", [
-    ("iPadOS", "18.1", "arm64", "", "iPadOS 18.1"),         # Python ≥ 3.13 for iOS
-    ("Darwin", "24.1.0", "iPad16,3", "18.1", "iPadOS 18.1"),  # Pythonista, Code App…
-    ("Darwin", "24.1.0", "iPhone17,1", "", "iOS"),
-    ("Darwin", "24.1.0", "arm64", "15.1", "macOS 15.1"),
-    ("Linux", "6.1", "x86_64", "", "Linux-6.1"),
-])
-def test_system_version(monkeypatch, system, release, machine, mac_release, expected):
-    for name, value in (("system", system), ("release", release), ("machine", machine),
-                        ("mac_ver", (mac_release, ("", "", ""), "")),
-                        ("platform", f"{system}-{release}")):
-        monkeypatch.setattr(metal_driver.platform, name, lambda value=value: value)
-    assert metal_driver._system_version() == expected

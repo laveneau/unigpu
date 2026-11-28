@@ -1,6 +1,7 @@
 """Metal driver (unit: the device, the Objective-C bridge and the translation are
 mocked; the Objective-C objects, which have no Python interface, are plain mocks)."""
 
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import numpy as np
@@ -196,8 +197,15 @@ def device_object(**properties):
     return device
 
 
+def host(monkeypatch, system="Darwin", release="24.1.0", machine="arm64", mac_release="15.1"):
+    """The host system, as the ``platform`` module describes it."""
+    monkeypatch.setattr(metal_driver, "platform", SimpleNamespace(
+        system=lambda: system, release=lambda: release, machine=lambda: machine,
+        mac_ver=lambda: (mac_release, ("", "", ""), ""), platform=lambda: f"{system}-{release}"))
+
+
 def test_the_characteristics_of_a_device_are_read_from_its_properties(monkeypatch):
-    monkeypatch.setattr(metal_driver, "_system_version", lambda: "macOS 15.1")
+    host(monkeypatch)
     size = Mock(width=512, height=256, depth=64)
     info = metal_driver.device_info(device_object(
         name="Apple M2", maxThreadsPerThreadgroup=size, maxThreadgroupMemoryLength=32768,
@@ -207,6 +215,21 @@ def test_the_characteristics_of_a_device_are_read_from_its_properties(monkeypatc
     assert (info.shared_memory_per_block, info.global_memory, info.max_allocation) == \
         (32768, 1 << 30, 1 << 28)
     assert info.driver_version == "macOS 15.1" and not info.supports_float64
+
+
+@pytest.mark.parametrize("system, release, machine, mac_release, expected", [
+    ("iPadOS", "18.1", "arm64", "", "iPadOS 18.1"),         # Python ≥ 3.13 for iOS
+    ("Darwin", "24.1.0", "iPad16,3", "18.1", "iPadOS 18.1"),  # Pythonista, Code App…
+    ("Darwin", "24.1.0", "iPhone17,1", "", "iOS"),
+    ("Darwin", "24.1.0", "arm64", "15.1", "macOS 15.1"),
+    ("Linux", "6.1", "x86_64", "", "Linux-6.1"),
+])
+def test_the_driver_version_is_that_of_the_host_system(monkeypatch, system, release, machine,
+                                                        mac_release, expected):
+    host(monkeypatch, system, release, machine, mac_release)
+    info = metal_driver.device_info(device_object(name="Apple M2",
+                                                  maxThreadgroupMemoryLength=32768))
+    assert info.driver_version == expected
 
 
 def test_the_properties_missing_on_old_systems_have_defaults():
