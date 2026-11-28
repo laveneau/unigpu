@@ -19,6 +19,7 @@ from ..mocks import realizes
     (T.UINT64, T.INT64, T.INT64),
     (T.BOOL, T.BOOL, T.BOOL),
     (T.BOOL, T.INT8, T.INT32),
+    (T.BOOL, T.INT32, T.INT32),
     (T.BOOL, T.FLOAT32, T.FLOAT32),
 ])
 def test_promote(a, b, expected):

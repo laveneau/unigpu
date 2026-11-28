@@ -162,3 +162,7 @@ def test_a_group_gives_its_primitives_as_attributes():
     assert group.array is len
     with pytest.raises(AttributeError, match=r"unigpu\.group has no primitive 'other'"):
         group.other
+
+
+def test_a_group_lists_its_primitives():
+    assert "array" in dir(PrimitiveGroup("group", array=len))

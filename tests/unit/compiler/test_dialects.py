@@ -103,6 +103,9 @@ def test_geometry_expressions():
     assert "get_local_id(2)" in OCL.linear_thread_index()
     assert OCL.block_size().count("get_local_size") == 3
     assert MTL.device_geometry_arguments() == ["_ug_tid", "_ug_bid", "_ug_bdim", "_ug_gdim"]
+    assert MTL.device_geometry_parameters() == ["uint3 _ug_tid", "uint3 _ug_bid",
+                                                "uint3 _ug_bdim", "uint3 _ug_gdim"]
+    assert OCL.syncthreads_count_call("p").startswith("_ug_syncthreads_count(&")
     assert OCL.device_geometry_parameters() == [] and OCL.device_geometry_arguments() == []
 
 
