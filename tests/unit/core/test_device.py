@@ -1,6 +1,7 @@
-"""What every device derives from its platform and its characteristics, and the types of
-devices (unit: the platform, the characteristics, their type and the formatting of the sizes
-are mocked, the driver's creation is left abstract)."""
+"""What every device derives from its platform and its characteristics, the types of devices,
+and the devices of a platform (unit: the platform, the characteristics, their type, the
+devices and the formatting of the sizes are mocked; the driver's creation and the discovery of
+the devices are left abstract)."""
 
 import pytest
 
@@ -58,3 +59,35 @@ def test_a_type_of_device_is_named(kind, label):
 ])
 def test_a_size_in_bytes_is_given_in_a_readable_unit(nbytes, text):
     assert FORMAT_BYTES(nbytes) == text
+
+
+@pytest.fixture
+def devices():
+    return [mock_of(Device, device_type=DeviceType.GPU),
+            mock_of(Device, device_type=DeviceType.CPU)]
+
+
+@pytest.fixture
+def portable(devices):
+    platform = realization_of(Platform, "opencl", 1, ("Portable", "POCL", "6.0"))
+    platform._discover_devices.return_value = devices
+    return platform
+
+
+def test_a_platform_is_described_by_its_backend_its_rank_and_its_driver(portable):
+    assert (portable.backend, portable.index) == ("opencl", 1)
+    assert (portable.name, portable.vendor, portable.version) == ("Portable", "POCL", "6.0")
+    assert repr(portable) == "<Platform opencl:1 'Portable' (6.0)>"
+
+
+def test_the_devices_of_a_platform_are_discovered_once(portable, devices):
+    assert portable.get_devices() == devices and portable.get_devices() == devices
+    portable._discover_devices.assert_called_once_with()
+
+
+@pytest.mark.parametrize("device_type, ranks", [
+    (DeviceType.GPU, [0]), (DeviceType.CPU | DeviceType.GPU, [0, 1]),
+    (DeviceType.ACCELERATOR, []),
+])
+def test_the_devices_of_a_platform_are_filtered_by_type(portable, devices, device_type, ranks):
+    assert portable.get_devices(device_type) == [devices[r] for r in ranks]
