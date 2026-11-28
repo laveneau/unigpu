@@ -115,6 +115,9 @@ class NumbaPlatform(Platform):
     :param module: its module (``numba.cuda``, ``numba.hip``).
     """
 
+    module: Any
+    limitations: Limitations
+
     def __init__(self, package: NumbaPackage, module: Any):
         super().__init__(package.backend, 0, (package.platform_name, package.vendor,
                                               _runtime_version(module)))

@@ -1,8 +1,9 @@
-"""Discovery of the numba devices (unit: numba's module and its devices, which have no
-Python interface, are plain mocks)."""
+"""Discovery of the numba devices (unit: numba's module and its devices, which have no Python
+interface, are plain mocks; the specifications, the dimensions, the packages, the detection of
+the simulator and the devices, platforms and providers made by each class are mocked)."""
 
 from types import SimpleNamespace
-from unittest.mock import MagicMock, Mock
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -12,10 +13,11 @@ from unigpu.backends.numba_backend.discovery import (CUDA_PACKAGE, DEFAULT_BLOCK
                                                      HIP_PACKAGE, NumbaDevice, NumbaPackage,
                                                      NumbaPlatform, NumbaProvider,
                                                      PackageDescription)
-from unigpu.backends.numba_backend.limitations import HIP_LIMITATIONS, NO_LIMITATIONS
+from unigpu.backends.numba_backend.limitations import HIP_LIMITATIONS, Limitations, NO_LIMITATIONS
+from unigpu.core.device import DeviceInfo, DeviceType
 from unigpu.core.provider import PlatformProvider
 
-from ..mocks import realizes
+from ..mocks import mock_of, patched, realizes
 
 
 class Refused:
@@ -38,11 +40,31 @@ def cuda(*devices, memory=(0, 8 << 30)):
     module.list_devices.return_value = list(devices)
     module.current_context.return_value.get_memory_info.return_value = memory
     module.runtime.get_version.return_value = (12, 4)
-    del module.FakeCUDAKernel
     return module
 
 
-def test_the_characteristics_of_a_device_are_read_from_numba():
+def package(backend="cuda"):
+    """Mock of a numba package."""
+    return mock_of(NumbaPackage, backend=backend, label=f"{backend} label",
+                   platform_name=f"{backend} platform", vendor="vendor",
+                   limitations=mock_of(Limitations))
+
+
+@pytest.fixture(autouse=True)
+def simulator(monkeypatch):
+    """numba's module is not its simulator, unless the test says so."""
+    return patched(monkeypatch, discovery, "is_cuda_simulator", return_value=False)
+
+
+@pytest.fixture
+def specs(monkeypatch):
+    """The specifications and the dimensions read are what they are given."""
+    patched(monkeypatch, discovery, "Extent3", side_effect=lambda *axes: axes)
+    return patched(monkeypatch, discovery, "DeviceSpecs",
+                   side_effect=lambda **fields: SimpleNamespace(**fields))
+
+
+def test_the_characteristics_of_a_device_are_read_from_numba(specs):
     raw = gpu(name=b"Tesla T4", id=0, MULTIPROCESSOR_COUNT=40, MAX_THREADS_PER_BLOCK=1024,
               MAX_BLOCK_DIM_X=1024, MAX_BLOCK_DIM_Y=1024, MAX_BLOCK_DIM_Z=64,
               MAX_SHARED_MEMORY_PER_BLOCK=49152, compute_capability=(7, 5),
@@ -51,9 +73,10 @@ def test_the_characteristics_of_a_device_are_read_from_numba():
     assert (info.name, info.vendor, info.compute_units) == ("Tesla T4", "NVIDIA", 40)
     assert (info.max_block_dims, info.compute_capability) == ((1024, 1024, 64), (7, 5))
     assert info.global_memory == 16 << 30 and info.supports_float64
+    assert info.device_type is DeviceType.GPU
 
 
-def test_the_missing_characteristics_have_default_values():
+def test_the_missing_characteristics_have_default_values(specs):
     info = discovery.device_info(cuda(), Refused(), "AMD")
     assert info.name == "GPU 2" and info.compute_units == 0
     assert (info.max_threads_per_block, info.max_block_dims, info.shared_memory_per_block) == \
@@ -61,7 +84,7 @@ def test_the_missing_characteristics_have_default_values():
     assert info.compute_capability is None and info.global_memory == 0
 
 
-def test_the_memory_is_read_in_the_context_of_the_gpu():
+def test_the_memory_is_read_in_the_context_of_the_gpu(specs):
     module = cuda(memory=(1, 4 << 30))
     assert discovery.device_info(module, gpu(name="GPU", id=3), "NVIDIA").global_memory == 4 << 30
     module.gpus.__getitem__.assert_called_once_with(3)
@@ -73,59 +96,76 @@ def test_the_packages_are_described():
     assert (HIP_PACKAGE.backend, HIP_PACKAGE.limitations) == ("hip", HIP_LIMITATIONS)
 
 
-def test_the_platform_holds_the_devices_of_numba():
-    platform = NumbaPlatform(CUDA_PACKAGE, cuda(gpu(name="first", id=0), gpu(name="second", id=1)))
-    devices = platform.get_devices()
-    assert [d.name for d in devices] == ["first", "second"]
-    assert all(isinstance(d, NumbaDevice) for d in devices) and devices[1].raw.id == 1
-    assert (platform.name, platform.version) == ("NVIDIA CUDA", "12.4")
+def test_a_device_is_described_by_numba_and_drives_it(monkeypatch):
+    info = patched(monkeypatch, discovery, "device_info", return_value=mock_of(DeviceInfo))
+    driver = patched(monkeypatch, discovery, "NumbaDriver")
+    platform = mock_of(NumbaPlatform, module=cuda(), vendor="AMD",
+                       limitations=mock_of(Limitations))
+    raw = gpu(id=0)
+    device = NumbaDevice(platform, 0, raw)
+    assert device.raw is raw and device.info is info.return_value
+    info.assert_called_once_with(platform.module, raw, "AMD")
+    assert device.create_driver() is driver.return_value
+    driver.assert_called_once_with(device, platform.module, platform.limitations)
+
+
+def test_the_platform_holds_the_devices_of_numba(monkeypatch):
+    device = patched(monkeypatch, discovery, "NumbaDevice",
+                     return_value=mock_of(NumbaDevice, device_type=DeviceType.GPU))
+    first, second = gpu(id=0), gpu(id=1)
+    described = package()
+    platform = NumbaPlatform(described, cuda(first, second))
+    assert platform.get_devices() == [device.return_value] * 2
+    assert device.call_args_list == [((platform, 0, first),), ((platform, 1, second),)]
+    assert (platform.name, platform.version) == ("cuda platform", "12.4")
+    assert platform.limitations is described.limitations
 
 
 @pytest.mark.parametrize("simulated, version", [(True, "simulator"), (False, "?")])
-def test_the_version_of_the_runtime_may_be_unknown(simulated, version):
+def test_the_version_of_the_runtime_may_be_unknown(simulated, version, simulator):
     module = cuda()
     module.runtime.get_version.side_effect = RuntimeError("no runtime")
-    if simulated:
-        module.FakeCUDAKernel = object
-    assert NumbaPlatform(CUDA_PACKAGE, module).version == version
+    simulator.return_value = simulated
+    assert NumbaPlatform(package(), module).version == version
+    simulator.assert_called_once_with(module)
 
 
-def test_a_device_drives_numba_with_the_limitations_of_its_package(monkeypatch):
-    monkeypatch.setattr(discovery, "NumbaDriver", lambda *parts: parts)
-    module = cuda(gpu(name="gpu", id=0))
-    (device,) = NumbaPlatform(HIP_PACKAGE, module).get_devices()
-    assert device.create_driver() == (device, module, HIP_LIMITATIONS)
+@pytest.fixture
+def platform(monkeypatch):
+    return patched(monkeypatch, discovery, "NumbaPlatform")
 
 
-def test_the_provider_gives_the_platform_of_its_package():
-    module = cuda()
-    provider = NumbaProvider(CUDA_PACKAGE, lambda: module)
-    (platform,) = provider.get_platforms()
-    assert issubclass(NumbaProvider, PlatformProvider) and platform.module is module
-    assert (provider.backend, provider.label) == ("cuda", CUDA_PACKAGE.label)
+def test_the_provider_gives_the_platform_of_its_package(platform):
+    module, described = cuda(), package()
+    provider = NumbaProvider(described, lambda: module)
+    assert provider.get_platforms() == [platform.return_value]
+    platform.assert_called_once_with(described, module)
+    assert issubclass(NumbaProvider, PlatformProvider)
+    assert (provider.backend, provider.label) == ("cuda", "cuda label")
 
 
-def test_without_gpu_the_package_is_unavailable():
+def test_without_gpu_the_package_is_unavailable(platform):
     module = cuda()
     module.is_available.return_value = False
-    provider = NumbaProvider(CUDA_PACKAGE, lambda: module)
+    provider = NumbaProvider(package(), lambda: module)
     assert provider.get_platforms() == []
     assert provider.unavailable_reason == "no GPU detected by the driver"
+    platform.assert_not_called()
 
 
-def test_the_simulator_of_numba_is_completed(monkeypatch):
-    patched = Mock()
-    monkeypatch.setattr(discovery, "patch_cuda_simulator", patched)
+@pytest.mark.parametrize("simulated", [True, False])
+def test_the_simulator_of_numba_is_completed(monkeypatch, platform, simulator, simulated):
+    completed = patched(monkeypatch, discovery, "patch_cuda_simulator")
+    simulator.return_value = simulated
     module = cuda()
-    module.FakeCUDAKernel = object
-    NumbaProvider(CUDA_PACKAGE, lambda: module).get_platforms()
-    patched.assert_called_once_with(module)
+    NumbaProvider(package(), lambda: module).get_platforms()
+    assert completed.call_args_list == ([((module,),)] if simulated else [])
 
 
-@pytest.mark.parametrize("factory, package", [(discovery.cuda_provider, CUDA_PACKAGE),
-                                              (discovery.hip_provider, HIP_PACKAGE)])
-def test_each_package_has_its_provider(factory, package):
-    module = cuda()
-    provider = factory(lambda: module)
-    assert provider.backend == package.backend
-    assert provider.get_platforms()[0].limitations is package.limitations
+@pytest.mark.parametrize("factory, described", [(discovery.cuda_provider, CUDA_PACKAGE),
+                                                (discovery.hip_provider, HIP_PACKAGE)])
+def test_each_package_has_its_provider(monkeypatch, factory, described):
+    provider = patched(monkeypatch, discovery, "NumbaProvider")
+    loader = cuda
+    assert factory(loader) is provider.return_value
+    provider.assert_called_once_with(described, loader)
