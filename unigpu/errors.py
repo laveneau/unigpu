@@ -68,9 +68,10 @@ class TranslationError(UnigpuError):
         self.location = location
         super().__init__(f"[{location}] {message}" if location else message)
 
-    def with_location(self, location: SourceLocation) -> TranslationError:
-        """Return the error completed with ``location`` (if it had none)."""
-        if self.location is not None:
+    def with_location(self, location: Optional[SourceLocation]) -> TranslationError:
+        """Return the error completed with ``location`` (if it had none, and if
+        ``location`` is known)."""
+        if self.location is not None or location is None:
             return self
         return TranslationError(self.message, location)
 
