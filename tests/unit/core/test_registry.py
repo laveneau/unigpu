@@ -1,5 +1,7 @@
 """The registry of the platforms that providers discover, and how it finds a device (unit:
-the providers, their platforms and the devices are mocked)."""
+the providers, their platforms, the devices and the names of their types are mocked)."""
+
+from unittest.mock import PropertyMock
 
 import pytest
 
@@ -11,6 +13,12 @@ from unigpu.errors import DeviceNotFoundError
 from ..mocks import mock_of, realizes
 
 CPU, GPU, SIMULATOR = DeviceType.CPU, DeviceType.GPU, DeviceType.SIMULATOR
+
+
+@pytest.fixture(autouse=True)
+def labels(monkeypatch):
+    """The names of the types of devices."""
+    monkeypatch.setattr(DeviceType, "label", PropertyMock(return_value="accelerator"))
 
 
 def device(device_type):
@@ -88,7 +96,7 @@ def test_a_type_designates_the_preferred_device_of_that_type(registry, devices, 
 
 
 def test_a_type_must_have_a_device(registry):
-    with pytest.raises(DeviceNotFoundError, match="no device of type ACCELERATOR"):
+    with pytest.raises(DeviceNotFoundError, match="no device of type accelerator"):
         registry.find(DeviceType.ACCELERATOR)
 
 
