@@ -36,7 +36,10 @@ class CallSite(ABC):
 
     @abstractmethod
     def keyword_args(self) -> Dict[str, ast.expr]:
-        """Keyword arguments of the call."""
+        """Keyword arguments of the call.
+
+        :raises TranslationError: for unpacked arguments (``**options``).
+        """
 
     @abstractmethod
     def error(self, message: str) -> TranslationError:
@@ -77,7 +80,9 @@ class IntrinsicCall(CallSite):
         return tuple(self.node.args)
 
     def keyword_args(self) -> Dict[str, ast.expr]:
-        return {k.arg: k.value for k in self.node.keywords}
+        if any(k.arg is None for k in self.node.keywords):
+            raise self.error(f"{self.name}() does not accept **arguments")
+        return {k.arg: k.value for k in self.node.keywords if k.arg is not None}
 
     def error(self, message: str) -> TranslationError:
         return self.ctx.error(message, self.node)

@@ -40,6 +40,11 @@ def test_the_arguments_of_the_call():
     assert {k: ast.unparse(v) for k, v in site.keyword_args().items()} == {"k": "c"}
 
 
+def test_the_keyword_arguments_are_named():
+    with pytest.raises(TranslationError, match=r"f\(\) does not accept \*\*arguments"):
+        call("f(a, **options)").keyword_args()
+
+
 def test_an_error_is_located_on_the_call():
     site = call()
     assert str(site.error("wrong")) == "wrong"
