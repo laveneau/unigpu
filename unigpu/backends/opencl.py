@@ -69,6 +69,9 @@ def device_info(cl, device) -> DeviceInfo:
 class OpenCLDevice(Device["OpenCLPlatform"]):
     """OpenCL device."""
 
+    #: the ``pyopencl.Device``.
+    cl_device: Any
+
     def __init__(self, platform: OpenCLPlatform, index: int, cl_device: Any):
         super().__init__(platform, index, device_info(platform.cl, cl_device))
         self.cl_device = cl_device
