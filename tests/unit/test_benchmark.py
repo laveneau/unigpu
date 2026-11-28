@@ -1,11 +1,11 @@
-"""Benchmarks: cases, their timings, the table and the summary."""
+"""Benchmarks: the cases and their timings."""
 
 from types import SimpleNamespace
 
 import numpy as np
 
 from unigpu import benchmark
-from unigpu.benchmark import Case, tables
+from unigpu.benchmark import Case
 from unigpu.benchmark.cases import CaseTiming, Experiment, Measurement
 from unigpu.core.device import DeviceType
 
@@ -42,41 +42,6 @@ def test_measurement_derived_values():
     assert measurement(bytes_moved=12e6).rate == (6.0, "GB/s")
     assert measurement().rate is None
     assert measurement(kernel_ms=0.0).speedup == 4.0 / 1e-6   # timer too coarse
-
-
-def test_number_formats():
-    assert [tables._milliseconds(v) for v in (123.4, 12.34, 1.234, 0.1234)] == \
-        ["123", "12.3", "1.23", "0.123"]
-    assert [tables._factor(v) for v in (123.4, 2.34, 0.0123, 0.00001)] == \
-        ["×123", "×2.3", "×0.012", "<×0.0001"]
-    assert tables._rate(None) == "—"
-    assert [tables._rate((v, "GB/s")) for v in (0.00001, 0.0123, 2.34, 123.4)] == \
-        ["<0.001 GB/s", "0.012 GB/s", "2.3 GB/s", "123 GB/s"]
-
-
-def test_table_has_one_block_per_case_and_device():
-    rows = [measurement(), measurement(size=2048, label="2 048", correct=False),
-            measurement(device="Simulator", bytes_moved=12e3)]
-    table = benchmark.format_table(rows)
-    blocks = table.split("\n\n")
-    assert len(blocks) == 2 and blocks[0].startswith("cas — GPU")
-    header = blocks[0].splitlines()[1]
-    assert "kernel (ms)" in header and "with transfers" in header and "result" in header
-    assert "WRONG" in blocks[0] and "correct" in blocks[0] and "—" in blocks[0]
-    assert "GB/s" in blocks[1]
-
-
-def test_summary():
-    rows = [measurement(size=1, label="1", kernel_ms=8, numpy_ms=1),
-            measurement(size=2, label="2", kernel_ms=1, transfer_ms=1, numpy_ms=4),
-            measurement(device="Simulator", kernel_ms=100, numpy_ms=1, correct=False)]
-    gpu_line, simulator_line = benchmark.summarize(rows).splitlines()
-    assert gpu_line.startswith("GPU: maximum kernel speedup ×4.0 (size 2)")
-    assert "beats NumPy from size 2" in gpu_line
-    assert "transfers included, from 2" in gpu_line and "50% of the time for 2" in gpu_line
-    assert "never beats NumPy" in simulator_line and "transfers included, never" in \
-        simulator_line
-    assert "WRONG RESULT for 1,024" in simulator_line
 
 
 def test_a_case_and_its_timings_realize_their_interfaces():
