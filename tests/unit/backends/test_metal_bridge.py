@@ -1,5 +1,6 @@
-"""Bridges to Objective-C (unit: the Metal module, the ctypes runtime and the
-Objective-C objects, which have no Python interface, are plain mocks)."""
+"""Bridges to Objective-C (unit: the runtime of the ctypes libraries is a mock of its
+interface; the Metal module, the C functions and the Objective-C objects, which have no Python
+interface, are plain mocks)."""
 
 import ctypes
 import sys
@@ -15,7 +16,7 @@ from unigpu.backends.metal.bridge import (DEVICE_FUNCTIONS, CtypesBridge, Ctypes
                                           ObjCBridge, ObjCRuntime, PyObjCBridge, array_length,
                                           describe_error, objc_property, objc_send, size_tuple)
 
-from ..mocks import realizes
+from ..mocks import mock_of, patched, realizes
 
 
 def test_a_message_is_a_method_or_a_property():
@@ -118,7 +119,8 @@ def ctypes_bridge(table=None, **functions):
     for name, pointer in functions.items():
         getattr(symbols, name).return_value = pointer
     objc_class = Mock(name="ObjCClass")
-    runtime = CtypesRuntime("library", objc_class, objects(table or {}))
+    runtime = mock_of(ObjCRuntime, name="library", objc_class=objc_class,
+                      objc_instance=objects(table or {}), pointer_type=ctypes.c_void_p)
     return CtypesBridge(runtime, symbols), objc_class, symbols
 
 
@@ -179,22 +181,34 @@ def test_a_ctypes_bridge_views_the_memory_of_a_buffer(wrapped):
     assert storage[2] == 5 and bridge.size(1, 2, 3) == (1, 2, 3)
 
 
-def test_rubicon_is_found_by_the_imports_of_unigpu(monkeypatch):
+@pytest.fixture
+def built(monkeypatch):
+    """The runtime and the bridge built by the factories, mocked."""
+    return (patched(monkeypatch, module, "CtypesRuntime"),
+            patched(monkeypatch, module, "CtypesBridge"))
+
+
+def test_rubicon_is_found_by_the_imports_of_unigpu(monkeypatch, built):
+    runtime_class, bridge_class = built
     objc = SimpleNamespace(ObjCClass="class", ObjCInstance="instance")
-    runtime = SimpleNamespace(objc_id=ctypes.c_void_p, load_library=Mock(return_value=Mock(
-        spec=[])))
+    runtime = SimpleNamespace(objc_id="objc_id", load_library=Mock(return_value="symbols"))
     monkeypatch.setattr(module, "import_module",
                         {"rubicon.objc": objc, "rubicon.objc.runtime": runtime}.__getitem__)
-    bridge = module.rubicon_bridge()
-    assert bridge.name == "rubicon-objc"
+    assert module.rubicon_bridge() is bridge_class.return_value
+    runtime_class.assert_called_once_with("rubicon-objc", "class", "instance", "objc_id")
+    bridge_class.assert_called_once_with(runtime_class.return_value, "symbols")
     runtime.load_library.assert_called_once_with("Metal")
 
 
-def test_pythonista_loads_the_metal_framework(monkeypatch):
+def test_pythonista_loads_the_metal_framework(monkeypatch, built):
+    runtime_class, bridge_class = built
     objc_util = types.ModuleType("objc_util")
     objc_util.load_framework = Mock()
-    objc_util.ObjCClass, objc_util.ObjCInstance, objc_util.c = "class", "instance", Mock(spec=[])
+    objc_util.ObjCClass, objc_util.ObjCInstance, objc_util.c = "class", "instance", "symbols"
     monkeypatch.setitem(sys.modules, "objc_util", objc_util)
-    bridge = module.pythonista_bridge()
-    assert "Pythonista" in bridge.name
+    assert module.pythonista_bridge() is bridge_class.return_value
+    name = runtime_class.call_args.args[0]
+    assert "Pythonista" in name
+    runtime_class.assert_called_once_with(name, "class", "instance")
+    bridge_class.assert_called_once_with(runtime_class.return_value, "symbols")
     objc_util.load_framework.assert_called_once_with("Metal")
