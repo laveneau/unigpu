@@ -89,6 +89,10 @@ class OpenCLDevice(Device["OpenCLPlatform"]):
 class OpenCLPlatform(Platform):
     """OpenCL platform (an ICD driver)."""
 
+    #: PyOpenCL, and its platform.
+    cl: Any
+    cl_platform: Any
+
     def __init__(self, cl, index: int, cl_platform: Any):
         super().__init__("opencl", index, (cl_platform.name.strip(), cl_platform.vendor.strip(),
                                            cl_platform.version.strip()))
@@ -123,6 +127,8 @@ class OpenCLProvider(PlatformProvider):
 
 class OpenCLStream(Stream["OpenCLDriver"]):
     """OpenCL stream = in-order command queue (``cl.CommandQueue``)."""
+
+    queue: Any
 
     def __init__(self, driver: OpenCLDriver, queue: Any):
         super().__init__(driver)
@@ -165,6 +171,9 @@ class OpenCLEvent(TimestampEvent["OpenCLDriver", OpenCLStream]):
 
 class OpenCLBuffer(Buffer[OpenCLStream]):
     """``cl.Buffer``; copies respect the order of the streams."""
+
+    driver: OpenCLDriver
+    handle: Any
 
     def __init__(self, driver: OpenCLDriver, nbytes: int):
         super().__init__(nbytes)
@@ -212,6 +221,11 @@ class MeasuredKernel(OpenCLKernel):
 
 class OpenCLDriver(TranslatingDriver[OpenCLBuffer, OpenCLStream, OpenCLEvent]):
     """OpenCL driver: one context, and one command queue per stream."""
+
+    #: PyOpenCL, the ``pyopencl.Device`` and its context.
+    cl: Any
+    cl_device: Any
+    context: Any
 
     def __init__(self, device: OpenCLDevice, cl, translation: KernelTranslation):
         super().__init__(device, translation)
