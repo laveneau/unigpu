@@ -1,14 +1,23 @@
-"""Statements without a body (unit: context and expressions mocked)."""
+"""Statements without a body (unit: the context, the expressions, the values and the removal of
+the parentheses are mocked)."""
 
 import pytest
 
-from unigpu.compiler import types as T
+from unigpu.compiler import simple_statements
 from unigpu.compiler.simple_statements import SimpleStatementVisitor
 from unigpu.compiler.translators import StatementVisitor
-from unigpu.compiler.values import CExpression, CompileTimeObject, VoidCall
 from unigpu.errors import TranslationError
 
+from ..mocks import patched
 from .statement_doubles import context, statement, statements
+from .value_doubles import INT32, INT64, expression, static, void
+
+
+@pytest.fixture(autouse=True)
+def strip_parens(monkeypatch):
+    """The parentheses around a statement are removed."""
+    return patched(monkeypatch, simple_statements, "strip_parens",
+                   side_effect=lambda code: code[1:-1] if code.startswith("(") else code)
 
 
 @pytest.fixture
@@ -39,12 +48,12 @@ def test_a_simple_statement_writes_its_line(text, lines, log):
 
 
 def test_a_call_without_value_is_a_statement(log):
-    translate("syncthreads()", log, {"syncthreads()": VoidCall("barrier(CLK_LOCAL_MEM_FENCE)")})
+    translate("syncthreads()", log, {"syncthreads()": void("barrier(CLK_LOCAL_MEM_FENCE)")})
     assert log == [("line", "barrier(CLK_LOCAL_MEM_FENCE);")]
 
 
 def test_an_expression_that_is_not_scalar_writes_nothing(log):
-    translate("f", log, {"f": CompileTimeObject(len)})
+    translate("f", log, {"f": static(len)})
     assert log == []
 
 
@@ -61,13 +70,13 @@ def test_a_kernel_does_not_return_a_value(log):
 
 def test_a_function_returning_a_value_always_returns_one(log):
     with pytest.raises(TranslationError, match="return without a value"):
-        translate("return", log, is_kernel=False, return_type=T.INT32)
+        translate("return", log, is_kernel=False, return_type=INT32)
 
 
 def test_a_returned_value_has_the_return_type(log):
     ctx = context(log, is_kernel=False)
-    ctx.merge_return.return_value = T.INT64
-    SimpleStatementVisitor(ctx).visit(statement("return x"),
-                                      statements(log, {"x": CExpression("x", T.INT32)}))
-    ctx.merge_return.assert_called_once_with(CExpression("x", T.INT32))
+    ctx.merge_return.return_value = INT64
+    x = expression("x", INT32)
+    SimpleStatementVisitor(ctx).visit(statement("return x"), statements(log, {"x": x}))
+    ctx.merge_return.assert_called_once_with(x)
     assert log == [("line", "return int64(x);")]

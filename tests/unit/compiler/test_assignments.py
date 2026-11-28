@@ -1,10 +1,11 @@
-"""Assignments (unit: context, statements, targets and operators mocked)."""
+"""Assignments (unit: the context, the statements, the targets, the operators, the symbols of
+the operators and the values are mocked)."""
 
 import ast
 
 import pytest
 
-from unigpu.compiler import types as T
+from unigpu.compiler import assignments
 from unigpu.compiler.assignments import AssignmentVisitor
 from unigpu.compiler.operators import Operators
 from unigpu.compiler.targets import Targets
@@ -12,11 +13,23 @@ from unigpu.compiler.translators import StatementVisitor
 from unigpu.compiler.values import CExpression
 from unigpu.errors import TranslationError
 
-from ..mocks import mock_of
+from ..mocks import mock_of, patched
 from .statement_doubles import context, statement, statements
+from .value_doubles import FLOAT32, INT32, INT64, built, expression
 
-INT = CExpression("i", T.INT32)
-FLOAT = CExpression("f", T.FLOAT32)
+INT = expression("i", INT32)
+FLOAT = expression("f", FLOAT32)
+SYMBOLS = {ast.Add: "+", ast.Mult: "*", ast.FloorDiv: "//", ast.Div: "/"}
+
+
+@pytest.fixture(autouse=True)
+def symbols(monkeypatch):
+    patched(monkeypatch, assignments, "binary_operator", side_effect=lambda op: SYMBOLS[type(op)])
+
+
+@pytest.fixture
+def built_expression(monkeypatch):
+    return built(monkeypatch, assignments, CExpression)
 
 
 @pytest.fixture
@@ -110,29 +123,33 @@ def test_only_a_name_is_annotated(translate):
     ("x += f", FLOAT, False),
 ])
 def test_an_augmented_assignment_stays_compact_without_conversion(
-        text, result, compact, translate, operators, targets):
+        text, result, compact, translate, operators, targets, built_expression):
     operators.binary.return_value = result
-    translate(text, {"x": INT, "2": CExpression("2", T.INT64, weak=True, const=2)})
+    translate(text, {"x": INT, "2": expression("2", INT64, weak=True, const=2)})
     stored = targets.store.call_args.args
     assert ast.unparse(stored[0]) == "x"
     if compact:
         assert stored[2] == operators.binary.call_args.args[0]
-        assert stored[1].ty == T.INT32
+        assert stored[1].ty == INT32
     else:
         assert stored[1:] == (result,)
 
 
-def test_a_compact_assignment_declares_its_variable(translate, ctx, operators):
-    operators.binary.return_value = CExpression("(x + i)", T.INT32, weak=True)
+def test_a_compact_assignment_declares_its_variable(translate, ctx, operators,
+                                                    built_expression):
+    operators.binary.return_value = expression("(x + i)", INT32, weak=True)
     translate("x += i", {"x": INT})
-    ctx.assign.assert_called_once_with("x", T.INT32, True)
+    ctx.assign.assert_called_once_with("x", INT32, True)
 
 
-def test_a_compact_assignment_to_an_element(translate, ctx, operators, targets):
+def test_a_compact_assignment_to_an_element(translate, ctx, operators, targets,
+                                            built_expression):
     operators.binary.return_value = FLOAT
     translate("a[0] += f", {"a[0]": FLOAT})
     ctx.assign.assert_not_called()
-    assert targets.store.call_args.args[1:] == (FLOAT, "+")
+    built_expression.assert_called_once_with("f", FLOAT32)
+    stored, op = targets.store.call_args.args[1:]
+    assert (stored.code, stored.ty, op) == ("f", FLOAT32, "+")
 
 
 def test_the_target_is_read_before_the_operation(translate, operators):

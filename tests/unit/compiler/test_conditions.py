@@ -1,12 +1,22 @@
-"""Conditions and conditional loops (unit: context and statements mocked)."""
+"""Conditions and conditional loops (unit: the context, the statements and the removal of the
+parentheses are mocked)."""
 
 import pytest
 
+from unigpu.compiler import conditions
 from unigpu.compiler.conditions import ConditionVisitor
 from unigpu.compiler.translators import StatementVisitor
 from unigpu.errors import TranslationError
 
+from ..mocks import patched
 from .statement_doubles import context, statement, statements
+
+
+@pytest.fixture(autouse=True)
+def strip_parens(monkeypatch):
+    """The parentheses around a condition are removed."""
+    return patched(monkeypatch, conditions, "strip_parens",
+                   side_effect=lambda code: code[1:-1] if code.startswith("(") else code)
 
 
 @pytest.fixture

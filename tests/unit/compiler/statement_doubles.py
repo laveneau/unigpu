@@ -3,17 +3,16 @@
 import ast
 from contextlib import contextmanager
 
-from unigpu.compiler import types as T
 from unigpu.compiler.context import FunctionContext, PassState
 from unigpu.compiler.dialects.base import Dialect
 from unigpu.compiler.scope import Scope
 from unigpu.compiler.source import FunctionSource
 from unigpu.compiler.translators import Expressions, Statements
-from unigpu.compiler.values import CExpression
 from unigpu.compiler.writer import CodeWriter
 from unigpu.errors import TranslationError
 
 from ..mocks import mock_of
+from .value_doubles import INT32, expression
 
 
 def context(log, **attributes):
@@ -59,7 +58,7 @@ def statements(log, values=None):
     expressions = translator.expressions
 
     def value(node, what=""):
-        return values.get(ast.unparse(node), CExpression(f"({ast.unparse(node)})", T.INT32))
+        return values.get(ast.unparse(node), expression(f"({ast.unparse(node)})", INT32))
 
     for method in (expressions.value, expressions.scalar, expressions.integer):
         method.side_effect = value

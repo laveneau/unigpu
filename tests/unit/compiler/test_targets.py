@@ -1,20 +1,31 @@
-"""Targets of the assignments (unit: context and expressions mocked)."""
+"""Targets of the assignments (unit: the context, the expressions, the values, the C names and
+the removal of the parentheses are mocked)."""
 
 import ast
 
 import pytest
 
-from unigpu.compiler import types as T
+from unigpu.compiler import targets
 from unigpu.compiler.targets import Targets, TargetStore
 from unigpu.compiler.translators import Expressions
-from unigpu.compiler.values import (CExpression, CompileTimeObject, PointerArray,
-                                    ScalarTuple, VoidCall)
+from unigpu.compiler.values import CExpression
 from unigpu.errors import TranslationError
 
-from ..mocks import mock_of
+from ..mocks import mock_of, patched
 from .statement_doubles import context
+from .value_doubles import (FLOAT32, INT32, INT64, array, array_type, built, expression,
+                            scalars, static, void)
 
-X = CExpression("x0", T.INT32)
+X = expression("x0", INT32)
+
+
+@pytest.fixture(autouse=True)
+def text_functions(monkeypatch):
+    """The C names are those of Python, the outer parentheses are removed."""
+    built(monkeypatch, targets, CExpression)
+    patched(monkeypatch, targets, "c_identifier", side_effect=lambda name: name)
+    patched(monkeypatch, targets, "strip_parens",
+            side_effect=lambda code: code[1:-1] if code.startswith("(") else code)
 
 
 @pytest.fixture
@@ -26,7 +37,7 @@ def log():
 def ctx(log):
     """Context where every variable is an ``int64``."""
     ctx = context(log)
-    ctx.assign.return_value = T.INT64
+    ctx.assign.return_value = INT64
     return ctx
 
 
@@ -50,21 +61,21 @@ def test_the_target_store_realizes_the_targets():
 
 def test_a_scalar_is_stored_in_its_variable(unit, ctx, log):
     unit.assign(target("x"), X, None)
-    ctx.assign.assert_called_once_with("x", T.INT32, False)
+    ctx.assign.assert_called_once_with("x", INT32, False)
     assert log == [("line", "x = int64(x0);")]
 
 
 def test_an_array_is_bound_to_its_name(unit, ctx, log):
-    array = PointerArray("a", T.ContiguousArrayType(T.FLOAT32, 1))
-    unit.assign(target("b"), array, None)
-    ctx.scope.bind_array.assert_called_once_with("b", array)
+    bound = array("a", array_type(FLOAT32))
+    unit.assign(target("b"), bound, None)
+    ctx.scope.bind_array.assert_called_once_with("b", bound)
     assert log == []
 
 
 @pytest.mark.parametrize("value, message", [
-    (ScalarTuple((X, X)), "a tuple cannot be assigned to a single variable"),
-    (VoidCall("f()"), "value that cannot be assigned"),
-    (CompileTimeObject(len), "value that cannot be assigned"),
+    (scalars((X, X)), "a tuple cannot be assigned to a single variable"),
+    (void("f()"), "value that cannot be assigned"),
+    (static(len), "value that cannot be assigned"),
 ])
 def test_values_that_cannot_be_assigned(unit, value, message):
     with pytest.raises(TranslationError, match=message):
@@ -72,13 +83,13 @@ def test_values_that_cannot_be_assigned(unit, value, message):
 
 
 def test_a_tuple_is_unpacked_item_by_item(unit, log):
-    unit.assign(target("x, y"), ScalarTuple((X, CExpression("y0", T.INT64))), target("t"))
+    unit.assign(target("x, y"), scalars((X, expression("y0", INT64))), target("t"))
     assert log == [("line", "x = int64(x0);"), ("line", "y = y0;")]
 
 
 @pytest.mark.parametrize("value, message", [
     (X, "unpacking of a value that is not a tuple"),
-    (ScalarTuple((X,)), "unpacking: 2 targets for 1 values"),
+    (scalars((X,)), "unpacking: 2 targets for 1 values"),
 ])
 def test_unpacking_needs_a_tuple_of_the_same_length(unit, value, message):
     with pytest.raises(TranslationError, match=message):
@@ -86,21 +97,20 @@ def test_unpacking_needs_a_tuple_of_the_same_length(unit, value, message):
 
 
 def test_a_swap_copies_the_values_that_read_a_target(unit, log):
-    items = (CExpression("y", T.INT64), CExpression("x + 1", T.INT64),
-             CExpression("2", T.INT64, const=2))
-    unit.assign(target("x, y, z"), ScalarTuple(items), target("y, x + 1, 2"))
+    items = (expression("y", INT64), expression("x + 1", INT64), expression("2", INT64, const=2))
+    unit.assign(target("x, y, z"), scalars(items), target("y, x + 1, 2"))
     assert log == [("line", "int64 _ug_t0 = y;"), ("line", "int64 _ug_t0 = x + 1;"),
                    ("line", "x = _ug_t0;"), ("line", "y = _ug_t0;"), ("line", "z = 2;")]
 
 
 def test_an_element_is_stored_in_its_array(unit, expressions, log):
-    expressions.value.return_value = CExpression("a[i]", T.FLOAT32, lvalue=True)
+    expressions.value.return_value = expression("a[i]", FLOAT32, lvalue=True)
     unit.store(target("a[i]"), X, "+")
     assert log == [("line", "a[i] += float32(x0);")]
 
 
 def test_a_constant_element_cannot_be_modified(unit, expressions):
-    expressions.value.return_value = CExpression("c[i]", T.FLOAT32)
+    expressions.value.return_value = expression("c[i]", FLOAT32)
     with pytest.raises(TranslationError, match="this element cannot be modified"):
         unit.store(target("c[i]"), X)
 
