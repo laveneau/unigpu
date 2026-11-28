@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Callable, ClassVar, Dict, Tuple, Type
+from typing import TYPE_CHECKING, Any, Callable, ClassVar, Dict, List, Tuple, Type
 
 from ..errors import TranslationError
 from . import types as T
@@ -118,32 +118,38 @@ class FunctionTranslator(FunctionTranslation):
                              self.ctx.source.tree)  # pragma: no cover
 
     def _check_parameter_types(self) -> None:
-        source, dialect = self.ctx.source, self.ctx.dialect
+        source = self.ctx.source
         if len(source.param_names) != len(self.spec.param_types):
             raise TranslationError(
                 f"{source.name}() expects {len(source.param_names)} argument(s), "
                 f"{len(self.spec.param_types)} given")
         for name, ty in zip(source.param_names, self.spec.param_types):
-            scalar = ty.dtype if isinstance(ty, T.ArrayType) else ty
-            if scalar == T.FLOAT64 and not dialect.supports_float64:
-                raise source.error(
-                    f"argument '{name}' is float64, which the {dialect.name} backend "
-                    "does not support: convert it to float32", source.tree)
+            self._check_supported(name, ty)
+
+    def _check_supported(self, name: str, ty: ParamType) -> None:
+        """:raises TranslationError: if the parameter ``name`` is a float64 the dialect lacks."""
+        source, dialect = self.ctx.source, self.ctx.dialect
+        scalar = ty.dtype if isinstance(ty, T.ArrayType) else ty
+        if scalar == T.FLOAT64 and not dialect.supports_float64:
+            raise source.error(
+                f"argument '{name}' is float64, which the {dialect.name} backend "
+                "does not support: convert it to float32", source.tree)
 
     def _declare_parameters(self) -> frozenset:
         invariant = {DYNAMIC_SHARED_BYTES}
-        source, scope = self.ctx.source, self.ctx.scope
-        for name, ty in zip(source.param_names, self.spec.param_types):
-            cname = c_identifier(name)
-            if isinstance(ty, T.ArrayType):
-                extents = tuple(CExpression(shape_name(cname, d), T.INT32) for d in range(ty.ndim))
-                scope.declare_array_parameter(name, PointerArray(cname, ty, extents))
-                invariant.update(e.code for e in extents)
-            else:
-                scope.declare_scalar_parameter(name, ty)
-                if name not in source.assigned_names:
-                    invariant.add(cname)
+        for name, ty in zip(self.ctx.source.param_names, self.spec.param_types):
+            invariant.update(self._declare_parameter(name, ty))
         return frozenset(invariant)
+
+    def _declare_parameter(self, name: str, ty: ParamType) -> List[str]:
+        """Declare the parameter ``name``: the C names of its values that never change."""
+        cname, scope = c_identifier(name), self.ctx.scope
+        if isinstance(ty, T.ArrayType):
+            extents = tuple(CExpression(shape_name(cname, d), T.INT32) for d in range(ty.ndim))
+            scope.declare_array_parameter(name, PointerArray(cname, ty, extents))
+            return [e.code for e in extents]
+        scope.declare_scalar_parameter(name, ty)
+        return [] if name in self.ctx.source.assigned_names else [cname]
 
     def _run_pass(self) -> None:
         self.ctx.start_pass()
