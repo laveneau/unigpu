@@ -7,7 +7,7 @@ import ast
 from .context import FunctionContext
 from .text import strip_parens
 from .translators import StatementNodeVisitor, Statements
-from .values import Expr
+from .values import Expr, VoidValue
 
 
 class SimpleStatementVisitor(StatementNodeVisitor):
@@ -31,7 +31,7 @@ class SimpleStatementVisitor(StatementNodeVisitor):
         if isinstance(node.value, ast.Constant):  # docstring
             return
         value = statements.expressions.value(node.value)
-        if isinstance(value, Expr):
+        if isinstance(value, (Expr, VoidValue)):
             self.ctx.writer.line(f"{strip_parens(value.code)};")
 
     def visit_Return(self, node: ast.Return, statements: Statements) -> None:

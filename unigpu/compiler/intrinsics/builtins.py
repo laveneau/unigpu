@@ -10,7 +10,8 @@ import numpy as np
 
 from .. import types as T
 from ..text import strip_parens
-from ..values import ArrayValue, CExpression, Expr, StaticValue, TupleValue, Value
+from ..values import (ArrayValue, CExpression, Expr, StaticValue, TupleValue, Value,
+                      VoidCall)
 from .registry import CallSite, Intrinsic, IntrinsicRegistry
 
 
@@ -100,7 +101,7 @@ class Print(Intrinsic):
             dialect.printf("", ())  # raises an explanatory error
         sep, end = self._options(site)
         formats, arguments = self._formats(site)
-        return CExpression.void(dialect.printf('"' + sep.join(formats) + end + '"', arguments))
+        return VoidCall(dialect.printf('"' + sep.join(formats) + end + '"', arguments))
 
     def _options(self, site: CallSite) -> Tuple[str, str]:
         """The separator and the end of the line, escaped for C.
@@ -133,7 +134,7 @@ class Print(Intrinsic):
         """
         if self._is_text(value):
             return self._escape(value.obj), []
-        if isinstance(value, Expr) and not value.is_void:
+        if isinstance(value, Expr):
             fmt, argument = self._format(value)
             return fmt, [argument]
         raise site.error("print() only accepts scalars and strings")

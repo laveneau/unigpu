@@ -5,7 +5,7 @@ import pytest
 from unigpu.compiler import types as T
 from unigpu.compiler.simple_statements import SimpleStatementVisitor
 from unigpu.compiler.translators import StatementVisitor
-from unigpu.compiler.values import CExpression, CompileTimeObject
+from unigpu.compiler.values import CExpression, CompileTimeObject, VoidCall
 from unigpu.errors import TranslationError
 
 from .statement_doubles import context, statement, statements
@@ -36,6 +36,11 @@ def test_the_simple_statements_are_visited():
 def test_a_simple_statement_writes_its_line(text, lines, log):
     translate(text, log)
     assert log == lines
+
+
+def test_a_call_without_value_is_a_statement(log):
+    translate("syncthreads()", log, {"syncthreads()": VoidCall("barrier(CLK_LOCAL_MEM_FENCE)")})
+    assert log == [("line", "barrier(CLK_LOCAL_MEM_FENCE);")]
 
 
 def test_an_expression_that_is_not_scalar_writes_nothing(log):

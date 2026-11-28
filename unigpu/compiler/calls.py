@@ -11,7 +11,7 @@ from .intrinsics.registry import IntrinsicCall
 from .program import RecursiveCallError
 from .translated import TranslatedFunction
 from .translators import Expressions, NodeVisitor
-from .values import ArrayValue, CExpression, Expr, StaticValue, Value
+from .values import ArrayValue, CExpression, Expr, StaticValue, Value, VoidCall
 
 Argument = Union[Expr, ArrayValue]
 
@@ -67,13 +67,12 @@ class CallVisitor(NodeVisitor):
             self.ctx.state.callees.append(callee)
         codes = [*self._argument_codes(arguments, callee),
                  *self.ctx.dialect.device_geometry_arguments()]
-        return CExpression(f"{callee.cname}({', '.join(codes)})", callee.return_type)
+        return _call(callee, codes)
 
     def _argument(self, node: ast.expr, expressions: Expressions) -> Argument:
         """Value of an argument of a device function: an array or a scalar."""
         value = expressions.value(node)
-        if not isinstance(value, (ArrayValue, Expr)) or \
-                (isinstance(value, Expr) and value.is_void):
+        if not isinstance(value, (ArrayValue, Expr)):
             raise self.ctx.error("unsupported argument for a device function", node)
         return value
 
@@ -97,3 +96,11 @@ class CallVisitor(NodeVisitor):
             else:
                 codes.append(self.ctx.coerce(value, ty))
         return codes
+
+
+def _call(callee: TranslatedFunction, codes: Sequence[str]) -> Value:
+    """Call of ``callee`` with the C arguments ``codes``: an expression of its return type."""
+    call = f"{callee.cname}({', '.join(codes)})"
+    if callee.return_type is None:
+        return VoidCall(call)
+    return CExpression(call, callee.return_type)

@@ -33,7 +33,7 @@ class ExpressionTranslator(Expressions):
 
     def scalar(self, node: ast.expr, what: str = "a scalar value") -> Expr:
         value = self.value(node)
-        if not isinstance(value, Expr) or value.is_void:
+        if not isinstance(value, Expr):
             raise self.ctx.error(f"{what} is expected here", node)
         return value
 

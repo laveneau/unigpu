@@ -49,7 +49,7 @@ class TargetStore(Targets):
             self._unpack(target, value, value_node)
         elif isinstance(target, ast.Name) and isinstance(value, ArrayValue):
             self.ctx.scope.bind_array(target.id, value)
-        elif isinstance(value, Expr) and not value.is_void:
+        elif isinstance(value, Expr):
             self.store(target, value)
         else:
             raise self._not_assignable(target, value)

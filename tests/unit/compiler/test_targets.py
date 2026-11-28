@@ -9,7 +9,7 @@ from unigpu.compiler.scope import Variable
 from unigpu.compiler.targets import Targets, TargetStore
 from unigpu.compiler.translators import Expressions
 from unigpu.compiler.values import (CExpression, CompileTimeObject, PointerArray,
-                                    ScalarTuple)
+                                    ScalarTuple, VoidCall)
 from unigpu.errors import TranslationError
 
 from ..mocks import mock_of
@@ -73,7 +73,7 @@ def test_an_array_is_bound_to_its_name(unit, ctx, log):
 
 @pytest.mark.parametrize("value, message", [
     (ScalarTuple((X, X)), "a tuple cannot be assigned to a single variable"),
-    (CExpression.void("f()"), "value that cannot be assigned"),
+    (VoidCall("f()"), "value that cannot be assigned"),
     (CompileTimeObject(len), "value that cannot be assigned"),
 ])
 def test_values_that_cannot_be_assigned(unit, value, message):

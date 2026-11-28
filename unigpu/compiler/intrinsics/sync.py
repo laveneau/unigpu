@@ -7,7 +7,7 @@ from typing import Callable
 from ... import lang
 from .. import types as T
 from ..dialects.names import SYNC_COUNT_HELPER
-from ..values import CExpression, Value
+from ..values import CExpression, Value, VoidCall
 from .registry import CallSite, Intrinsic, IntrinsicRegistry
 
 
@@ -16,7 +16,7 @@ class Syncthreads(Intrinsic):
 
     def lower(self, site: CallSite) -> Value:
         site.expect_arity(0)
-        return CExpression.void(site.ctx.dialect.barrier())
+        return VoidCall(site.ctx.dialect.barrier())
 
 
 class SyncthreadsCount(Intrinsic):
