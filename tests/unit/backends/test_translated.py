@@ -76,6 +76,24 @@ class TestTranslatingDriver:
         assert build("program") == "built"
         unit._build.assert_called_once_with("program", "options")
 
+    def test_the_default_stream_waits_for_the_streams_of_the_user(self, unit, stream):
+        other = unit.register_stream(mock_of(Stream))
+        unit.order_with_default_stream(stream)
+        other.synchronize.assert_called_once_with()
+        stream.synchronize.assert_not_called()
+
+    def test_a_stream_of_the_user_waits_for_the_default_stream(self, unit, stream):
+        other = unit.register_stream(mock_of(Stream))
+        unit.order_with_default_stream(other)
+        stream.synchronize.assert_called_once_with()
+        other.synchronize.assert_not_called()
+
+    def test_synchronize_waits_for_every_stream(self, unit, stream):
+        other = unit.register_stream(mock_of(Stream))
+        unit.synchronize()
+        other.synchronize.assert_called_once_with()
+        stream.synchronize.assert_called_once_with()
+
 
 def test_a_bound_launch_realizes_a_kernel_launch():
     assert realizes(BoundLaunch, KernelLaunch)
