@@ -1,18 +1,30 @@
-"""Inspection of the bytecode of kernels (unigpu.core.code)."""
+"""Inspection of the bytecode of kernels (unit: the device functions are realizations of
+their interface, whose methods are mocks; the kernels are only read, never run)."""
 
 import unigpu as gpu
 from unigpu.core.code import code_names, loaded_names, names_with_callees, nested_codes, referenced
+from unigpu.dispatcher import DeviceFunction
+
+from ..mocks import realization_of
 
 
-@gpu.jit(device=True)
-def ping(x):
+def device_function(py_func):
+    """Device function of the Python function ``py_func``."""
+    function = realization_of(DeviceFunction)
+    function.py_func = py_func
+    return function
+
+
+def _ping(x):
     return pong(x)
 
 
-@gpu.jit(device=True)
-def pong(x):
+def _pong(x):
     print(x)
     return ping(x)
+
+
+ping, pong = device_function(_ping), device_function(_pong)
 
 
 def test_code_names_include_attributes_and_nested_code():
@@ -41,9 +53,10 @@ def test_names_with_callees_follow_each_device_function_once():
 
 
 def test_device_functions_of_a_closure_are_followed_too():
-    @gpu.jit(device=True)
-    def report(x):
+    def show(x):
         print(x)
+
+    report = device_function(show)
 
     def kernel(a):
         report(a[0])
