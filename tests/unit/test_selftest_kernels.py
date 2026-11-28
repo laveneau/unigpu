@@ -56,7 +56,7 @@ def test_a_2d_grid_writes_its_position_within_the_array(primitives, position, wr
 def test_a_block_is_summed_by_halves(primitives, tid, first):
     cache = np.arange(BLOCK, dtype=np.float32)
     cache[0] = 1
-    selftest.sum_in_block(cache, tid)
+    selftest.sum_in_block.py_func(cache, tid)
     assert cache[0] == first and primitives.syncthreads.call_count == 6
 
 
@@ -108,7 +108,7 @@ def test_a_float_sum_adds_the_element_of_its_thread(primitives, index, added):
 
 
 def test_a_device_function_squares_its_argument():
-    assert selftest.squared(3) == 9
+    assert selftest.squared.py_func(3) == 9
 
 
 def test_a_kernel_calls_the_device_function(primitives, monkeypatch):
