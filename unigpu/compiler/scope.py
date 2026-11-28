@@ -120,8 +120,10 @@ class SymbolTable(Scope):
         if current is None:
             self._variables[name] = TypedVariable(ty, weak)
             return True
-        if current.fixed:
-            return False
+        return not current.fixed and self._widened(current, ty, weak)
+
+    def _widened(self, current: TypedVariable, ty: ScalarType, weak: bool) -> bool:
+        """Widen ``current`` to also hold a value of ``ty``; true if its type changed."""
         new_ty, new_weak = unify((current.ty, current.weak), (ty, weak), self._default_float)
         if current.ty.is_bool and ty.is_bool:
             new_ty = current.ty
