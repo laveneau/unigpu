@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import ast
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, Protocol, Sequence
+from typing import TYPE_CHECKING, ClassVar, Protocol, Sequence, Tuple, Type
 
 from . import types as T
 from .values import ArrayValue, Expr, Value
@@ -42,6 +42,24 @@ class Expressions(ABC):
     @abstractmethod
     def element(self, array: ArrayValue, index: ast.expr, node: ast.AST) -> Expr:
         """Element ``array[index]`` (linearized access in C order)."""
+
+
+class ExpressionVisitor(ABC):
+    """Translator of some kinds of expression nodes, for :class:`Expressions`."""
+
+    #: Kinds of nodes that the visitor translates.
+    node_types: ClassVar[Tuple[Type[ast.expr], ...]]
+
+    @abstractmethod
+    def visit(self, node: ast.expr, expressions: Expressions) -> Value:
+        """Value of ``node``; ``expressions`` translates its sub-expressions."""
+
+
+class NodeVisitor(ExpressionVisitor):
+    """Visitor whose method ``visit_<kind of node>`` translates each kind of node."""
+
+    def visit(self, node: ast.expr, expressions: Expressions) -> Value:
+        return getattr(self, "visit_" + type(node).__name__)(node, expressions)
 
 
 class Statements(ABC):

@@ -1,5 +1,5 @@
-"""The expression translator delegates the operators (unit: the context, the dialect and
-the operators are mocked)."""
+"""The visitor of the operations delegates the operators (unit: the context, the
+sub-expressions and the operators are mocked)."""
 
 import ast
 
@@ -9,8 +9,9 @@ from unigpu.compiler import types as T
 from unigpu.compiler.arithmetic import BinaryOperators
 from unigpu.compiler.context import FunctionContext
 from unigpu.compiler.dialects.base import Dialect
-from unigpu.compiler.expressions import ExpressionTranslator
+from unigpu.compiler.operations import OperatorVisitor
 from unigpu.compiler.operators import OperatorLowering, Operators
+from unigpu.compiler.translators import Expressions
 from unigpu.compiler.values import CExpression
 
 from ..mocks import mock_of
@@ -22,10 +23,16 @@ def operators():
 
 
 @pytest.fixture
+def expressions():
+    """Sub-expressions are literals: their value is that of their node."""
+    translator = mock_of(Expressions)
+    translator.scalar.side_effect = lambda node, what="": literal(node.value)
+    return translator
+
+
+@pytest.fixture
 def unit(operators):
-    dialect = mock_of(Dialect, default_float=T.FLOAT32)
-    dialect.literal.side_effect = lambda value, ty: str(value)
-    return ExpressionTranslator(mock_of(FunctionContext, dialect=dialect), operators)
+    return OperatorVisitor(mock_of(FunctionContext), operators)
 
 
 def expression(text):
@@ -55,20 +62,25 @@ def test_the_operator_lowering_delegates_the_binary_operators():
     ("~1", "invert", (literal(1),)),
     ("1 if 2 else 3", "conditional", (literal(2), literal(1), literal(3))),
 ])
-def test_each_operator_is_delegated(unit, operators, text, method, arguments):
+def test_each_operator_is_delegated(unit, operators, expressions, text, method, arguments):
     delegate = getattr(operators, method)
-    assert unit.value(expression(text)) is delegate.return_value
+    assert unit.visit(expression(text), expressions) is delegate.return_value
     delegate.assert_called_once_with(*arguments)
 
 
-def test_a_chained_comparison_is_a_conjunction_of_comparisons(unit, operators):
+def test_a_chained_comparison_is_a_conjunction_of_comparisons(unit, operators, expressions):
     operators.compare.side_effect = ["first", "second"]
-    assert unit.value(expression("1 < 2 <= 3")) is operators.conjunction.return_value
+    assert unit.visit(expression("1 < 2 <= 3"), expressions) is \
+        operators.conjunction.return_value
     assert [c.args for c in operators.compare.call_args_list] == [
         ("<", literal(1), literal(2)), ("<=", literal(2), literal(3))]
     operators.conjunction.assert_called_once_with(["first", "second"])
 
 
-def test_a_boolean_operation_is_a_conjunction_of_its_operands(unit, operators):
-    unit.value(expression("1 or 2"))
+def test_a_boolean_operation_is_a_conjunction_of_its_operands(unit, operators, expressions):
+    unit.visit(expression("1 or 2"), expressions)
     operators.conjunction.assert_called_once_with([literal(1), literal(2)], " || ")
+
+
+def test_a_unary_plus_is_its_operand(unit, expressions):
+    assert unit.visit(expression("+1"), expressions) == literal(1)

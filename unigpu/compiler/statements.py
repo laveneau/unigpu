@@ -11,7 +11,7 @@ from ..errors import TranslationError
 from . import types as T
 from .text import is_identifier, strip_parens
 from .context import FunctionContext
-from .expressions import binary_operator
+from .operations import binary_operator
 from .naming import c_identifier
 from .operators import Operators
 from .translators import Expressions, Statements
