@@ -155,3 +155,10 @@ def test_atomic_table_matches_namespace():
 def test_the_geometry_and_the_groups_of_primitives_realize_their_interfaces():
     assert realizes(RuntimeGeometry, GeometryStub) and realizes(PrimitiveGroup, Namespace)
     assert dict(PrimitiveGroup("group", array=len)) == {"array": len}
+
+
+def test_a_group_gives_its_primitives_as_attributes():
+    group = PrimitiveGroup("group", array=len)
+    assert group.array is len
+    with pytest.raises(AttributeError, match=r"unigpu\.group has no primitive 'other'"):
+        group.other

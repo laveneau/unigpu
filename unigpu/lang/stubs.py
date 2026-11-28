@@ -28,7 +28,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 import math
 import sys
-from typing import Any, Callable, Dict, Iterator, Tuple, Union
+from typing import Any, Callable, Dict, Iterable, Iterator, Tuple, Union
 
 import numpy as np
 
@@ -188,8 +188,16 @@ class PrimitiveGroup(Namespace):
     def __init__(self, name: str, **functions: Callable[..., Any]):
         self._name = name
         self._functions: Dict[str, Callable[..., Any]] = dict(functions)
-        for attr, function in functions.items():
-            setattr(self, attr, function)
+
+    def __getattr__(self, attr: str) -> Callable[..., Any]:
+        """The primitive ``attr`` of the group."""
+        functions = self.__dict__.get("_functions", {})
+        if attr not in functions:
+            raise AttributeError(f"unigpu.{self.__dict__.get('_name')} has no primitive {attr!r}")
+        return functions[attr]
+
+    def __dir__(self) -> Iterable[str]:
+        return [*super().__dir__(), *self._functions]
 
     def __repr__(self) -> str:
         return f"unigpu.{self._name}"
