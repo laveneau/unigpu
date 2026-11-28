@@ -287,17 +287,16 @@ code and its tests.
 
 The unit tests alone cover 100 % of the lines and branches, without any
 optional dependency: the `unit-coverage` job of the CI fails below. The tests
-that use several real units together are in `tests/integration`. What
-remains:
+that use several real units together are in `tests/integration`.
 
-* Each interface with several realizations gets its contract test
-  (`tests/contracts`): the dialects (with their thread, type and atomic
-  syntaxes), the platform providers, the drivers, the buffers, the streams,
-  the events, the block strategies of the simulator, the Objective-C bridges,
-  the numba equivalents and the intrinsics have theirs; the platforms, the
-  devices, the compiled functions, the translators of statements and
-  expressions, the translation contexts, the translated functions and the
-  tree rewriters follow.
+Each interface with several realizations has its contract test
+(`tests/contracts`): the dialects (with their thread, type and atomic
+syntaxes), the platform providers, the platforms and their devices, the
+drivers, the buffers, the streams, the events, the block strategies of the
+simulator, the Objective-C bridges, the numba equivalents, the compiled
+functions, the contexts of the functions, the visitors of statements and
+expressions, the intrinsics, the translated functions and the rewriters of
+syntax trees.
 
 `mypy unigpu` reports no error, and `check_clean_code.py` reports nothing:
 every class realizes an interface, and the classes, the functions and their
@@ -309,7 +308,7 @@ CI keep it so: they fail at the first error.
 | Folder              | Contents |
 |---------------------|----------|
 | `tests/unit`        | One class (or one pure function) at a time, its collaborators mocked (`tests/unit/mocks.py`): compiler, core, backends, language, benchmarks, self-test. |
-| `tests/contracts`   | One abstract suite per interface, passed by each of its realizations: dialects, platform providers, drivers, buffers, streams, events, block strategies, Objective-C bridges, numba equivalents, intrinsics. |
+| `tests/contracts`   | One abstract suite per interface, passed by each of its realizations: dialects, platform providers, platforms and devices, drivers, buffers, streams, events, block strategies, Objective-C bridges, numba equivalents, compiled functions, function contexts, visitors, intrinsics, translated functions, tree rewriters. |
 | `tests/integration` | Several real units together: the translator through `translate()`, the drivers on the simulator and on POCL, the discovery with fake providers, the dispatcher and the public functions, the benchmarks and their charts. |
 | `tests/functional`  | The kernels of the course, run on **every** detected device; student-side errors; discovery; examples and their benchmarks; notebooks; `clang` check of the generated OpenCL C and Metal code. |
 | `tests/fakes`       | Test doubles: fake platforms, fake `Metal` module and its ctypes skin (rubicon-objc, objc_util), stand-in `<metal_stdlib>` header. |
