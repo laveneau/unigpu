@@ -1,48 +1,72 @@
 """What the expression translator checks of the values of its visitors: scalars,
-integers, constants, types and array elements (unit: the visitors and the context
-are mocked)."""
+integers, constants, types and array elements (unit: the visitors, the context, the values,
+the types and the text functions are mocked)."""
 
 import ast
 
 import numpy as np
 import pytest
 
-from unigpu.compiler import types as T
+from unigpu.compiler import expressions
 from unigpu.compiler.context import FunctionContext
 from unigpu.compiler.expressions import ExpressionTranslator
-from unigpu.compiler.translators import ExpressionVisitor
-from unigpu.compiler.values import (CExpression, CompileTimeObject, PointerArray, ScalarTuple,
-                                    VoidCall)
+from unigpu.compiler.translators import ExpressionVisitor, Expressions
+from unigpu.compiler.types import MemorySpace
+from unigpu.compiler.values import CExpression
 from unigpu.errors import TranslationError
 
-from ..mocks import mock_of
+from ..mocks import mock_of, patched
+from .value_doubles import (BOOL, FLOAT32, FLOAT64, INT32, INT64, array, array_type, built,
+                            expression, patched_types, scalars, static, void)
 
-N = CExpression("n", T.INT32)
-X = CExpression("x", T.FLOAT32)
-MATRIX = PointerArray("m", T.ContiguousArrayType(T.FLOAT32, 2),
-                      (CExpression("m__shape0", T.INT32), CExpression("m__shape1", T.INT32)))
+N = expression("n", INT32)
+X = expression("x", FLOAT32)
+MATRIX = array("m", array_type(FLOAT32, 2),
+               (expression("m__shape0", INT32), expression("m__shape1", INT32)))
+NUMPY_TYPES = {np.float32: FLOAT32, "f4": FLOAT32}
+
+
+def scalar_from_dtype(obj):
+    """Scalar type of a NumPy type: ``TypeError`` for other objects."""
+    if obj not in NUMPY_TYPES:
+        raise TypeError(obj)
+    return NUMPY_TYPES[obj]
+
+
+@pytest.fixture(autouse=True)
+def collaborators(monkeypatch):
+    """The values are mocks, outer parentheses are removed and compound codes enclosed."""
+    built(monkeypatch, expressions, CExpression)
+    patched_types(monkeypatch, expressions).scalar_from_dtype.side_effect = scalar_from_dtype
+    patched(monkeypatch, expressions, "strip_parens",
+            side_effect=lambda code: code[1:-1] if code.startswith("(") else code)
+    patched(monkeypatch, expressions, "parenthesize",
+            side_effect=lambda code: code if code.isidentifier() else f"({code})")
 
 
 @pytest.fixture
 def values():
     """Value of each expression, by its source."""
-    return {"n": N, "x": X, "i": CExpression("i + 1", T.INT32), "j": CExpression("j", T.INT64),
-            "f()": VoidCall("f()"), "t": ScalarTuple((N, N)), "two": CExpression("2", T.INT32,
-                                                                                 const=2),
-            "yes": CExpression("1", T.BOOL, const=True)}
+    return {"n": N, "x": X, "i": expression("i + 1", INT32), "j": expression("j", INT64),
+            "f()": void("f()"), "t": scalars((N, N)), "two": expression("2", INT32, const=2),
+            "yes": expression("1", BOOL, const=True)}
 
 
 @pytest.fixture
 def unit(values):
     visitor = mock_of(ExpressionVisitor, node_types=(ast.Name, ast.Call, ast.Attribute))
     visitor.visit.side_effect = lambda node, expressions: values[ast.unparse(node)]
-    ctx = mock_of(FunctionContext, default_float=T.FLOAT64)
+    ctx = mock_of(FunctionContext, default_float=FLOAT64)
     ctx.error.side_effect = lambda message, node=None: TranslationError(message)
     return ExpressionTranslator(ctx, [visitor])
 
 
 def node(text):
     return ast.parse(text, mode="eval").body
+
+
+def test_it_translates_the_expressions():
+    assert issubclass(ExpressionTranslator, Expressions)
 
 
 def test_a_scalar_is_an_expression_with_a_value(unit):
@@ -72,28 +96,35 @@ def test_other_values_are_not_constant_integers(unit, text):
 
 
 @pytest.mark.parametrize("obj, ty", [
-    (bool, T.BOOL), (int, T.INT64), (float, T.FLOAT64), (np.float32, T.FLOAT32), ("f4", T.FLOAT32),
+    (bool, BOOL), (int, INT64), (float, FLOAT64), (np.float32, FLOAT32), ("f4", FLOAT32),
 ])
 def test_a_type_is_designated_by_a_python_or_numpy_object(unit, values, obj, ty):
-    values["gpu.t"] = CompileTimeObject(obj)
-    assert unit.dtype(node("gpu.t")) == ty
+    values["gpu.t"] = static(obj)
+    assert unit.dtype(node("gpu.t")) is ty
 
 
-@pytest.mark.parametrize("value", [CompileTimeObject(len), CompileTimeObject(None), N])
+@pytest.mark.parametrize("value", [static(len), static(None), N])
 def test_other_values_are_not_types(unit, values, value):
     values["gpu.t"] = value
     with pytest.raises(TranslationError, match="unknown element type"):
         unit.dtype(node("gpu.t"))
 
 
+def test_a_type_that_the_types_reject_is_unknown(unit, values):
+    expressions.T.scalar_from_dtype.side_effect = TranslationError("not a scalar type")
+    values["gpu.t"] = static("U8")
+    with pytest.raises(TranslationError, match="unknown element type"):
+        unit.dtype(node("gpu.t"))
+
+
 def test_an_element_is_read_in_c_order(unit):
     element = unit.element(MATRIX, node("(i, j)"), None)
-    assert element == CExpression("m[(i + 1) * m__shape1 + j]", T.FLOAT32, lvalue=True)
+    assert element == expression("m[(i + 1) * m__shape1 + j]", FLOAT32, lvalue=True)
 
 
-def test_an_element_of_a_vector_has_one_index(unit):
-    vector = PointerArray("v", T.ContiguousArrayType(T.FLOAT32, 1, T.MemorySpace.CONSTANT))
-    assert unit.element(vector, node("i"), None) == CExpression("v[i + 1]", T.FLOAT32)
+def test_an_element_of_a_read_only_vector_has_one_index_and_is_not_assignable(unit):
+    vector = array("v", array_type(FLOAT32, 1, MemorySpace.CONSTANT))
+    assert unit.element(vector, node("i"), None) == expression("v[i + 1]", FLOAT32)
 
 
 @pytest.mark.parametrize("index, message", [
