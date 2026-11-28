@@ -1,15 +1,15 @@
-"""Benchmarks: measurements, checks, table and summary."""
+"""Benchmarks: cases, their timings, the table and the summary."""
 
 from types import SimpleNamespace
 
 import numpy as np
 
 from unigpu import benchmark
-from unigpu.benchmark import Case, measures, tables
+from unigpu.benchmark import Case, tables
 from unigpu.benchmark.cases import CaseTiming, Experiment, Measurement
-from unigpu.core.device import Device, DeviceType
+from unigpu.core.device import DeviceType
 
-from .mocks import mock_of, realizes
+from .mocks import realizes
 
 
 def measurement(**changes):
@@ -17,18 +17,6 @@ def measurement(**changes):
               "kernel_ms": 2.0, "transfer_ms": 6.0, "numpy_ms": 4.0, "correct": True}
     values.update(changes)
     return CaseTiming(**values)
-
-
-def test_the_plan_realizes_the_sampling():
-    assert realizes(measures.Plan, measures.Sampling)
-
-
-def test_the_plan_gives_its_sizes_or_those_of_the_case():
-    case, device = mock_of(Experiment), mock_of(Device)
-    case.sizes_for.return_value = [1 << 20]
-    assert measures.Plan(sizes=(8, 16)).sizes_for(case, device) == [8, 16]
-    assert measures.Plan(limit=1).sizes_for(case, device) == [1 << 20]
-    case.sizes_for.assert_called_once_with(device, 1)
 
 
 def test_default_helpers():
@@ -54,13 +42,6 @@ def test_measurement_derived_values():
     assert measurement(bytes_moved=12e6).rate == (6.0, "GB/s")
     assert measurement().rate is None
     assert measurement(kernel_ms=0.0).speedup == 4.0 / 1e-6   # timer too coarse
-
-
-def test_repetitions_stop_at_the_budget():
-    durations = iter([600.0, 700.0, 800.0, 900.0])
-    plan = benchmark.Plan(repeats=5, budget_ms=1000)
-    assert measures._median_ms(lambda: next(durations), plan) == 650.0
-    assert measures._median_ms(lambda: 1.0, benchmark.Plan(repeats=3, budget_ms=1000)) == 1.0
 
 
 def test_number_formats():

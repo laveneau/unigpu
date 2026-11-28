@@ -71,7 +71,8 @@ def test_events_without_timing_fall_back_to_the_host_clock(sim_device, monkeypat
 
     monkeypatch.setattr(measures.api, "event", UntimedEvent)
     case = vector_case(launch=lambda a, b, c: time.sleep(0.002))
-    assert measures._kernel_ms(case, [None, None, None]) >= 2.0
+    (result,) = benchmark.run(case, plan=benchmark.Plan(sizes=[16], repeats=1))
+    assert result.kernel_ms >= 2.0
 
 
 def test_a_wrong_result_is_reported(sim_device):
