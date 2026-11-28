@@ -1,14 +1,10 @@
 """The entry point of the translator, its composition root (unit: the builder of the
-program is mocked)."""
-
-from unittest import mock
+program, the registry of the primitives and the factory of the translators are mocked)."""
 
 from unigpu import compiler
 from unigpu.compiler.dialects.base import Dialect
-from unigpu.compiler.function import FunctionTranslatorFactory
-from unigpu.compiler.intrinsics import default_registry
 
-from ..mocks import mock_of
+from ..mocks import mock_of, patched
 
 
 def kernel(a):
@@ -16,12 +12,12 @@ def kernel(a):
 
 
 def test_a_kernel_is_translated_by_a_program_of_the_primitives(monkeypatch):
-    builder = mock.Mock()
-    monkeypatch.setattr(compiler, "ProgramBuilder", builder)
+    builder = patched(monkeypatch, compiler, "ProgramBuilder")
+    registry = patched(monkeypatch, compiler, "default_registry")
+    factory = patched(monkeypatch, compiler, "FunctionTranslatorFactory")
     dialect = mock_of(Dialect)
     assert compiler.translate(kernel, ["types"], dialect) is \
         builder.return_value.translate_kernel.return_value
-    used_dialect, registry, factory = builder.call_args.args
-    assert (used_dialect, registry) == (dialect, default_registry())
-    assert isinstance(factory, FunctionTranslatorFactory)
+    factory.assert_called_once_with(compiler.translators_of)
+    builder.assert_called_once_with(dialect, registry.return_value, factory.return_value)
     builder.return_value.translate_kernel.assert_called_once_with(kernel, ["types"])
