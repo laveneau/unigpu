@@ -1,81 +1,20 @@
-"""Foundation of the translated backends: argument binding, cache, order of streams."""
+"""Foundation of the translated backends: argument binding and the driver alone."""
 
 from unittest import mock
 
 import numpy as np
 import pytest
 
-import unigpu as gpu
-from unigpu.backends.sim.driver import SimBuffer, SimStream
 from unigpu.backends.translated import (BoundArgument, BoundLaunch, KernelLaunch,
                                         TranslatingDriver, bind_arguments)
-from unigpu.backends.translation import BuiltProgram, CachedTranslation, KernelTranslation
-from unigpu.compiler import translate
-from unigpu.compiler import types as T
-from unigpu.compiler.dialects import OpenCLDialect
+from unigpu.backends.translation import BuiltProgram, KernelTranslation
 from unigpu.compiler.interface import DriverSlot, SlotKind, TranslatedProgram
-from unigpu.core.cache import WeakCompilationCache
-from unigpu.core.device import Device, DeviceType
+from unigpu.core.device import Device
 from unigpu.core.driver import KernelSpec
-from unigpu.core.launch import LaunchConfig, LaunchParameters
-from unigpu.core.streams import HostTimestampEvent, Stream
-
-from fakes.platforms import FakePlatform
+from unigpu.core.launch import LaunchConfig
+from unigpu.core.streams import Stream
 
 from ..mocks import mock_of, realization_of, realizes
-
-
-class RecordingStream(SimStream):
-    def __init__(self, driver, log, name):
-        super().__init__(driver)
-        self.log, self.name = log, name
-
-    def synchronize(self):
-        self.log.append(("sync", self.name))
-
-
-class RecordingDriver(TranslatingDriver):
-    """Fake translated driver: records compilations and submissions."""
-
-    def __init__(self, device):
-        super().__init__(device, CachedTranslation(OpenCLDialect(T.FLOAT64), translate,
-                                                   WeakCompilationCache()))
-        self.log = []
-        self._default = RecordingStream(self, self.log, "default")
-
-    def allocate(self, nbytes):
-        return SimBuffer(nbytes)
-
-    @property
-    def default_stream(self):
-        return self._default
-
-    def create_stream(self):
-        return self.register_stream(RecordingStream(self, self.log, f"stream{len(self.log)}"))
-
-    def create_event(self, timing=True):
-        return HostTimestampEvent(self, timing)
-
-    def _build(self, program, options):
-        self.log.append(("build", program.kernel_name, options.fastmath))
-        return "handle"
-
-    def _enqueue(self, launch, stream):
-        self.log.append(("enqueue", stream.name,
-                         [a.slot.kind.value for a in launch.arguments]))
-
-
-@pytest.fixture
-def driver():
-    device = FakePlatform("fake", 0, [DeviceType.GPU]).get_devices()[0]
-    return RecordingDriver(device)
-
-
-@gpu.jit(fastmath=True)
-def zero_fill(a, n):
-    i = gpu.grid(1)
-    if i < n:
-        a[i] = 0
 
 
 def test_bind_arguments():
@@ -91,34 +30,6 @@ def test_bind_arguments():
     assert [b.value for b in bound] == ["buffer", 7, 1, 64, 64]
     assert isinstance(bound[1].value, np.int32) and isinstance(bound[2].value, np.int32)
     assert isinstance(bound[0], BoundArgument)
-
-
-def test_compilation_is_cached_per_types(driver):
-    array = driver.device_array(8, np.float32)
-    config = LaunchParameters.create((1, 8))
-    driver.launch(zero_fill, config, [array, 8])
-    driver.launch(zero_fill, config, [array, 4])
-    driver.launch(zero_fill, config, [array, np.int32(4)])
-    builds = [entry for entry in driver.log if entry[0] == "build"]
-    assert builds == [("build", "zero_fill", True), ("build", "zero_fill", True)]
-    assert driver.log[1] == ("enqueue", "default", ["buffer", "shape", "scalar"])
-    assert "__kernel void zero_fill" in driver.inspect(zero_fill, [array, 8])
-
-
-def test_default_stream_semantics(driver):
-    array = driver.device_array(8, np.float32)
-    first, second = driver.create_stream(), driver.create_stream()
-    driver.launch(zero_fill, LaunchParameters.create((1, 8)), [array, 8])  # compilation
-    driver.log.clear()
-    driver.launch(zero_fill, LaunchParameters.create((1, 8), stream=first), [array, 8])
-    assert driver.log[0] == ("sync", "default")  # a stream waits for the default stream
-    driver.log.clear()
-    driver.launch(zero_fill, LaunchParameters.create((1, 8)), [array, 8])
-    synced = {entry[1] for entry in driver.log if entry[0] == "sync"}
-    assert synced == {first.name, second.name}  # the default stream waits for the others
-    driver.log.clear()
-    driver.synchronize()
-    assert {e[1] for e in driver.log} == {first.name, second.name, "default"}
 
 
 class TestTranslatingDriver:

@@ -19,7 +19,7 @@ from unigpu.core.launch import LaunchParameters
 from unigpu.errors import LaunchError
 from unigpu.lang.runtime import Geometry
 
-from ..mocks import realizes
+from unit.mocks import realizes
 
 
 class TestCheckedArray:

@@ -21,7 +21,7 @@ from unigpu.dispatcher import (CompiledFunction, ConfiguredKernel, DecoratedFunc
 
 from fakes.platforms import FakeProvider
 
-from .mocks import realizes
+from unit.mocks import realizes
 
 
 def body(a):

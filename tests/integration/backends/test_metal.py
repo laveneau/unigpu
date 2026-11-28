@@ -22,7 +22,7 @@ from unigpu.errors import CompilationError, DeviceMemoryError, LaunchError, Unig
 from fakes.metal import FakeMetalModule, FakeMTLDevice
 from fakes.objc_ctypes import Skin, ctypes_api
 
-from ..mocks import realizes
+from unit.mocks import realizes
 
 BLOCK = 32
 

@@ -18,7 +18,7 @@ from unigpu.core.launch import LaunchParameters
 from unigpu.errors import UnigpuError
 from unigpu.lang import stubs
 
-from ..mocks import function_of
+from unit.mocks import function_of
 
 BLOCK = 8
 

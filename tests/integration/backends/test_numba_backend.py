@@ -29,7 +29,7 @@ from unigpu.errors import CompilationError, UnigpuError
 
 from helpers import requires_cuda
 
-from ..mocks import function_of, realizes
+from unit.mocks import function_of, realizes
 
 
 def cuda_module():
