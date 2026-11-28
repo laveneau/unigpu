@@ -59,15 +59,24 @@ def import_module(name: str) -> ModuleType:
         package = name.partition(".")[0]
         if error.name != package or package in sys.modules:  # another module, or a blocked import
             raise
-        importlib.invalidate_caches()
-        others = [d for d in install_directories() if d not in sys.path and os.path.isdir(d)]
-        directory = find_package(package, [*sys.path, *others])
-        if directory is None:
-            searched = ", ".join(_abbreviate(d) for d in others) or "no other folder"
-            raise ModuleNotFoundError(f"{error} (also searched in: {searched})",
-                                      name=package) from None
+        directory = _installed_outside_the_path(package, error)
     _register_package(package, os.path.join(directory, package))
     return importlib.import_module(name)
+
+
+def _installed_outside_the_path(package: str, error: ModuleNotFoundError) -> str:
+    """Folder where ``package`` is installed, though it is not found from ``sys.path``.
+
+    :raises ModuleNotFoundError: ``error``, completed with the folders examined.
+    """
+    importlib.invalidate_caches()
+    others = [d for d in install_directories() if d not in sys.path and os.path.isdir(d)]
+    directory = find_package(package, [*sys.path, *others])
+    if directory is None:
+        searched = ", ".join(_abbreviate(d) for d in others) or "no other folder"
+        raise ModuleNotFoundError(f"{error} (also searched in: {searched})",
+                                  name=package) from None
+    return directory
 
 
 def _register_package(name: str, path: str) -> None:
