@@ -58,6 +58,13 @@ class Scope(ABC):
         """Variable ``name`` if it is known."""
 
     @abstractmethod
+    def type_of(self, name: str) -> ScalarType:
+        """Type of the variable ``name``.
+
+        :raises KeyError: if ``name`` is not a variable.
+        """
+
+    @abstractmethod
     def assign(self, name: str, ty: ScalarType, weak: bool) -> bool:
         """Record the assignment of a value of type ``ty`` to ``name``.
 
@@ -111,6 +118,9 @@ class SymbolTable(Scope):
     # -- variables -----------------------------------------------------------
     def variable(self, name: str) -> Optional[Variable]:
         return self._variables.get(name)
+
+    def type_of(self, name: str) -> ScalarType:
+        return self._variables[name].ty
 
     def assign(self, name: str, ty: ScalarType, weak: bool) -> bool:
         if name in self._arrays:

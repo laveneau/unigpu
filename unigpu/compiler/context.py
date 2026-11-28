@@ -103,8 +103,12 @@ class FunctionContext(ABC):
         """Start a new inference pass."""
 
     @abstractmethod
-    def mark_assigned(self, name: str) -> None:
-        """Note that a value has just been assigned to ``name``."""
+    def assign(self, name: str, ty: ScalarType, weak: bool) -> ScalarType:
+        """Assign a value of type ``ty`` to the variable ``name``: its type widens (one
+        more pass if it changes), and it is defined from now on.
+
+        :returns: the type of the variable.
+        """
 
     @abstractmethod
     def check_defined(self, name: str, node: ast.AST) -> None:
@@ -183,8 +187,11 @@ class TranslationContext(FunctionContext):
         self.state = InferencePass(assigned=set(self.source.param_names))
         self.scope.start_pass()
 
-    def mark_assigned(self, name: str) -> None:
+    def assign(self, name: str, ty: ScalarType, weak: bool) -> ScalarType:
+        if self.scope.assign(name, ty, weak):
+            self.mark_changed()
         self.state.assigned.add(name)
+        return self.scope.type_of(name)
 
     def check_defined(self, name: str, node: ast.AST) -> None:
         if name not in self.state.assigned and self.state.loop_depth == 0:

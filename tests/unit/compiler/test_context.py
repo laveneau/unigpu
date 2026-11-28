@@ -67,8 +67,21 @@ def test_a_variable_is_read_after_being_assigned_except_in_a_loop(program):
     ctx.state.loop_depth = 1
     ctx.check_defined("s", NODE)
     ctx.state.loop_depth = 0
-    ctx.mark_assigned("s")
+    ctx.scope.assign.return_value = False
+    ctx.assign("s", T.INT32, False)
     ctx.check_defined("s", NODE)
+
+
+@pytest.mark.parametrize("changed", [True, False])
+def test_an_assignment_widens_the_variable_and_gives_its_type(program, changed):
+    ctx = context(program)
+    ctx.start_pass()
+    ctx.scope.assign.return_value = changed
+    ctx.scope.type_of.return_value = T.INT64
+    assert ctx.assign("s", T.INT32, True) is T.INT64
+    ctx.scope.assign.assert_called_once_with("s", T.INT32, True)
+    ctx.scope.type_of.assert_called_once_with("s")
+    assert ctx.state.changed is changed and "s" in ctx.state.assigned
 
 
 def test_the_return_type_widens_and_asks_for_one_more_pass(program):

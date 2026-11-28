@@ -5,7 +5,6 @@ import ast
 import pytest
 
 from unigpu.compiler import types as T
-from unigpu.compiler.scope import Variable
 from unigpu.compiler.targets import Targets, TargetStore
 from unigpu.compiler.translators import Expressions
 from unigpu.compiler.values import (CExpression, CompileTimeObject, PointerArray,
@@ -27,8 +26,7 @@ def log():
 def ctx(log):
     """Context where every variable is an ``int64``."""
     ctx = context(log)
-    ctx.scope.variable.return_value = mock_of(Variable, ty=T.INT64, parameter=False)
-    ctx.scope.assign.return_value = False
+    ctx.assign.return_value = T.INT64
     return ctx
 
 
@@ -52,16 +50,8 @@ def test_the_target_store_realizes_the_targets():
 
 def test_a_scalar_is_stored_in_its_variable(unit, ctx, log):
     unit.assign(target("x"), X, None)
-    ctx.scope.assign.assert_called_once_with("x", T.INT32, False)
-    ctx.mark_assigned.assert_called_once_with("x")
-    ctx.mark_changed.assert_not_called()
+    ctx.assign.assert_called_once_with("x", T.INT32, False)
     assert log == [("line", "x = int64(x0);")]
-
-
-def test_a_new_type_needs_another_pass(unit, ctx):
-    ctx.scope.assign.return_value = True
-    unit.assign(target("x"), X, None)
-    ctx.mark_changed.assert_called_once_with()
 
 
 def test_an_array_is_bound_to_its_name(unit, ctx, log):

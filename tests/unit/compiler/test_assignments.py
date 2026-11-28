@@ -28,7 +28,6 @@ def log():
 def ctx(log):
     ctx = context(log)
     ctx.scope.annotate.return_value = False
-    ctx.scope.assign.return_value = False
     return ctx
 
 
@@ -124,17 +123,15 @@ def test_an_augmented_assignment_stays_compact_without_conversion(
 
 
 def test_a_compact_assignment_declares_its_variable(translate, ctx, operators):
-    ctx.scope.assign.return_value = True
     operators.binary.return_value = CExpression("(x + i)", T.INT32, weak=True)
     translate("x += i", {"x": INT})
-    ctx.scope.assign.assert_called_once_with("x", T.INT32, True)
-    ctx.mark_changed.assert_called_once_with()
+    ctx.assign.assert_called_once_with("x", T.INT32, True)
 
 
 def test_a_compact_assignment_to_an_element(translate, ctx, operators, targets):
     operators.binary.return_value = FLOAT
     translate("a[0] += f", {"a[0]": FLOAT})
-    ctx.scope.assign.assert_not_called()
+    ctx.assign.assert_not_called()
     assert targets.store.call_args.args[1:] == (FLOAT, "+")
 
 

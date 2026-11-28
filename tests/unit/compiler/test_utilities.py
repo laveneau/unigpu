@@ -80,6 +80,13 @@ class TestScope:
         assert scope.variable("s").ty is T.FLOAT32
         assert not scope.assign("s", T.INT32, True)
 
+    def test_an_assigned_variable_has_a_type(self):
+        scope = SymbolTable(T.FLOAT64)
+        scope.assign("s", T.INT32, True)
+        assert scope.type_of("s") is T.INT32
+        with pytest.raises(KeyError):
+            scope.type_of("t")
+
     def test_parameters_and_annotations_are_fixed(self):
         scope = SymbolTable(T.FLOAT64)
         scope.declare_scalar_parameter("n", T.INT64)

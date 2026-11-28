@@ -64,9 +64,8 @@ class AssignmentVisitor(StatementNodeVisitor):
                        values: Tuple[Expr, Expr, Expr]) -> None:
         """``x op= v`` in C, for the current value, operand and result of ``x op v``."""
         current, operand, result = values
-        if isinstance(target, ast.Name) and self.ctx.scope.assign(target.id, result.ty,
-                                                                  result.weak):
-            self.ctx.mark_changed()
+        if isinstance(target, ast.Name):
+            self.ctx.assign(target.id, result.ty, result.weak)
         self.targets.store(target, CExpression(self.ctx.coerce(operand, current.ty), current.ty),
                            op)
 

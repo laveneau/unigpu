@@ -100,10 +100,7 @@ class RangeLoopVisitor(StatementNodeVisitor):
         """Type of the loop variable ``name``, wide enough for the bounds."""
         ty, weak = T.unify_all(((b.ty, b.weak) for b in bounds if b is not None),
                                self.ctx.default_float)
-        if self.ctx.scope.assign(name, T.INT32 if ty.is_bool else ty, weak):
-            self.ctx.mark_changed()
-        self.ctx.mark_assigned(name)
-        return self.ctx.scope.variable(name).ty
+        return self.ctx.assign(name, T.INT32 if ty.is_bool else ty, weak)
 
     @contextmanager
     def _stop_bound(self, stop: Expr, ty: T.ScalarType) -> Iterator[str]:

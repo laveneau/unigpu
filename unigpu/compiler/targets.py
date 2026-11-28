@@ -102,10 +102,7 @@ class TargetStore(Targets):
                              "array elements)", target)
 
     def _variable(self, name: str, value: Expr) -> Tuple[T.ScalarType, str]:
-        if self.ctx.scope.assign(name, value.ty, value.weak):
-            self.ctx.mark_changed()
-        self.ctx.mark_assigned(name)
-        return self.ctx.scope.variable(name).ty, c_identifier(name)
+        return self.ctx.assign(name, value.ty, value.weak), c_identifier(name)
 
     def _element(self, target: ast.Subscript) -> Tuple[T.ScalarType, str]:
         element = self.expressions.value(target)

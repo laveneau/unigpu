@@ -27,7 +27,7 @@ def ctx(log):
     """Context where ``i`` is a local ``int32``, and ``n`` never changes."""
     ctx = context(log, default_float=T.FLOAT64, invariant_names=frozenset({"n"}))
     ctx.scope.variable.return_value = mock_of(Variable, ty=T.INT32, parameter=False)
-    ctx.scope.assign.return_value = False
+    ctx.assign.return_value = T.INT32
     return ctx
 
 
@@ -69,18 +69,14 @@ def test_a_loop_counts_over_its_range(text, header, ctx, log):
 
 def test_the_loop_variable_is_declared_for_its_bounds(ctx, log):
     translate("for i in range(m):\n    pass", ctx, log, {"m": CExpression("m", T.INT64)})
-    ctx.scope.assign.assert_called_once_with("i", T.INT64, False)
-    ctx.mark_assigned.assert_called_once_with("i")
-    ctx.mark_changed.assert_not_called()
+    ctx.assign.assert_called_once_with("i", T.INT64, False)
     assert log == [("block", ""), ("line", "int32 _ug_stop0 = int32(m);"),
                    ("loop", "for (i = 0; i < _ug_stop0; i++)", "pass"), ("end", "")]
 
 
 def test_a_boolean_bound_counts_in_int32(ctx, log):
-    ctx.scope.assign.return_value = True
     translate("for i in range(b):\n    pass", ctx, log, {"b": CExpression("b", T.BOOL)})
-    ctx.scope.assign.assert_called_once_with("i", T.INT32, False)
-    ctx.mark_changed.assert_called_once_with()
+    ctx.assign.assert_called_once_with("i", T.INT32, False)
 
 
 def test_a_bound_that_may_change_is_evaluated_once(ctx, log):
@@ -112,6 +108,6 @@ def test_a_parameter_is_not_a_loop_variable(ctx, log):
 
 
 def test_a_new_loop_variable_is_not_a_parameter(ctx, log):
-    ctx.scope.variable.side_effect = [None, mock_of(Variable, ty=T.INT32, parameter=False)]
+    ctx.scope.variable.return_value = None
     translate("for i in range(n):\n    pass", ctx, log)
     assert log == [("loop", "for (i = 0; i < n; i++)", "pass")]
