@@ -43,6 +43,15 @@ def mock_of(interface, **attributes):
     return mock
 
 
+def patched(monkeypatch, module, name, **configuration):
+    """Replace the function or class ``name`` of ``module`` by a mock with its signature,
+    configured by ``configuration`` (``return_value``, ``side_effect``...): the unit under
+    test calls it instead of the real one."""
+    mock = create_autospec(getattr(module, name), **configuration)
+    monkeypatch.setattr(module, name, mock)
+    return mock
+
+
 def function_of(protocol):
     """Mock of a function that realizes the callable ``protocol`` (its ``__call__``
     without ``self``)."""
