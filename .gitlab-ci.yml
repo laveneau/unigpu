@@ -33,23 +33,20 @@ lint:
   script:
     - ruff check .
 
-# Types (pyproject.toml, [tool.mypy]). Allowed to fail until mypy reports no
-# error: see "Where the code stands" in docs/architecture.md.
+# Types (pyproject.toml, [tool.mypy]): mypy reports no error.
 typing:
   stage: test
   image: python:3.12
-  allow_failure: true
   before_script:
     - pip install -q -e . mypy
   script:
     - mypy unigpu
 
 # Rules of clean code (docs/architecture.md): classes behind an interface,
-# small classes and functions. Allowed to fail until they are all followed.
+# small classes and functions.
 clean-code:
   stage: test
   image: python:3.12
-  allow_failure: true
   script:
     - python tests/tools/check_clean_code.py --strict > clean-code-report.json
   artifacts:
