@@ -23,7 +23,8 @@ def test_the_simulator_runs_its_blocks_by_the_strategy_suited_to_them(monkeypatc
 
 def test_the_platform_has_one_simulated_device(monkeypatch):
     monkeypatch.setattr(provider.os, "cpu_count", lambda: None)
-    monkeypatch.setattr(provider, "_physical_memory", lambda: 1 << 30)
+    monkeypatch.setattr(provider.os, "sysconf", {"SC_PAGE_SIZE": 4096,
+                                                 "SC_PHYS_PAGES": 1 << 18}.get)
     (device,) = SimPlatform().get_devices()
     assert isinstance(device, SimDevice) and device.device_type is DeviceType.SIMULATOR
     assert (device.info.compute_units, device.info.global_memory) == (1, 1 << 30)
@@ -37,17 +38,22 @@ def test_a_device_drives_a_grid_executor(monkeypatch):
     assert device.create_driver() == (device, executor)
 
 
+def memory_of_the_simulator():
+    (device,) = SimPlatform().get_devices()
+    return device.info.global_memory
+
+
 @pytest.mark.parametrize("error", [AttributeError, ValueError, OSError])
 def test_the_memory_is_unknown_when_the_system_does_not_tell(monkeypatch, error):
     def sysconf(name):
         raise error(name)
     monkeypatch.setattr(provider.os, "sysconf", sysconf)
-    assert provider._physical_memory() == 0
+    assert memory_of_the_simulator() == 0
 
 
 def test_the_memory_is_that_of_the_pages(monkeypatch):
     monkeypatch.setattr(provider.os, "sysconf", {"SC_PAGE_SIZE": 4096, "SC_PHYS_PAGES": 2}.get)
-    assert provider._physical_memory() == 8192
+    assert memory_of_the_simulator() == 8192
 
 
 def test_the_provider_gives_the_platform_of_the_simulator():
