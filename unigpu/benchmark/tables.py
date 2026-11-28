@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Callable, Optional, Sequence, Tuple
+from typing import Callable, List, Optional, Sequence, Tuple
+
 from .cases import Measurement, grouped, positive
 
 
@@ -54,23 +55,31 @@ def format_table(measurements: Sequence[Measurement]) -> str:
 
 def summarize(measurements: Sequence[Measurement]) -> str:
     """What to remember from the measurements, in one sentence per device."""
-    sentences = []
-    for device, group in grouped(measurements, lambda m: m.device):
-        rows = sorted(group, key=lambda m: m.size)
-        best = max(rows, key=lambda m: m.speedup)
-        kernel = next((m for m in rows if m.speedup >= 1), None)
-        total = next((m for m in rows if m.speedup_with_transfers >= 1), None)
-        largest = rows[-1]
-        parts = [f"{device}: maximum kernel speedup {_factor(best.speedup)} "
-                 f"(size {best.label})",
-                 f"the kernel beats NumPy from size {kernel.label}" if kernel
-                 else "the kernel never beats NumPy here",
-                 f"transfers included, from {total.label}" if total
-                 else "transfers included, never",
-                 f"transfers take {largest.transfer_ms / positive(largest.total_ms):.0%}"
-                 f" of the time for {largest.label}"]
-        wrong = [m.label for m in rows if not m.correct]
-        if wrong:
-            parts.append("WRONG RESULT for " + ", ".join(wrong))
-        sentences.append("; ".join(parts) + ".")
-    return "\n".join(sentences)
+    return "\n".join(_summary(device, rows)
+                     for device, rows in grouped(measurements, lambda m: m.device))
+
+
+def _summary(device: str, group: Sequence[Measurement]) -> str:
+    """The sentence of one device."""
+    rows = sorted(group, key=lambda m: m.size)
+    best = max(rows, key=lambda m: m.speedup)
+    parts = [f"{device}: maximum kernel speedup {_factor(best.speedup)} (size {best.label})",
+             *_thresholds(rows), _transfer_share(rows[-1])]
+    wrong = [m.label for m in rows if not m.correct]
+    if wrong:
+        parts.append("WRONG RESULT for " + ", ".join(wrong))
+    return "; ".join(parts) + "."
+
+
+def _thresholds(rows: Sequence[Measurement]) -> List[str]:
+    """From which size the kernel beats NumPy, alone and with its transfers."""
+    kernel = next((m for m in rows if m.speedup >= 1), None)
+    total = next((m for m in rows if m.speedup_with_transfers >= 1), None)
+    return [f"the kernel beats NumPy from size {kernel.label}" if kernel
+            else "the kernel never beats NumPy here",
+            f"transfers included, from {total.label}" if total else "transfers included, never"]
+
+
+def _transfer_share(largest: Measurement) -> str:
+    return (f"transfers take {largest.transfer_ms / positive(largest.total_ms):.0%}"
+            f" of the time for {largest.label}")
