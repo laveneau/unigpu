@@ -1,5 +1,5 @@
 """The session: current device and open drivers (unit: the registry, the devices, their
-drivers and the default providers are mocked)."""
+drivers, the default providers and their registry are mocked)."""
 
 import threading
 
@@ -8,12 +8,13 @@ import pytest
 from unigpu.core.device import Device
 from unigpu.core.driver import Driver
 from unigpu.core.provider import PlatformProvider
-from unigpu.core.registry import PlatformRegistry, ProviderRegistry
+from unigpu.core import session as session_module
+from unigpu.core.registry import PlatformRegistry
 from unigpu.core.session import (DEVICE_ENVIRONMENT_VARIABLE, CachingSession, Session,
                                  get_session, set_session)
 from unigpu.errors import DeviceNotFoundError
 
-from ..mocks import mock_of, realizes
+from ..mocks import mock_of, patched, realizes
 
 
 def device():
@@ -131,5 +132,6 @@ def test_the_global_session_can_be_replaced(global_session):
 def test_the_global_registry_holds_the_default_providers(monkeypatch, global_session):
     providers = [mock_of(PlatformProvider)]
     monkeypatch.setattr("unigpu.backends.default_providers", lambda: providers)
-    registry = get_session().registry
-    assert isinstance(registry, ProviderRegistry) and registry.providers == tuple(providers)
+    registry = patched(monkeypatch, session_module, "ProviderRegistry")
+    assert get_session().registry is registry.return_value
+    registry.assert_called_once_with(providers)
