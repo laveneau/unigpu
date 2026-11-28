@@ -107,6 +107,9 @@ class MetalDevice(Device["MetalPlatform"]):
 class MetalPlatform(Platform):
     """Apple Metal platform."""
 
+    #: the bridge to Objective-C.
+    bridge: ObjCBridge
+
     def __init__(self, bridge: ObjCBridge):
         super().__init__("metal", 0, ("Apple Metal", "Apple", f"via {bridge.name}"))
         self.bridge = bridge
@@ -117,6 +120,8 @@ class MetalPlatform(Platform):
 
 class MetalStream(Stream["MetalDriver"]):
     """Metal stream = ``MTLCommandQueue``; the command buffers in flight are kept."""
+
+    queue: Any
 
     def __init__(self, driver: MetalDriver, queue: Any):
         super().__init__(driver)
@@ -140,6 +145,9 @@ class MetalStream(Stream["MetalDriver"]):
 
 class MetalBuffer(Buffer[MetalStream]):
     """``MTLBuffer`` in storage shared by CPU and GPU."""
+
+    driver: MetalDriver
+    handle: Any
 
     def __init__(self, driver: MetalDriver, nbytes: int):
         super().__init__(nbytes)
@@ -174,6 +182,10 @@ MetalEvent = HostTimestampEvent["MetalDriver", MetalStream]
 
 class MetalDriver(TranslatingDriver[MetalBuffer, MetalStream, MetalEvent]):
     """Metal driver."""
+
+    #: the bridge to Objective-C, and the ``MTLDevice``.
+    bridge: ObjCBridge
+    mtl_device: Any
 
     def __init__(self, device: MetalDevice, bridge: ObjCBridge, translation: KernelTranslation):
         super().__init__(device, translation)
