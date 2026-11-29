@@ -38,6 +38,7 @@ inline mem_flags operator|(mem_flags a, mem_flags b) {
     return static_cast<mem_flags>(static_cast<int>(a) | static_cast<int>(b));
 }
 inline void threadgroup_barrier(mem_flags) {}
+inline void simdgroup_barrier(mem_flags) {}
 
 enum memory_order { memory_order_relaxed };
 struct atomic_int { int value; };

@@ -4,6 +4,8 @@ import numpy as np
 import pytest
 
 import unigpu as gpu
+from unigpu.backends.numba_backend import is_cuda_simulator
+from unigpu.compiler.dialects.warps import MissingWarps
 
 from . import kernels as K
 
@@ -179,6 +181,45 @@ def test_block_votes(device):
     values[:] = 1
     K.vote[2, 32](gpu.to_device(values), out)
     np.testing.assert_array_equal(out.copy_to_host(), [[32, 1, 1], [32, 1, 1]])
+
+
+def has_warps(device) -> bool:
+    """Only an OpenCL device may lack them (no subgroups)."""
+    return device.backend != "opencl" or not isinstance(device.dialect().warps, MissingWarps)
+
+
+def warp_positions(n):
+    """Position in its warp, and size of the warp, of each of the ``n`` threads of a block."""
+    out = gpu.device_array((n, 2), np.int32)
+    K.warp_position[1, n](out)
+    return out.copy_to_host()
+
+
+def test_position_in_the_warp(device):
+    if not has_warps(device):
+        with pytest.raises(gpu.TranslationError, match="this OpenCL device has no subgroups"):
+            warp_positions(K.WARPS_BLOCK)
+        return
+    lanes, sizes = warp_positions(K.WARPS_BLOCK).T
+    assert (sizes == sizes[0]).all() and sizes[0] > 0
+    np.testing.assert_array_equal(lanes, np.arange(K.WARPS_BLOCK) % sizes[0])
+
+
+def test_a_single_warp_synchronizes(device):
+    a = rng.random(K.WARPS_BLOCK, np.float32)
+    d_a, d_out = gpu.to_device(a), gpu.device_array_like(a)
+    if not has_warps(device):
+        with pytest.raises(gpu.TranslationError, match="this OpenCL device has no subgroups"):
+            K.reverse_first_warp[1, a.size](d_a, d_out)
+        return
+    if device.backend == "cuda" and is_cuda_simulator(device.platform.module):
+        with pytest.raises(gpu.CompilationError, match="simulator does not support syncwarp"):
+            K.reverse_first_warp[1, a.size](d_a, d_out)
+        return
+    K.reverse_first_warp[1, a.size](d_a, d_out)
+    size = warp_positions(a.size)[0, 1]
+    expected = np.concatenate([a[:size][::-1], a[size:]])
+    np.testing.assert_array_equal(d_out.copy_to_host(), expected)
 
 
 def test_math_functions(device):

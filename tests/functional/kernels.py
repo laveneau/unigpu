@@ -8,6 +8,7 @@ import unigpu as gpu
 
 TPB = 16
 BLOCK = 64
+WARPS_BLOCK = 2 * BLOCK    # numba-cuda: the size of a shared array is a constant, not 2 * BLOCK
 NBINS = 8
 WEIGHTS = np.array([0.25, 0.5, 0.25], dtype=np.float32)
 
@@ -247,6 +248,31 @@ def vote(values, out):
 
 
 @gpu.jit
+def warp_position(out):
+    i = gpu.grid(1)
+    if i < out.shape[0]:
+        out[i, 0] = gpu.laneid
+        out[i, 1] = gpu.warpsize
+
+
+@gpu.jit(device=True)
+def opposite_lane():
+    return gpu.warpsize - 1 - gpu.laneid
+
+
+@gpu.jit
+def reverse_first_warp(a, out):
+    # only the first warp reaches the barrier: syncthreads() would never return
+    cache = gpu.shared.array(WARPS_BLOCK, gpu.float32)
+    i = gpu.grid(1)
+    out[i] = a[i]
+    if gpu.threadIdx.x < gpu.warpsize:
+        cache[gpu.laneid] = a[i]
+        gpu.syncwarp()
+        out[i] = cache[opposite_lane()]
+
+
+@gpu.jit
 def math_functions(x, out):
     i = gpu.grid(1)
     if i < x.size:
@@ -385,6 +411,8 @@ TRANSLATION_CASES = {
     "dynamic_reverse": (dynamic_reverse, (f32, f32)),
     "smooth": (smooth, (f32, f32)),
     "vote": (vote, (f32, np.zeros((2, 3), np.int32))),
+    "warp_position": (warp_position, (np.zeros((8, 2), np.int32),)),
+    "reverse_first_warp": (reverse_first_warp, (f32, f32)),
     "math_functions": (math_functions, (f32, np.zeros((8, 8), np.float32))),
     "integer_semantics": (integer_semantics, (i32, i32, np.zeros((8, 8), np.int32))),
     "control_flow": (control_flow, (5, i32)),
