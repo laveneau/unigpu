@@ -12,8 +12,8 @@ from abc import ABC, abstractmethod
 from typing import Any, Callable, Dict, Optional, Protocol
 
 from .checked import MemoryState
+from .pace import PaceFactory, TurnPace, Turns
 from .progress import ProgressWatch, WatchFactory
-
 
 class ThreadProgress(ABC):
     """Tells when a thread that stops in its loops no longer progresses."""
@@ -34,6 +34,11 @@ class ThreadProgress(ABC):
         ``capture()``, already had this state since the last change of the memory?"""
 
 
+    @abstractmethod
+    def next_turns(self, line: int) -> Turns:
+        """Turns of the thread in the loop of ``line``, up to its next stop."""
+
+
 class ProgressFactory(Protocol):
     """Makes the progress of a thread of a launch that reads and writes a memory."""
 
@@ -42,19 +47,22 @@ class ProgressFactory(Protocol):
 
 
 class LoopsProgress(ThreadProgress):
-    """Watch each loop apart, from one barrier to the next: the turns of a loop do not
-    delay the detection in the next one. Across the barriers, watch the first stop that
-    follows each of them.
+    """Watch each loop apart, at its own pace, from one barrier to the next: the turns of a
+    loop do not delay the detection in the next one. Across the barriers, watch the first
+    stop that follows each of them.
 
     :param memory: what the threads read and write.
     :param watches: makes the watches.
+    :param paces: makes the pace of each loop.
     """
 
-    def __init__(self, memory: MemoryState, watches: WatchFactory):
+    def __init__(self, memory: MemoryState, watches: WatchFactory, paces: PaceFactory):
         self._memory = memory
-        self._watches = watches
         self._across_barriers = watches(memory)
-        self._loops: Dict[int, ProgressWatch] = {}
+        self._make_watch = watches
+        self._make_pace = paces
+        self._watches: Dict[int, ProgressWatch] = {}
+        self._paces: Dict[int, TurnPace] = {}
         self._left_barrier = False
         self._stuck_version: Optional[int] = None
 
@@ -63,19 +71,22 @@ class LoopsProgress(ThreadProgress):
         return self._stuck_version == self._memory.version
 
     def leave_barrier(self) -> None:
-        self._loops.clear()
+        self._watches.clear()
+        self._paces.clear()
         self._left_barrier = True
 
     def stalled(self, line: int, capture: Callable[[], Any]) -> bool:
         if self._left_barrier:
             self._left_barrier = False
             return self._across_barriers.stalled(capture)
-        if not self._watch_of(line).stalled(capture):
+        if line not in self._watches:
+            self._watches[line] = self._make_watch(self._memory)
+        if not self._watches[line].stalled(capture):
             return False
         self._stuck_version = self._memory.version
         return True
 
-    def _watch_of(self, line: int) -> ProgressWatch:
-        if line not in self._loops:
-            self._loops[line] = self._watches(self._memory)
-        return self._loops[line]
+    def next_turns(self, line: int) -> Turns:
+        if line not in self._paces:
+            self._paces[line] = self._make_pace(self._memory)
+        return self._paces[line].next_turns()

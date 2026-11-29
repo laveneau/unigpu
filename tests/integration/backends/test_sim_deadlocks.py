@@ -128,7 +128,7 @@ def only_the_sign_of_zero_changes(out, m):
     x, n = 0.0, 0
     while n < 1:
         turns = 0
-        while turns < 99:
+        while turns < 110:  # stops once
             turns += 1
         if str(x) == "-0.0":
             n = 1

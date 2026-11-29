@@ -34,10 +34,10 @@ def test_the_simulator_runs_its_blocks_by_the_strategy_suited_to_them(monkeypatc
         provider.GeneratorThread, provider.thread_progress, provider.RepeatedState)
 
 
-def test_the_progress_of_a_thread_watches_the_states_that_come_back(monkeypatch):
+def test_the_progress_of_a_thread_watches_its_states_at_a_growing_pace(monkeypatch):
     progress, memory = patched(monkeypatch, provider, "LoopsProgress"), mock_of(MemoryState)
     assert provider.thread_progress(memory) is progress.return_value
-    progress.assert_called_once_with(memory, provider.RepeatedState)
+    progress.assert_called_once_with(memory, provider.RepeatedState, provider.GrowingPace)
 
 
 def test_the_grid_executor_follows_the_planner(monkeypatch):

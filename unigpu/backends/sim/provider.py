@@ -16,6 +16,7 @@ from .cooperative_block import CooperativeBlock
 from .cooperative_thread import GeneratorThread
 from .executor import GridExecutor, SequentialBlock, ThreadedBlock
 from .loops import KeptLoops, LoopRewriter
+from .pace import GrowingPace
 from .planner import Execution, ExecutionPlanner
 from .progress import RepeatedState
 from .thread_progress import LoopsProgress
@@ -35,7 +36,7 @@ def _physical_memory() -> int:
 
 def thread_progress(memory: MemoryState) -> LoopsProgress:
     """Progress of a thread that reads and writes ``memory``."""
-    return LoopsProgress(memory, RepeatedState)
+    return LoopsProgress(memory, RepeatedState, GrowingPace)
 
 
 def execution_planner() -> ExecutionPlanner:

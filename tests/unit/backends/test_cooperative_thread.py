@@ -85,7 +85,8 @@ def test_a_resumed_thread_gets_the_reply_of_its_barrier_once(thread_of):
 
 def test_a_thread_goes_on_in_its_loop_until_it_stalls(thread_of, progress):
     stops, replies = [loop() for _ in range(4)], []
-    progress.stalled.side_effect = [False, False, True]
+    progress.stalled.side_effect = [False, False, True, True]
+    progress.next_turns.side_effect = [(0,), (0, 1), (0, 1, 2)]
 
     def kernel():
         yield barrier()
@@ -97,8 +98,12 @@ def test_a_thread_goes_on_in_its_loop_until_it_stalls(thread_of, progress):
     progress.stalled.assert_not_called()
     thread.resume(5)
     thread.run()
-    assert thread.request is stops[2] and replies == [None, None] and not thread.ready
+    assert thread.request is stops[2] and replies == [(0,), (0, 1)] and not thread.ready
     progress.stalled.assert_called_with(7, thread.state)
+    thread.resume()
+    thread.run()
+    assert thread.request is stops[3] and replies == [(0,), (0, 1), (0, 1, 2)]
+    progress.next_turns.assert_called_with(7)
 
 
 def test_the_progress_knows_when_the_thread_leaves_a_barrier(thread_of, progress):
@@ -206,6 +211,20 @@ def test_the_position_in_the_kernel_is_part_of_the_state(thread_of):
     assert thread.state() == first
     thread.run()
     assert thread.state() != first
+
+
+def test_the_pace_of_the_loops_is_not_part_of_the_state(thread_of):
+    def kernel():
+        while True:
+            _ug_pace_0 = yield barrier()
+
+    thread, states = thread_of(kernel()), []
+    thread.run()
+    for turns in ((0, 1), (0, 1, 2)):
+        thread.resume(turns)
+        thread.run()
+        states.append(thread.state())
+    assert states[0] == states[1]
 
 
 def device(n):

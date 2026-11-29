@@ -4,7 +4,9 @@ The state of a stopped thread is that of its variables, the only part of a
 generator that Python shows (see ``cooperative_thread.py``). The rewriting:
 
 * makes each ``while`` loop stop from time to time: a ``for`` loop, much faster
-  than a counter, makes its turns in groups, and its variable shows the turn;
+  than a counter, makes its turns in groups. The simulator gives each group but
+  the first one (see ``pace.py``). Where the thread is in its group changes the
+  next stop, not what the thread computes: it is not a part of the state;
 * keeps in variables what the ``for`` loops hide: their range and their turn;
 * refuses the kernels where Python would hide something else: two different
   states could then look the same, and the simulator would report a deadlock
@@ -20,22 +22,24 @@ from typing import Any, List, Tuple, Union
 from ...compiler.source import FunctionSource, TreeRewriter
 from .barrier_requests import LOOP
 from .cooperative import REQUEST_FUNCTION, CooperativeUnavailableError
+from .pace import PACE_PREFIX
 
-#: Number of turns of a ``while`` loop between two stops.
-LOOP_PERIOD = 100
+#: Number of turns of a ``while`` loop before its first stop: a short loop never stops.
+FIRST_STOP = 100
 
-#: Turns between two stops: a constant, because a kernel may use the name ``range``.
-_TURNS = tuple(range(LOOP_PERIOD))
+#: First turns: a constant, because a kernel may use the name ``range``.
+_FIRST_TURNS = tuple(range(FIRST_STOP))
 
 #: A ``while`` loop that stops: its condition replaces ``condition``, and its body follows
 #: the ``if``. Its ``break`` leaves both loops, its ``continue`` starts the next turn.
 _STOPPING_LOOP = """
+{pace}{number} = {turns}
 while True:
-    for _ug_turn_{number} in {turns}:
+    for {pace}turn in {pace}{number}:
         if not condition:
             break
     else:
-        yield {request}
+        {pace}{number} = yield {request}
         continue
     break
 """
@@ -83,7 +87,7 @@ class LoopRewriter(ast.NodeTransformer, TreeRewriter):
         _refuse_if(any(map(_hides_a_value, ast.walk(node))))
         return node
 
-    def visit_While(self, node: ast.While) -> ast.AST:
+    def visit_While(self, node: ast.While) -> List[ast.stmt]:
         """:raises CooperativeUnavailableError: if the loop has an ``else`` (as on GPUs): its
             ``break`` would not leave the same loop."""
         _refuse_if(bool(node.orelse))
@@ -109,14 +113,15 @@ def _refuse_if(hidden: bool) -> None:
         raise CooperativeUnavailableError("the progress of its loops cannot be followed")
 
 
-def _stopping_loop(node: ast.While, number: int, request: str) -> ast.stmt:
+def _stopping_loop(node: ast.While, number: int, request: str) -> List[ast.stmt]:
     """Loop ``node``, which gives ``request`` each time it stops."""
-    text = _STOPPING_LOOP.format(number=number, turns=_TURNS, request=request)
-    loop: Any = _statements(text, node)[0]
-    turns = loop.body[0]
+    text = _STOPPING_LOOP.format(pace=PACE_PREFIX, number=number, turns=_FIRST_TURNS,
+                                 request=request)
+    statements: List[Any] = _statements(text, node)
+    turns = statements[-1].body[0]
     turns.body[0].test.operand = node.test
     turns.body += node.body
-    return loop
+    return statements
 
 
 def _statements(text: str, loop: ast.stmt) -> List[ast.stmt]:

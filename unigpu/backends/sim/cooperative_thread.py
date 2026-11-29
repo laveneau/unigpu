@@ -6,7 +6,7 @@ import struct
 from abc import ABC, abstractmethod
 from collections.abc import Hashable
 from types import ModuleType
-from typing import Any, Generator, Iterator, Optional, Protocol, Tuple
+from typing import Any, Generator, Iterator, Optional, Protocol, Tuple, Union
 
 import numpy as np
 
@@ -16,11 +16,12 @@ from ...lang.runtime import activated
 from .barrier_requests import LOOP, BarrierRequest
 from .checked import CheckedArray
 from .diagnostics import annotate, describe_thread
+from .pace import PACE_PREFIX, Turns
 from .runtime import ThreadRuntime
 from .thread_progress import ThreadProgress
 
 #: A rewritten kernel, which gives its requests and receives the replies.
-KernelGenerator = Generator[BarrierRequest, Optional[int], Any]
+KernelGenerator = Generator[BarrierRequest, Union[int, Turns, None], Any]
 
 #: Types whose equal values are identical, once their type is compared.
 _EXACT_TYPES = (bool, int, str, type(None))
@@ -99,16 +100,22 @@ class GeneratorThread(CooperativeThread):
 
     def _advance(self) -> None:
         """Run up to the next stop."""
-        if self.request is not None and self.request.kind != LOOP:
-            self._progress.leave_barrier()
-        reply, self._reply = self._reply, None
-        self.request = self._next_request(reply)
+        self.request = self._next_request(self._answer())
+
+    def _answer(self) -> Union[int, Turns, None]:
+        """What the thread gets when it leaves its stop, if it has started."""
+        if self.request is None:
+            return None
+        if self.request.kind == LOOP:
+            return self._progress.next_turns(self.request.line)
+        self._progress.leave_barrier()
+        return self._reply
 
     def _progresses_in_a_loop(self) -> bool:
         return (self.request is not None and self.request.kind == LOOP
                 and not self._progress.stalled(self.request.line, self.state))
 
-    def _next_request(self, reply: Optional[int]) -> Optional[BarrierRequest]:
+    def _next_request(self, reply: Union[int, Turns, None]) -> Optional[BarrierRequest]:
         try:
             return self._generator.send(reply)
         except StopIteration:
@@ -120,7 +127,8 @@ class GeneratorThread(CooperativeThread):
     def state(self) -> Hashable:
         return tuple((called.gi_code, called.gi_frame.f_lasti,
                       tuple((name, _comparable(value))
-                            for name, value in called.gi_frame.f_locals.items()))
+                            for name, value in called.gi_frame.f_locals.items()
+                            if not name.startswith(PACE_PREFIX)))
                      for called in _call_stack(self._generator))
 
 

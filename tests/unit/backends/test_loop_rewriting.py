@@ -7,10 +7,14 @@ import textwrap
 import pytest
 
 from unigpu.backends.sim.cooperative import REQUEST_FUNCTION, CooperativeUnavailableError
-from unigpu.backends.sim.loops import LOOP_PERIOD, KeptLoops, LoopRewriter
+from unigpu.backends.sim.loops import FIRST_STOP, KeptLoops, LoopRewriter
 from unigpu.compiler.source import FunctionSource, TreeRewriter
 
 from ..mocks import mock_of
+
+
+#: Turns between two stops, in the tests.
+PERIOD = 8
 
 
 def kernel(a):
@@ -43,40 +47,45 @@ def test_a_while_loop_stops_from_time_to_time():
                 a[1] = 2
     """) == unchanged(f"""
         def k(a):
+            _ug_pace_0 = {tuple(range(FIRST_STOP))}
             while True:
-                for _ug_turn_0 in {tuple(range(LOOP_PERIOD))}:
+                for _ug_pace_turn in _ug_pace_0:
                     if not a[0] == 0:
                         break
                     a[1] = 2
                 else:
-                    yield {REQUEST_FUNCTION}('while', None, 11)
+                    _ug_pace_0 = (yield {REQUEST_FUNCTION}('while', None, 11))
                     continue
                 break
     """)
 
 
 def run(text, *args):
-    """Number of stops, and result, of the function ``text`` once rewritten."""
+    """Number of stops, and result, of the function ``text`` once rewritten, with stops
+    ``PERIOD`` turns apart after the first one."""
     namespace = {REQUEST_FUNCTION: lambda *request: request}
     exec(rewritten(text), namespace)
-    generator, stops = namespace["k"](*args), 0
+    generator, stops, turns = namespace["k"](*args), 0, None
     while True:
         try:
-            next(generator)
+            generator.send(turns)
         except StopIteration as end:
             return stops, end.value
-        stops += 1
+        stops, turns = stops + 1, tuple(range(PERIOD))
 
 
-@pytest.mark.parametrize("turns", [0, 1, LOOP_PERIOD - 1, LOOP_PERIOD, 2 * LOOP_PERIOD + 1])
-def test_a_rewritten_loop_makes_the_same_turns(turns):
+@pytest.mark.parametrize("turns, stops", [
+    (0, 0), (1, 0), (FIRST_STOP - 1, 0), (FIRST_STOP, 1), (FIRST_STOP + PERIOD - 1, 1),
+    (FIRST_STOP + PERIOD, 2), (FIRST_STOP + 3 * PERIOD + 1, 4),
+])
+def test_a_rewritten_loop_makes_the_same_turns(turns, stops):
     assert run("""
         def k(n):
             i = 0
             while i < n:
                 i += 1
             return i
-    """, turns) == (turns // LOOP_PERIOD, turns)
+    """, turns) == (stops, turns)
 
 
 def test_a_rewritten_loop_keeps_its_break_and_its_continue():
@@ -91,7 +100,7 @@ def test_a_rewritten_loop_keeps_its_break_and_its_continue():
                     continue
                 odd += 1
             return i, odd
-    """, 2 * LOOP_PERIOD + 10) == (2, (2 * LOOP_PERIOD + 10, LOOP_PERIOD + 5))
+    """, FIRST_STOP + PERIOD + 2) == (2, (FIRST_STOP + PERIOD + 2, (FIRST_STOP + PERIOD) // 2 + 1))
 
 
 def test_a_rewritten_loop_does_not_use_the_names_of_the_kernel():
@@ -149,17 +158,16 @@ def test_each_loop_has_its_own_variables():
             while a[1]:
                 pass
     """)
-    assert [text.count(f"for _ug_turn_{n} in (") for n in range(4)] == [1, 1, 0, 1]
+    assert [text.count(f"in _ug_pace_{n}:") for n in range(4)] == [1, 1, 0, 1]
     assert text.count("_ug_turn_2 = 0\n") == 1
 
 
 def test_the_added_statements_have_the_line_of_their_loop():
     tree = ast.parse("def k(a):\n    a[0] = 1\n    while a[0]:\n        pass").body[0]
-    loop = LoopRewriter(source()).visit(tree).body[1]
-    assert {node.lineno for node in ast.walk(loop) if hasattr(node, "lineno")} == {3, 4}
+    first_turns, loop = LoopRewriter(source()).visit(tree).body[1:]
     assert [node.lineno for node in ast.walk(loop) if isinstance(node, ast.Pass)] == [4]
-    assert {node.lineno for node in ast.walk(loop) if isinstance(node, ast.stmt)
-            and not isinstance(node, ast.Pass)} == {3}
+    assert {node.lineno for added in (first_turns, loop) for node in ast.walk(added)
+            if hasattr(node, "lineno") and not isinstance(node, ast.Pass)} == {3}
 
 
 @pytest.mark.parametrize("statement", [
