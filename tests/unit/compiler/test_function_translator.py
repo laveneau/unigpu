@@ -84,6 +84,14 @@ def test_the_body_is_translated_once_per_pass_until_the_types_are_fixed(translat
     translators.return_value.body.assert_called_with(BODY)
 
 
+def test_an_inference_that_does_not_converge_is_an_error(translators):
+    ctx = context(passes=module.MAX_PASSES + 1)
+    with pytest.raises(TranslationError, match="type inference does not converge"):
+        FunctionTranslator(spec(ARRAY, INT32), ctx, translators).translate()
+    assert ctx.start_pass.call_count == module.MAX_PASSES
+    ctx.error.assert_called_once_with("type inference does not converge", ctx.source.tree)
+
+
 @pytest.mark.parametrize("role", list(FunctionRole))
 def test_the_code_of_the_last_pass_is_that_of_the_role(collaborators, translators, role):
     ctx = context()

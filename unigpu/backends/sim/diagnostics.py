@@ -10,7 +10,7 @@ def annotate(error: BaseException, note: str) -> None:
     """Add a note to an exception (``add_note`` only exists from Python 3.11)."""
     if hasattr(error, "add_note"):
         error.add_note(note)
-    else:  # pragma: no cover - Python < 3.11
+    else:  # Python < 3.11
         error.__notes__ = [*getattr(error, "__notes__", []), note]
 
 

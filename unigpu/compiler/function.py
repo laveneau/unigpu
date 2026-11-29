@@ -115,7 +115,7 @@ class FunctionTranslator(FunctionTranslation):
                 return self._result()
         # Safeguard: types can only widen, so the loop always converges.
         raise self.ctx.error("type inference does not converge",
-                             self.ctx.source.tree)  # pragma: no cover
+                             self.ctx.source.tree)
 
     def _check_parameter_types(self) -> None:
         source = self.ctx.source
