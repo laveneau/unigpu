@@ -6,6 +6,7 @@ import ast
 from unigpu.compiler.context import FunctionContext, PassState
 from unigpu.compiler.dialects.atomics import AtomicSyntax
 from unigpu.compiler.dialects.base import Dialect
+from unigpu.compiler.dialects.warps import WarpSyntax
 from unigpu.compiler.intrinsics.registry import CallSite
 from unigpu.compiler.naming import UniqueNames
 from unigpu.compiler.translators import Expressions
@@ -17,7 +18,8 @@ from ..value_doubles import FLOAT64
 
 def dialect():
     """Dialect spelling its literals ``value:type`` and its casts ``(type)code``."""
-    spelling = mock_of(Dialect, atomics=mock_of(AtomicSyntax), supports_printf=True)
+    spelling = mock_of(Dialect, atomics=mock_of(AtomicSyntax), warps=mock_of(WarpSyntax),
+                       supports_printf=True)
     spelling.literal.side_effect = lambda value, ty: f"{value}:{ty}"
     spelling.cast.side_effect = lambda code, ty: f"({ty}){code}"
     return spelling

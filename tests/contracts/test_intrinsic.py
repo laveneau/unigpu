@@ -12,7 +12,7 @@ from unigpu.compiler import translate
 from unigpu.compiler import types as T
 from unigpu.compiler.dialects import MetalDialect, OpenCLDialect
 from unigpu.compiler.intrinsics import (Intrinsic, IntrinsicRegistry, atomics, builtins,
-                                        indexing, mathlib, memory, sync)
+                                        indexing, mathlib, memory, sync, warps)
 from unigpu.errors import TranslationError
 
 
@@ -43,7 +43,7 @@ class Recording(IntrinsicRegistry):
 
 def registered():
     recording = Recording()
-    for module in (indexing, sync, memory, atomics, mathlib, builtins):
+    for module in (indexing, sync, warps, memory, atomics, mathlib, builtins):
         module.register(recording)
     return recording.calls
 

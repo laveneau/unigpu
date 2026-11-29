@@ -1,16 +1,17 @@
 """Primitives recognized by the translator.
 
 :func:`default_registry` builds the complete registry; each module
-(``indexing``, ``sync``, ``memory``, ``atomics``, ``mathlib``, ``builtins``)
+(``indexing``, ``sync``, ``warps``, ``memory``, ``atomics``, ``mathlib``, ``builtins``)
 registers its own translators.
 """
 
 from functools import cache
 
-from . import atomics, builtins, indexing, mathlib, memory, sync
-from .registry import AttributeIntrinsic, CallSite, Intrinsic, IntrinsicRegistry, IntrinsicTable
+from . import atomics, builtins, indexing, mathlib, memory, sync, warps
+from .registry import (AttributeIntrinsic, CallSite, Intrinsic, IntrinsicRegistry,
+                       IntrinsicTable, ValueIntrinsic)
 
-_MODULES = (indexing, sync, memory, atomics, mathlib, builtins)
+_MODULES = (indexing, sync, warps, memory, atomics, mathlib, builtins)
 
 
 @cache
@@ -23,4 +24,4 @@ def default_registry() -> IntrinsicRegistry:
 
 
 __all__ = ["AttributeIntrinsic", "CallSite", "Intrinsic", "IntrinsicRegistry",
-           "default_registry"]
+           "ValueIntrinsic", "default_registry"]
