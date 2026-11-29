@@ -167,12 +167,14 @@ class DeferredInteger(DeferredArithmetic):
     """Integer given by ``read`` each time it is used.
 
     :param name: name of the primitive, to show it without reading it.
-    :param read: gives the value for the current thread.
+    :param read: gives the value for the current thread; its documentation is that of
+        the integer.
     """
 
     def __init__(self, name: str, read: IntegerReader):
         self._name = name
         self._read = read
+        self.__doc__ = read.__doc__
 
     def __repr__(self) -> str:
         return f"unigpu.{self._name}"

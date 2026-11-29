@@ -16,7 +16,10 @@ from pathlib import Path
 
 import pytest
 
+import unigpu
+from docs.generate_api import document
 from docs.site_hooks import archive
+from unigpu import lang
 
 ROOT = Path(__file__).resolve().parents[2]
 DOCUMENTS = sorted([ROOT / "README.md", ROOT / "INSTALL.md", *(ROOT / "docs").rglob("*.md")])
@@ -96,6 +99,20 @@ def test_links_lead_to_existing_files_and_sections(document):
         if anchor and destination.suffix == ".md":
             anchors = {github_anchor(h) for h in HEADING.findall(text_of(destination))}
             assert anchor in anchors, f"{target}: no such section in {destination.name}"
+
+
+@pytest.mark.parametrize("name", lang.PRIMITIVE_NAMES)
+def test_every_primitive_is_exported_and_documented(name):
+    assert name in unigpu.__all__ and getattr(unigpu, name) is getattr(lang, name)
+    reference = (ROOT / "docs" / "api.md").read_text(encoding="utf-8")
+    assert re.search(rf"^### `{name}\b", reference, re.MULTILINE)
+
+
+@pytest.mark.parametrize("name, text", [
+    ("warpsize", "depends on the device"), ("laneid", "Index of the thread in its warp")])
+def test_the_integers_are_described_by_what_they_read(name, text):
+    (title, description) = document(name, getattr(lang, name))
+    assert title == f"### `{name}`\n" and text in description
 
 
 def test_the_links_by_address_are_checked_too():

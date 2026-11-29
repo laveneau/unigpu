@@ -4,6 +4,7 @@
 """
 
 import inspect
+import numbers
 import sys
 from abc import ABC
 from pathlib import Path
@@ -15,8 +16,8 @@ import unigpu
 SECTIONS = {
     "Kernel language (to use inside a kernel)": [
         "threadIdx", "blockIdx", "blockDim", "gridDim", "grid", "gridsize", "syncthreads",
-        "syncthreads_count", "syncthreads_and", "syncthreads_or", "shared", "local", "const",
-        "atomic"],
+        "syncthreads_count", "syncthreads_and", "syncthreads_or", "syncwarp", "warpsize",
+        "laneid", "shared", "local", "const", "atomic"],
     "Compilation": ["jit", "Kernel", "ConfiguredKernel", "DeviceFunction", "translate"],
     "Memory": ["to_device", "device_array", "device_array_like", "DeviceArray",
                "synchronize"],
@@ -96,6 +97,9 @@ def document(name: str, obj) -> list:
         lines.append("")
     elif callable(obj):
         lines.append(f"### `{signature(name, obj)}`\n")
+        lines.append(summary(obj) + "\n")
+    elif isinstance(obj, numbers.Integral):  # its members are those of any integer
+        lines.append(f"### `{name}`\n")
         lines.append(summary(obj) + "\n")
     else:
         lines.append(f"### `{name}`\n")

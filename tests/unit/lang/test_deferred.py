@@ -39,6 +39,11 @@ def test_is_an_integer_of_the_language():
     assert realizes(DeferredInteger, numbers.Integral)
 
 
+def test_is_documented_by_its_reader(read, deferred):
+    assert deferred.__doc__ is read.__doc__
+    read.assert_not_called()
+
+
 def test_is_read_at_each_use_only(read, deferred):
     read.assert_not_called()
     assert deferred == 5

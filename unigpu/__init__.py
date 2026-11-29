@@ -47,8 +47,9 @@ from .errors import (
 )
 from .lang import (
     atomic, blockDim, blockIdx, boolean, const, float16, float32, float64, grid, gridDim,
-    gridsize, int8, int16, int32, int64, local, shared, syncthreads, syncthreads_and,
-    syncthreads_count, syncthreads_or, threadIdx, uint8, uint16, uint32, uint64,
+    gridsize, int8, int16, int32, int64, laneid, local, shared, syncthreads, syncthreads_and,
+    syncthreads_count, syncthreads_or, syncwarp, threadIdx, uint8, uint16, uint32, uint64,
+    warpsize,
 )
 
 from ._version import __version__ as __version__  # re-exported (source: _version.py)
@@ -56,7 +57,8 @@ from ._version import __version__ as __version__  # re-exported (source: _versio
 __all__ = [
     # kernel language
     "threadIdx", "blockIdx", "blockDim", "gridDim", "grid", "gridsize", "syncthreads",
-    "syncthreads_count", "syncthreads_and", "syncthreads_or", "shared", "local", "const",
+    "syncthreads_count", "syncthreads_and", "syncthreads_or", "syncwarp", "warpsize", "laneid",
+    "shared", "local", "const",
     "atomic", "float16", "float32", "float64", "int8", "int16", "int32", "int64", "uint8",
     "uint16", "uint32", "uint64", "boolean",
     # compilation

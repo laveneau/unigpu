@@ -61,6 +61,21 @@ Barrier that returns 1 if the (integer) predicate is non-zero for every thread.
 
 Barrier that returns 1 if the (integer) predicate is non-zero for at least one thread.
 
+### `syncwarp()`
+
+Barrier: each thread waits until every thread of its **warp** reaches it.
+
+The other warps do not need to reach it. Their size, ``warpsize``, depends on the
+device. On a device without warps, it is an error when the kernel is compiled.
+
+### `warpsize`
+
+Number of threads of a warp, which depends on the device.
+
+### `laneid`
+
+Index of the thread in its warp.
+
 ### `shared`
 
 Group primitives under a name (``shared.array``, ``atomic.add``...).
@@ -336,7 +351,7 @@ The device cannot allocate the array: too large for one buffer, or memory full.
 
 The kernel uses a Python construct that is not supported on GPUs.
 
-* `with_location(location)` — Return the error completed with ``location`` (if it had none).
+* `with_location(location)` — Return the error completed with ``location`` (if it had none, and if ``location`` is known).
 
 ### `CompilationError(message, source=None)`
 
