@@ -83,23 +83,23 @@ class GeneratorThread(CooperativeThread):
 
     def run(self) -> None:
         self.ready = False
-        self.request = self._next_request(self._reply)
-        while self._progresses_in_a_loop():
-            self.request = self._next_request(None)
+        with activated(self.runtime):
+            self.request = self._next_request(self._reply)
+            while self._progresses_in_a_loop():
+                self.request = self._next_request(None)
 
     def _progresses_in_a_loop(self) -> bool:
         return (self.request is not None and self.request.kind == LOOP
                 and not self._watch.stalled(self.state))
 
     def _next_request(self, reply: Optional[int]) -> Optional[BarrierRequest]:
-        with activated(self.runtime):
-            try:
-                return self._generator.send(reply)
-            except StopIteration:
-                return None
-            except Exception as error:
-                annotate(error, describe_thread(self.runtime))
-                raise
+        try:
+            return self._generator.send(reply)
+        except StopIteration:
+            return None
+        except Exception as error:
+            annotate(error, describe_thread(self.runtime))
+            raise
 
     def state(self) -> Hashable:
         return tuple((called.gi_code, called.gi_frame.f_lasti,
