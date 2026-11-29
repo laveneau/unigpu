@@ -7,13 +7,14 @@ import pytest
 
 from unigpu.compiler.dialects import DIALECTS, MetalDialect, OpenCLDialect, spelling
 from unigpu.compiler.dialects.base import Dialect
-from unigpu.compiler.dialects.opencl import OpenCLAtomics
+from unigpu.compiler.dialects.opencl import OpenCLAtomics, OpenCLWarps
+from unigpu.compiler.dialects.warps import WarpSyntax
 from unigpu.compiler.interface import SlotKind
 from unigpu.compiler.types import MemorySpace
 from unigpu.errors import TranslationError
 from unigpu.lang.runtime import Geometry
 
-from ...mocks import realizes
+from ...mocks import mock_of, realizes
 from ..value_doubles import BOOL, FLOAT32, FLOAT64, INT32, INT64, UINT16, array_type
 from .dialect_doubles import parameter, patch_dialects
 
@@ -58,6 +59,21 @@ def test_the_header_enables_the_extensions_of_the_features(ocl):
     assert "cl_khr_fp64" in ocl.header(frozenset({"float64"}))
     assert "cl_khr_fp16" in ocl.header(frozenset({"float16"}))
     assert "pragma" not in ocl.header(frozenset())
+
+
+def test_the_warps_are_those_of_the_language_unless_the_device_gives_its_own(ocl):
+    assert isinstance(OpenCLDialect.warps, OpenCLWarps) and ocl.warps is OpenCLDialect.warps
+    warps = mock_of(WarpSyntax)
+    assert OpenCLDialect(FLOAT64, warps=warps).warps is warps
+
+
+def test_the_header_of_a_program_that_uses_warps_is_completed_by_them(monkeypatch):
+    patch_dialects(monkeypatch)
+    warps = mock_of(WarpSyntax)
+    warps.header.return_value = ["#pragma subgroups"]
+    dialect = OpenCLDialect(FLOAT64, warps=warps)
+    assert dialect.header(frozenset({"warps"})).endswith("\n#pragma subgroups\n")
+    assert "#pragma subgroups" not in dialect.header(frozenset())
 
 
 PARAMS = [

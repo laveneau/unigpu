@@ -18,6 +18,7 @@ from ..interface import (DriverSlot, KernelInterface, KernelParameter, Parameter
 from .atomics import AtomicSyntax
 from .spelling import TypeSpelling
 from .threads import ThreadSyntax
+from .warps import WarpSyntax
 
 
 class Dialect(TypeSpelling, ThreadSyntax):
@@ -30,6 +31,8 @@ class Dialect(TypeSpelling, ThreadSyntax):
     supports_printf = True
     #: Atomic operations of the language.
     atomics: ClassVar[AtomicSyntax]
+    #: Warps of the language, or of the device.
+    warps: WarpSyntax
     #: Type of a Python float.
     default_float: T.ScalarType
 
@@ -44,7 +47,8 @@ class Dialect(TypeSpelling, ThreadSyntax):
     # -- program structure --------------------------------------------------------------
     @abstractmethod
     def header(self, features: FrozenSet[str]) -> str:
-        """Header of the program (``features`` ⊂ {'float64', 'float16'})."""
+        """Header of the program (``features`` ⊂ {'float64', 'float16',
+        'warps'})."""
 
     @abstractmethod
     def kernel_signature(self, name: str, declarations: Sequence[str]) -> str:

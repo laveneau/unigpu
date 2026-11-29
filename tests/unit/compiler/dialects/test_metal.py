@@ -5,7 +5,7 @@ import pytest
 
 from unigpu.compiler.dialects import MetalDialect
 from unigpu.compiler.dialects.base import Dialect
-from unigpu.compiler.dialects.metal import MetalAtomics
+from unigpu.compiler.dialects.metal import MetalAtomics, MetalWarps
 from unigpu.compiler.interface import SlotKind
 from unigpu.compiler.types import MemorySpace
 from unigpu.errors import TranslationError
@@ -22,9 +22,10 @@ def mtl(monkeypatch):
     return MetalDialect(FLOAT32)
 
 
-def test_it_is_a_dialect_with_the_atomics_of_metal():
+def test_it_is_a_dialect_with_the_atomics_and_the_warps_of_metal():
     assert realizes(MetalDialect, Dialect)
     assert isinstance(MetalDialect.atomics, MetalAtomics)
+    assert isinstance(MetalDialect.warps, MetalWarps)
 
 
 def test_metal_has_no_double_precision(mtl):

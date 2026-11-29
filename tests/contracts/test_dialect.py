@@ -9,6 +9,7 @@ from unigpu.compiler import types as T
 from unigpu.compiler.dialects import Dialect, MetalDialect, OpenCLDialect
 from unigpu.compiler.dialects.atomics import AtomicTarget
 from unigpu.compiler.dialects.names import DYNAMIC_SHARED, SYNC_COUNT_HELPER, SYNC_COUNTER
+from unigpu.compiler.dialects.warps import WarpSyntax
 from unigpu.compiler.interface import KernelParameter, SlotKind
 from unigpu.errors import TranslationError
 from unigpu.lang import Geometry
@@ -169,6 +170,24 @@ class DialectContract:
         assert SYNC_COUNT_HELPER in dialect.syncthreads_count_helper()
         assert dialect.syncthreads_count_call("p").startswith(f"{SYNC_COUNT_HELPER}(")
 
+    def test_a_warp_has_a_barrier_a_size_and_a_lane_index(self, dialect):
+        assert realizes(type(dialect.warps), WarpSyntax)
+        codes = [dialect.warps.barrier(), dialect.warps.size(), dialect.warps.lane()]
+        assert all(codes) and len(set(codes)) == 3
+        assert all(code.count("(") == code.count(")") for code in codes)
+
+    def test_the_device_functions_are_passed_the_warp_they_declare(self, dialect):
+        declared = dialect.warps.device_parameters()
+        passed = dialect.warps.device_arguments()
+        assert len(declared) == len(passed) == len(dialect.warps.kernel_parameters())
+        assert all(declaration.endswith(f" {name}")
+                   for declaration, name in zip(declared, passed))
+
+    def test_the_header_of_a_program_that_uses_warps_is_c_code(self, dialect):
+        header = dialect.header(frozenset({"warps"}))
+        assert all(line in header for line in dialect.warps.header())
+        assert all(isinstance(option, str) for option in dialect.warps.build_options())
+
     def test_printf_prints_its_format_and_its_arguments_if_the_language_has_it(self, dialect):
         if not dialect.supports_printf:
             with pytest.raises(TranslationError, match="print"):
@@ -195,6 +214,10 @@ class DialectContract:
 
 class TestOpenCLDialect(DialectContract):
     realization = OpenCLDialect
+
+    def test_its_warps_are_by_default_the_subgroups_of_opencl_3(self, dialect):
+        assert dialect.warps.build_options() == ("-cl-std=CL3.0",)
+        assert dialect.warps.header() == []
 
 
 class TestMetalDialect(DialectContract):
