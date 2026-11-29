@@ -2,8 +2,8 @@
 
 It runs kernels in pure Python. It is slow, but the whole programming model
 is respected: grid, blocks, barriers, shared memory, atomics. On top of that,
-the simulator helps learning: it detects out-of-bounds accesses, and
-``print()`` and ``breakpoint()`` work inside kernels.
+the simulator helps learning: it detects out-of-bounds accesses, divergent
+barriers and deadlocks, and ``print()`` and ``breakpoint()`` work inside kernels.
 """
 
 from .driver import SimBuffer, SimDriver, SimStream

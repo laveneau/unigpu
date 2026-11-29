@@ -29,7 +29,7 @@ SECTIONS = {
                               "DeviceType"],
     "Errors": ["UnigpuError", "DeviceNotFoundError", "KernelContextError", "LaunchError",
                "DeviceMemoryError", "TranslationError", "CompilationError",
-               "UnigpuPerformanceWarning"],
+               "DivergentBarrierError", "DeadlockError", "UnigpuPerformanceWarning"],
 }
 
 

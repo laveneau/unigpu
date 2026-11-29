@@ -2,11 +2,12 @@
 
 Three strategies to run a block (Strategy pattern):
 
-* :class:`SequentialBlock`: the threads run one after the other. Exact when
-  the kernel contains no barrier, and the fastest;
+* :class:`SequentialBlock`: the threads run one after the other. For the kernels
+  without barriers, and without ``while`` loops whose progress is followed: the
+  fastest;
 * :class:`~unigpu.backends.sim.cooperative_block.CooperativeBlock`: kernel rewritten
   as a generator, the threads advance together from barrier to barrier,
-  without system threads;
+  without system threads. The only one that detects the deadlocks of the loops;
 * :class:`ThreadedBlock`: one Python thread per GPU thread. Fallback when the
   kernel cannot be rewritten (source not found...).
 

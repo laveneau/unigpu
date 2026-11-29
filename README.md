@@ -58,9 +58,9 @@ Chromebook with Linux, iPad). The whole programming model is respected:
 grid, blocks, barriers, shared memory, atomics. Kernels with barriers are
 rewritten as generators: no system thread is needed, so it also runs in
 Python environments based on WebAssembly (Pyodide, JupyterLite). The
-simulator also detects out-of-bounds accesses and divergent barriers, and
-`print()` and `breakpoint()` work inside kernels. It is slow: work on small
-data.
+simulator also detects out-of-bounds accesses, divergent barriers and
+deadlocks, and `print()` and `breakpoint()` work inside kernels. It is slow:
+work on small data.
 
 **Level 1: fast CPU through OpenCL.** No GPU, but real parallelism:
 
@@ -308,10 +308,33 @@ Between two barriers of the block, its warps run one after the other, from the
 first to the last, and `syncwarp()` synchronizes only the threads of one warp.
 If `syncthreads()` is missing, a warp that reads what a later warp should have
 written gets a wrong result, as it can on a GPU. But a warp that reads what an
-earlier warp wrote still gets the right one. For the same reason, a warp must
-not wait in a loop for a later warp: on the simulator, the loop never ends.
-This applies to the kernels rewritten as generators; the others (source not
-found) use system threads, whose order varies.
+earlier warp wrote still gets the right one. This applies to the kernels with
+barriers that are rewritten as generators; the others (source not found) use
+system threads, whose order varies.
+
+**A deadlock raises a `DeadlockError`**: a lock that is never released, a flag
+that nobody sets, a loop whose condition never changes... Each thread that has
+not ended waits at a barrier or turns in a `while` loop, and the simulator has
+proved that they will do so forever: their variables and the memory are back to
+a state that they already had, and the memory has not changed in between. The
+message gives the number of threads that wait at each line. The absence of this
+error does not prove that a kernel never hangs:
+
+* a loop is not detected if its variables never come back to the same values
+  (`tries += 1`), or if the memory keeps changing: it may never end;
+* only the order in which the simulator runs the threads is checked. Threads
+  that take two locks in opposite orders may work there, and hang a GPU;
+* the blocks run one after the other: waiting for a later block is always
+  reported. Never rely on it: a GPU may also run the blocks in this order;
+* the loops of a function are not checked if its source is not found, if it is
+  recursive, or if it contains a lambda, a nested function, a comprehension,
+  `:=`, `with`, `try`, `match`, `global` or `while ... else`, nor if it calls a
+  function that waits in the middle of some expressions (`a[i] + wait(flag)`:
+  call it on its own line).
+
+A kernel that reads something else than its variables and the arrays in such a
+loop (the time, a Python list...) could get this error by mistake: a GPU could
+not run it anyway.
 
 ## Examples
 

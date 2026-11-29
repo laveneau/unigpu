@@ -74,14 +74,30 @@ change follows (interfaces, unit tests, TDD). It is also a guide to
      arguments according to the ABI, then delegates the submission
      (`_enqueue`);
    * **simulator**: `GridExecutor` runs the kernel in Python, block by block.
-     Without barriers, the threads run one after the other. With barriers,
-     the kernel is rewritten as a generator (`sim/cooperative.py`): each
-     `syncthreads()` becomes a `yield`, and the threads advance together from
-     barrier to barrier, without system threads. Between two barriers of the
+     Without barriers nor `while` loops, the threads run one after the other.
+     Otherwise, the kernel is rewritten as a generator (`sim/cooperative.py`):
+     each `syncthreads()` becomes a `yield`, and the threads advance together
+     from barrier to barrier, without system threads. Between two barriers of the
      block, the warps go one after the other, each one past its own
      `syncwarp()`: a `syncwarp()` never hides a missing `syncthreads()` by
-     synchronizing the warps with each other. As a last resort (source not
-     found), one Python thread is created per GPU thread.
+     synchronizing the warps with each other. Without its source, a kernel
+     with barriers runs with one Python thread per GPU thread, and a kernel
+     without barriers runs one thread after the other.
+
+     The `while` loops also stop from time to time (`sim/loops.py`), to detect
+     the **deadlocks**. A thread goes on alone as long as it progresses. If its
+     exact state comes back (position and variables) and the memory has not
+     changed in between, it lets the others run (`sim/cooperative_thread.py`).
+     When only such threads can run, the states of all the waiting threads of
+     the block are compared in the same way (`sim/cooperative_block.py`): if
+     they come back too, nothing can change any more, and `DeadlockError` is
+     raised. `NumberedMemory` (`sim/checked.py`) gives a new number to the
+     memory each time a write changes an element, and `RepeatedState`
+     (`sim/progress.py`) finds the cycles, whatever their length. The proof
+     needs the whole state: `LoopRewriter` keeps in variables what the `for`
+     loops hide, and refuses the functions where Python would hide something
+     else. `ExecutionPlanner` then falls back on `KeptLoops`, which rewrites the
+     barriers only.
 
 ## The translator
 

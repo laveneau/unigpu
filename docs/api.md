@@ -365,6 +365,16 @@ The driver's compiler (OpenCL, Metal) rejected the generated code.
 The generated code, with line numbers, is attached to the message to help diagnose.
 
 
+### `DivergentBarrierError`
+
+The threads of a block wait at different barriers (simulator).
+
+
+### `DeadlockError`
+
+The threads of a block wait forever for a change that cannot happen (simulator).
+
+
 ### `UnigpuPerformanceWarning`
 
 Performance warning (equivalent of ``NumbaPerformanceWarning``).
