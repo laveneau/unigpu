@@ -74,6 +74,7 @@ class SimDriver(Driver[SimBuffer, SimStream, SimEvent]):
         return SimEvent(self, timing)
 
     def launch(self, kernel: KernelSpec, config: LaunchConfig, args: Sequence[Any]) -> None:
+        self.resolve_stream(config.stream)  # refuses the streams of the other drivers
         self._runner.run(kernel.py_func, config, [self._kernel_value(a) for a in args])
 
     def inspect(self, kernel: KernelSpec, args: Sequence[Any]) -> str:

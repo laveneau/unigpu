@@ -10,10 +10,10 @@ from unigpu.backends.sim import driver as module
 from unigpu.backends.sim.driver import SimBuffer, SimDriver, SimStream
 from unigpu.backends.sim.executor import GridExecutor, GridRunner
 from unigpu.core.device import Device
-from unigpu.core.driver import KernelSpec
+from unigpu.core.driver import Driver, KernelSpec
 from unigpu.core.launch import LaunchConfig
 from unigpu.core.memory import DeviceArray
-from unigpu.core.streams import HostTimestampEvent
+from unigpu.core.streams import HostTimestampEvent, Stream
 from unigpu.errors import UnigpuError
 
 from ..mocks import mock_of, patched
@@ -77,7 +77,8 @@ def test_the_runner_gets_checked_views_of_the_arrays_and_the_scalars(driver, run
     buffer.data[:8] = np.arange(2, dtype=np.float32).view(np.uint8)
     array = mock_of(DeviceArray, driver=driver, buffer=buffer, nbytes=8,
                     dtype=np.dtype(np.float32), shape=(2,))
-    kernel, config = mock_of(KernelSpec, py_func=kernel_function), mock_of(LaunchConfig)
+    kernel = mock_of(KernelSpec, py_func=kernel_function)
+    config = mock_of(LaunchConfig, stream=0)
     driver.launch(kernel, config, [array, 3])
     function, given, (checked_view, scalar) = runner.run.call_args.args
     assert function is kernel_function and given is config and scalar == 3
@@ -91,8 +92,16 @@ def test_the_runner_gets_checked_views_of_the_arrays_and_the_scalars(driver, run
 def test_arrays_of_another_driver_are_refused(driver):
     array = mock_of(DeviceArray, driver=SimDriver(mock_of(Device), mock_of(GridRunner)))
     with pytest.raises(UnigpuError, match="allocated on"):
-        driver.launch(mock_of(KernelSpec, py_func=kernel_function), mock_of(LaunchConfig),
-                      [array])
+        driver.launch(mock_of(KernelSpec, py_func=kernel_function),
+                      mock_of(LaunchConfig, stream=0), [array])
+
+
+def test_nothing_runs_on_a_stream_of_another_driver(driver, runner):
+    stream = mock_of(Stream, driver=mock_of(Driver))
+    with pytest.raises(UnigpuError, match="does not belong"):
+        driver.launch(mock_of(KernelSpec, py_func=kernel_function),
+                      mock_of(LaunchConfig, stream=stream), [])
+    runner.run.assert_not_called()
 
 
 def test_inspect_gives_the_python_source(driver):
