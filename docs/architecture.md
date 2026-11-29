@@ -88,10 +88,16 @@ change follows (interfaces, unit tests, TDD). It is also a guide to
      the **deadlocks**. A thread goes on alone as long as it progresses. If its
      exact state comes back (position and variables) and the memory has not
      changed in between, it lets the others run (`sim/cooperative_thread.py`).
-     When only such threads can run, the states of all the waiting threads of
-     the block are compared in the same way (`sim/cooperative_block.py`): if
-     they come back too, nothing can change any more, and `DeadlockError` is
-     raised. `NumberedMemory` (`sim/checked.py`) gives a new number to the
+     If it has not left any barrier in between, it is stuck until the memory
+     changes, and does not run again before (`sim/thread_progress.py`). When
+     only threads that let the others run are left, apart from those that wait
+     at a barrier, `DeadlockError` is raised (`sim/cooperative_block.py`) if
+     they are all stuck, or if the states of all the waiting threads of the
+     block come back in the same way: nothing can change any more. The stops of
+     a loop are close at first, then further apart as long as the memory stays
+     the same (`sim/pace.py`): a deadlock is found quickly, and a long loop
+     slows down less. This pace depends on the turns and on the memory, never on
+     the time: the simulator stays deterministic. `NumberedMemory` (`sim/checked.py`) gives a new number to the
      memory each time a write changes an element, and `RepeatedState`
      (`sim/progress.py`) finds the cycles, whatever their length. The proof
      needs the whole state: `LoopRewriter` keeps in variables what the `for`
