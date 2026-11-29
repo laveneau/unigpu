@@ -1,44 +1,97 @@
-"""Contract of the drivers: what the devices, the arrays, the streams and the events may
-expect of every backend (Liskov substitution), checked on each realization, for the memory and
-the streams. The devices, the libraries of the backends and the translations of the kernels are
-replaced by fakes whose commands complete only when waited for."""
+"""Contract of the drivers: what the devices, the arrays, the streams, the events and the
+kernels may expect of every backend (Liskov substitution), checked on each realization, for the
+memory, the streams and the launches. The devices, the kernels, their translations and the
+libraries of the backends are replaced by mocks and fakes: the commands of the fake queues
+complete only when waited for."""
 
+import sys
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import numpy as np
 import pytest
 
+from unigpu.backends.metal.bridge import ObjCBridge
 from unigpu.backends.metal.driver import MetalDriver
+from unigpu.backends.numba_backend import driver as numba_module
 from unigpu.backends.numba_backend.driver import NumbaDriver
+from unigpu.backends.numba_backend.rebinding import KernelRebinder
 from unigpu.backends.opencl import OpenCLDriver
 from unigpu.backends.sim.driver import SimDriver
-from unigpu.core.driver import Driver
+from unigpu.backends.sim.executor import GridRunner
+from unigpu.backends.translation import CompiledProgram, KernelTranslation
+from unigpu.compiler.interface import ParamSlot, SlotKind, TranslatedProgram
+from unigpu.core.driver import Driver, KernelSpec
+from unigpu.core.launch import LaunchConfig
 from unigpu.core.memory import Buffer
+from unigpu.core.options import JitOptions
 from unigpu.core.streams import Event, Stream
 from unigpu.errors import UnigpuError
 
-from fakes.libraries import Command, FakeNumba, FakeOpenCL, Queue
-from unit.mocks import realizes
+from fakes.libraries import Command, FakeNumba, FakeOpenCL, NumbaDispatcher, Queue
+from unit.mocks import mock_of, patched, realizes
+
+GRID, BLOCK, SHARED = (4, 2, 1), (8, 1, 1), 64
 
 
 def device(**attributes):
-    """Fake device: its key, its name and its allocation check."""
+    """Fake device: its key, its name, its limits and its allocation check."""
     return SimpleNamespace(key="gpu:1", name="gpu", index=0, check_allocation=Mock(),
-                           **attributes)
+                           info=SimpleNamespace(shared_memory_per_block=1024), **attributes)
+
+
+def kernel_function(array, value):
+    """Kernel of the launches."""
+
+
+def kernel():
+    return mock_of(KernelSpec, py_func=kernel_function,
+                   options=mock_of(JitOptions, fastmath=False))
+
+
+def config(stream):
+    return mock_of(LaunchConfig, griddim=GRID, blockdim=BLOCK, stream=stream, sharedmem=SHARED,
+                   threads_per_block=8)
+
+
+def translation():
+    """Mock of the translation of :func:`kernel_function`: built by the driver at each
+    launch; its parameters are an array, an ``int32`` and the dynamic shared memory."""
+    slots = (mock_of(ParamSlot, kind=SlotKind.BUFFER, binding=0, arg_index=0),
+             mock_of(ParamSlot, kind=SlotKind.SCALAR, binding=1, arg_index=1,
+                     dtype=np.dtype(np.int32)),
+             mock_of(ParamSlot, kind=SlotKind.DYNAMIC_SHARED, binding=0))
+    program = mock_of(TranslatedProgram, slots=slots, source="source", kernel_name="kernel")
+    translated = mock_of(KernelTranslation)
+    translated.source.return_value = program.source
+    translated.compiled.side_effect = lambda kernel, args, build: \
+        mock_of(CompiledProgram, program=program, handle=build(program))
+    return translated
 
 
 class DriverContract:
-    """What every driver guarantees; a realization creates drivers and submits commands."""
+    """What every driver guarantees; a realization creates drivers, and tells what their
+    libraries were given."""
 
     realization: type
+    code: str  #: text found in the code of :func:`kernel_function`
 
     def driver(self):
         raise NotImplementedError
 
-    def submitted(self, stream):
-        """A command submitted to ``stream``."""
+    def commands(self, stream):
+        """The commands that the library was given on ``stream``."""
         raise NotImplementedError
+
+    def is_memory_of(self, array, value):
+        """Is ``value``, given to the library, the memory of ``array``?"""
+        raise NotImplementedError
+
+    def launched(self, stream):
+        """The command of a kernel launched on ``stream``."""
+        driver = stream.driver
+        driver.launch(kernel(), config(stream), [driver.device_array(4, np.float32), 5])
+        return self.commands(stream)[-1]
 
     def test_it_is_a_driver(self):
         assert realizes(self.realization, Driver)
@@ -94,56 +147,119 @@ class DriverContract:
     def test_synchronizing_waits_for_the_commands_of_every_stream(self):
         driver = self.driver()
         kept = driver.create_stream()
-        commands = [self.submitted(driver.default_stream), self.submitted(kept),
-                    self.submitted(driver.create_stream())]  # a stream the user dropped
+        commands = [self.launched(driver.default_stream), self.launched(kept),
+                    self.launched(driver.create_stream())]  # a stream the user dropped
         driver.synchronize()
         assert all(command.completed for command in commands)
+
+    def test_a_kernel_is_launched_with_its_configuration_and_its_arguments(self):
+        driver = self.driver()
+        array = driver.device_array(4, np.float32)
+        driver.launch(kernel(), config(0), [array, 5])
+        (command,) = self.commands(driver.default_stream)
+        memory, value = command.values
+        assert (command.griddim, command.blockdim, command.sharedmem) == (GRID, BLOCK, SHARED)
+        assert self.is_memory_of(array, memory) and value == 5
+
+    @pytest.mark.parametrize("value", [0, None])
+    def test_zero_or_none_launches_on_the_default_stream(self, value):
+        driver = self.driver()
+        driver.launch(kernel(), config(value), [driver.device_array(4, np.float32), 5])
+        assert len(self.commands(driver.default_stream)) == 1
+
+    def test_synchronizing_a_stream_waits_for_the_kernels_launched_on_it(self):
+        stream = self.driver().create_stream()
+        command = self.launched(stream)
+        stream.synchronize()
+        assert command.completed
+
+    def test_nothing_is_launched_on_the_streams_of_another_driver(self):
+        driver, foreign = self.driver(), self.driver().create_stream()
+        array = driver.device_array(4, np.float32)
+        with pytest.raises(UnigpuError, match="does not belong"):
+            driver.launch(kernel(), config(foreign), [array, 5])
+        assert not self.commands(driver.default_stream) and not self.commands(foreign)
+
+    def test_inspecting_a_kernel_gives_its_code_without_launching_it(self):
+        driver = self.driver()
+        code = driver.inspect(kernel(), [driver.device_array(4, np.float32), 5])
+        assert isinstance(code, str) and self.code in code
+        assert not self.commands(driver.default_stream)
 
 
 class TestSimDriver(DriverContract):
     realization = SimDriver
+    code = "def kernel_function(array, value):"
 
     def driver(self):
-        return SimDriver(device(), Mock(name="runner"))
+        commands = []
 
-    def submitted(self, stream):
-        return SimpleNamespace(completed=True)
+        def run(function, config, values):
+            commands.append(Command(config.griddim, config.blockdim, config.sharedmem, values))
+            commands[-1].completed = True  # the simulator runs the kernels at once
+
+        runner = mock_of(GridRunner)
+        runner.run.side_effect = run
+        return SimDriver(device(commands=commands), runner)
+
+    def commands(self, stream):
+        return stream.driver.device.commands
+
+    def is_memory_of(self, array, value):
+        return np.shares_memory(value, array.buffer.data)
 
 
-class TestOpenCLDriver(DriverContract):
+class TranslatingDriverContract(DriverContract):
+    """The drivers of the translated backends are given the source and the buffers."""
+
+    code = "source"
+
+    def commands(self, stream):
+        return stream.queue.commands
+
+    def is_memory_of(self, array, value):
+        return value is array.buffer.handle
+
+
+class TestOpenCLDriver(TranslatingDriverContract):
     realization = OpenCLDriver
 
     def driver(self):
-        return OpenCLDriver(device(cl_device="cl-device"), FakeOpenCL, Mock(name="translation"))
-
-    def submitted(self, stream):
-        """As the launches and the copies do: ordered with the default stream, then queued."""
-        stream.driver.order_with_default_stream(stream)
-        return stream.queue.submit()
+        return OpenCLDriver(device(cl_device="cl-device"), FakeOpenCL, translation())
 
 
-class TestMetalDriver(DriverContract):
+class TestMetalDriver(TranslatingDriverContract):
     realization = MetalDriver
 
     def driver(self):
-        mtl_device = SimpleNamespace(newCommandQueue=Queue,
-                                     newBufferWithLength_options_=lambda length, mode: length)
-        return MetalDriver(device(mtl_device=mtl_device), Mock(name="bridge"),
-                           Mock(name="translation"))
-
-    def submitted(self, stream):
-        """As the launches do: ordered with the default stream, then committed."""
-        stream.driver.order_with_default_stream(stream)
-        command = Command()
-        stream.submit(command)
-        return command
+        mtl_device = SimpleNamespace(
+            newCommandQueue=Queue,
+            newBufferWithLength_options_=lambda length, mode: SimpleNamespace(length=length))
+        bridge = mock_of(ObjCBridge)
+        bridge.size.side_effect = lambda *size: size
+        bridge.new_library.return_value = (Mock(name="library"), None)
+        bridge.new_pipeline.return_value = (SimpleNamespace(
+            maxTotalThreadsPerThreadgroup=256, staticThreadgroupMemoryLength=0), None)
+        return MetalDriver(device(mtl_device=mtl_device), bridge, translation())
 
 
 class TestNumbaDriver(DriverContract):
     realization = NumbaDriver
+    code = "ptx"
+
+    @pytest.fixture(autouse=True)
+    def numba(self, monkeypatch):
+        """numba gives the types of the arguments; the kernels are rewritten by a mock."""
+        rebinder = mock_of(KernelRebinder)
+        rebinder.kernel.return_value = NumbaDispatcher()
+        patched(monkeypatch, numba_module, "rebinder_for", return_value=rebinder)
+        monkeypatch.setitem(sys.modules, "numba", SimpleNamespace(typeof=type))
 
     def driver(self):
         return NumbaDriver(device(), FakeNumba())
 
-    def submitted(self, stream):
-        return stream.raw.submit()
+    def commands(self, stream):
+        return stream.raw.commands
+
+    def is_memory_of(self, array, value):
+        return np.shares_memory(value, array.buffer.raw)
