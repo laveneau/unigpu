@@ -12,6 +12,7 @@ from unigpu.backends.sim.cooperative_thread import GeneratorThread
 from unigpu.backends.sim.executor import SequentialBlock, ThreadedBlock
 from unigpu.backends.sim.progress import WatchFactory
 from unigpu.backends.sim.strategy import BlockStrategy
+from unigpu.backends.sim.thread_progress import ProgressFactory
 
 from unit.backends.sim_doubles import (block_state, patched_activation, patched_diagnostics,
                                        thread_runtimes)
@@ -84,7 +85,8 @@ class TestCooperativeBlock(BlockStrategyContract):
     module = cooperative_thread
 
     def strategy(self):
-        return CooperativeBlock(GeneratorThread, function_of(WatchFactory))
+        return CooperativeBlock(GeneratorThread, function_of(ProgressFactory),
+                                function_of(WatchFactory))
 
     def kernel(self, body):
         def generator(*args):

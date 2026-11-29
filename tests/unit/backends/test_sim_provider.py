@@ -5,6 +5,7 @@ mocked)."""
 import pytest
 
 from unigpu.backends.sim import provider
+from unigpu.backends.sim.checked import MemoryState
 from unigpu.backends.sim.cooperative import CooperativeCompiler
 from unigpu.backends.sim.planner import Execution
 from unigpu.backends.sim.provider import SimDevice, SimPlatform, SimProvider
@@ -29,8 +30,14 @@ def test_the_simulator_runs_its_blocks_by_the_strategy_suited_to_them(monkeypatc
         compilers, strategies, provider.uses_barrier)
     assert parts["CooperativeCompiler"].call_args_list == [
         ((provider.LoopRewriter,),), ((provider.KeptLoops,),)]
-    parts["CooperativeBlock"].assert_called_once_with(provider.GeneratorThread,
-                                                      provider.RepeatedState)
+    parts["CooperativeBlock"].assert_called_once_with(
+        provider.GeneratorThread, provider.thread_progress, provider.RepeatedState)
+
+
+def test_the_progress_of_a_thread_watches_the_states_that_come_back(monkeypatch):
+    progress, memory = patched(monkeypatch, provider, "LoopsProgress"), mock_of(MemoryState)
+    assert provider.thread_progress(memory) is progress.return_value
+    progress.assert_called_once_with(memory, provider.RepeatedState)
 
 
 def test_the_grid_executor_follows_the_planner(monkeypatch):

@@ -1,6 +1,6 @@
 """Threads of a block advancing together, from barrier to barrier (unit: the block, the
-runtimes, the threads, the watches, the requests of the barriers and the diagnostics are mocked;
-the kernels are generators written by hand)."""
+runtimes, the threads, their progress, the watches, the requests of the barriers and the
+diagnostics are mocked; the kernels are generators written by hand)."""
 
 import pytest
 
@@ -11,6 +11,7 @@ from unigpu.backends.sim.cooperative_block import CooperativeBlock
 from unigpu.backends.sim.cooperative_thread import ThreadFactory
 from unigpu.backends.sim.progress import ProgressWatch, WatchFactory
 from unigpu.backends.sim.strategy import BlockStrategy
+from unigpu.backends.sim.thread_progress import ProgressFactory, ThreadProgress
 from unigpu.errors import DeadlockError, DivergentBarrierError
 
 from ..mocks import function_of, mock_of
@@ -31,8 +32,19 @@ def activation():
 @pytest.fixture
 def threads(activation):
     factory = function_of(ThreadFactory)
-    factory.side_effect = lambda runtime, generator, watch: cooperative_thread(
-        activation, runtime, generator)
+    factory.made = []
+
+    def make(runtime, generator, progress):
+        factory.made.append(cooperative_thread(activation, runtime, generator))
+        return factory.made[-1]
+    factory.side_effect = make
+    return factory
+
+
+@pytest.fixture
+def progresses():
+    factory = function_of(ProgressFactory)
+    factory.side_effect = lambda memory: mock_of(ThreadProgress)
     return factory
 
 
@@ -52,8 +64,8 @@ def watches():
 
 
 @pytest.fixture
-def block(threads, watches):
-    return CooperativeBlock(threads, watches)
+def block(threads, progresses, watches):
+    return CooperativeBlock(threads, progresses, watches)
 
 
 def request(kind="syncthreads", contribution=0, line=1, reply=None):
@@ -216,15 +228,17 @@ def test_a_warp_barrier_does_not_meet_a_block_barrier(block, warps, activation):
         block.run(kernel, (), warps)
 
 
-def test_each_thread_has_its_own_watch_of_the_memory(block, runtimes, threads, watches):
+def test_each_thread_has_its_own_progress(block, runtimes, threads, progresses, watches):
     def kernel():
         yield request()
 
     block.run(kernel, (), runtimes)
     given = [call.args[2] for call in threads.call_args_list]
     assert [call.args[0] for call in threads.call_args_list] == runtimes
-    assert len({id(watch) for watch in given}) == 3
-    assert all(call.args == (runtimes[0].block.memory,) for call in watches.call_args_list)
+    assert len({id(progress) for progress in given}) == 3
+    memory = runtimes[0].block.memory
+    assert [call.args for call in progresses.call_args_list] == [(memory,)] * 3
+    watches.assert_called_once_with(memory)
 
 
 def waiting_for(flag, log, activation):
@@ -307,6 +321,41 @@ def test_threads_that_can_no_longer_progress_are_in_a_deadlock(block, runtimes, 
         stalling_block(block, watches, after=2).run(kernel, (), runtimes)
     assert turns == [1, 1, 1]
     annotate.assert_called_once_with(raised.value, "thread 1")
+
+
+def test_threads_that_are_all_stuck_are_in_a_deadlock_at_once(
+        block, runtimes, activation, threads, watches, monkeypatch):
+    annotate, turns = patched_diagnostics(monkeypatch, cooperative_block), []
+
+    def kernel():
+        while activation.rank() > 0:
+            turns.append(activation.rank())
+            threads.made[activation.rank()].stuck = True
+            yield request(LOOP, line=5)
+        yield request(line=9)
+
+    with pytest.raises(DeadlockError, match=r"2 threads at line 5 \(while\), "
+                                            r"1 thread at line 9 \(syncthreads\)") as raised:
+        block.run(kernel, (), runtimes)
+    assert turns == [1, 2] and not any(watch.stalled.called for watch in watches.made)
+    annotate.assert_called_once_with(raised.value, "thread 1")
+
+
+def test_a_stuck_thread_does_not_run_while_another_one_may_progress(
+        block, runtimes, activation, threads):
+    turns = []
+
+    def kernel():
+        rank = activation.rank()
+        for turn in range(3 if rank == 1 else 1):
+            turns.append((rank, turn))
+            threads.made[rank].stuck = rank == 0
+            yield request(LOOP)
+        threads.made[0].stuck = False  # the memory changes
+        turns.append((rank, "end"))
+
+    block.run(kernel, (), runtimes)
+    assert turns == [(0, 0), (1, 0), (2, 0), (1, 1), (2, "end"), (0, "end"), (1, 2), (1, "end")]
 
 
 def test_the_state_of_the_block_is_that_of_its_threads(block, runtimes, activation, watches,

@@ -59,7 +59,8 @@ def patched_activation(monkeypatch, module):
 def cooperative_thread(activation, runtime, generator):
     """Mock of a thread that runs ``generator`` up to each of its stops, as the active one of
     ``activation``. Its state is the request of its stop."""
-    thread = mock_of(CooperativeThread, runtime=runtime, request=None, ready=True)
+    thread = mock_of(CooperativeThread, runtime=runtime, request=None, ready=True,
+                     stuck=False)
     thread.state.side_effect = lambda: thread.request
     thread.reply = None
 

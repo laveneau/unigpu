@@ -1,6 +1,6 @@
 """Thread of a block that runs from one stop to the next (unit: the block, the runtime, its
-activation, the requests, the watch, the arrays, the dimensions and the diagnostics are mocked;
-the kernels are generators written by hand)."""
+activation, the requests, the progress, the arrays, the dimensions and the diagnostics are
+mocked; the kernels are generators written by hand)."""
 
 import math
 
@@ -12,7 +12,7 @@ from unigpu.backends.sim.barrier import BlockBarrier
 from unigpu.backends.sim.barrier_requests import LOOP, BarrierRequest
 from unigpu.backends.sim.checked import CheckedArray
 from unigpu.backends.sim.cooperative_thread import CooperativeThread, GeneratorThread
-from unigpu.backends.sim.progress import ProgressWatch
+from unigpu.backends.sim.thread_progress import ThreadProgress
 
 from ..dims_doubles import dims
 from ..mocks import mock_of
@@ -30,22 +30,22 @@ def runtime():
 
 
 @pytest.fixture
-def watch():
-    return mock_of(ProgressWatch)
+def progress():
+    return mock_of(ThreadProgress)
 
 
 def barrier():
     return mock_of(BarrierRequest, kind="syncthreads")
 
 
-def loop():
-    return mock_of(BarrierRequest, kind=LOOP)
+def loop(line=7):
+    return mock_of(BarrierRequest, kind=LOOP, line=line)
 
 
 @pytest.fixture
-def thread_of(runtime, watch, activation):
+def thread_of(runtime, progress, activation):
     """Makes the thread that runs a generator."""
-    return lambda generator: GeneratorThread(runtime, generator, watch)
+    return lambda generator: GeneratorThread(runtime, generator, progress)
 
 
 def test_a_generator_thread_is_a_cooperative_thread():
@@ -83,9 +83,9 @@ def test_a_resumed_thread_gets_the_reply_of_its_barrier_once(thread_of):
     assert replies == [5, None] and thread.request is None and not thread.ready
 
 
-def test_a_thread_goes_on_in_its_loop_until_it_stalls(thread_of, watch):
+def test_a_thread_goes_on_in_its_loop_until_it_stalls(thread_of, progress):
     stops, replies = [loop() for _ in range(4)], []
-    watch.stalled.side_effect = [False, False, True]
+    progress.stalled.side_effect = [False, False, True]
 
     def kernel():
         yield barrier()
@@ -94,15 +94,37 @@ def test_a_thread_goes_on_in_its_loop_until_it_stalls(thread_of, watch):
 
     thread = thread_of(kernel())
     thread.run()
-    watch.stalled.assert_not_called()
+    progress.stalled.assert_not_called()
     thread.resume(5)
     thread.run()
     assert thread.request is stops[2] and replies == [None, None] and not thread.ready
-    watch.stalled.assert_called_with(thread.state)
+    progress.stalled.assert_called_with(7, thread.state)
 
 
-def test_a_thread_that_leaves_its_loop_goes_on_to_its_next_barrier(thread_of, watch):
-    watch.stalled.return_value = False
+def test_the_progress_knows_when_the_thread_leaves_a_barrier(thread_of, progress):
+    progress.stalled.return_value = True
+
+    def kernel():
+        yield barrier()
+        yield loop()
+        yield barrier()
+
+    thread, left = thread_of(kernel()), []
+    for _ in range(4):
+        progress.leave_barrier.reset_mock()
+        thread.run()
+        left.append(progress.leave_barrier.called)
+    assert left == [False, True, False, True]
+
+
+@pytest.mark.parametrize("stuck", [True, False])
+def test_a_thread_is_stuck_as_its_progress_tells(thread_of, progress, stuck):
+    progress.stuck = stuck
+    assert thread_of(iter(())).stuck is stuck
+
+
+def test_a_thread_that_leaves_its_loop_goes_on_to_its_next_barrier(thread_of, progress):
+    progress.stalled.return_value = False
     stop = barrier()
 
     def kernel():
@@ -112,7 +134,7 @@ def test_a_thread_that_leaves_its_loop_goes_on_to_its_next_barrier(thread_of, wa
     thread = thread_of(kernel())
     thread.run()
     assert thread.request is stop
-    watch.stalled.assert_called_once_with(thread.state)
+    progress.stalled.assert_called_once_with(7, thread.state)
 
 
 def test_an_error_tells_the_thread_that_raised_it(thread_of, monkeypatch):

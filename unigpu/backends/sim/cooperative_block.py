@@ -6,9 +6,9 @@ before the next one moves. If they advanced together, a ``syncwarp()`` would als
 synchronize the warps with each other, and hide a missing ``syncthreads()``.
 
 A thread that turns in a loop without any progress lets the others run: they may
-change what it waits for. When only such threads can run, and the state of the
-whole block comes back while the memory has not changed, nothing will ever change:
-this is a **deadlock**.
+change what it waits for. When only such threads can run, nothing will ever change
+if each one is stuck until the memory changes, or if the state of the whole block
+comes back while the memory has not changed: this is a **deadlock**.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ from .diagnostics import annotate, describe_thread
 from .progress import ProgressWatch, WatchFactory
 from .runtime import ThreadRuntime
 from .strategy import BlockStrategy
+from .thread_progress import ProgressFactory
 
 
 class CooperativeBlock(BlockStrategy):
@@ -31,17 +32,20 @@ class CooperativeBlock(BlockStrategy):
     one warp after the other.
 
     :param threads: makes each thread of a block.
-    :param watches: makes the watch of each thread, and that of the block.
+    :param progresses: makes the progress of each thread.
+    :param watches: makes the watch of the block.
     """
 
-    def __init__(self, threads: ThreadFactory, watches: WatchFactory):
+    def __init__(self, threads: ThreadFactory, progresses: ProgressFactory,
+                 watches: WatchFactory):
         self._threads = threads
+        self._progresses = progresses
         self._watches = watches
 
     def run(self, kernel: Callable[..., Any], args: Sequence[Any],
             runtimes: Sequence[ThreadRuntime]) -> None:
         """Run the generator version ``kernel`` for each thread of the block."""
-        threads = [self._threads(runtime, kernel(*args), self._watches(runtime.block.memory))
+        threads = [self._threads(runtime, kernel(*args), self._progresses(runtime.block.memory))
                    for runtime in runtimes]
         if threads:
             _run_to_the_end(threads, self._watches(threads[0].runtime.block.memory))
@@ -54,8 +58,8 @@ def _run_to_the_end(threads: Sequence[CooperativeThread], watch: ProgressWatch) 
     while waiting:
         looping = [thread for thread in waiting if _kinds([thread]) == {LOOP}]
         if looping:
-            _check_progress(waiting, looping[0], watch)
-            _resume(looping)
+            _check_progress(waiting, looping, watch)
+            _resume([thread for thread in looping if not thread.stuck])
         else:
             _release_block(waiting, len(threads))
         waiting = _run_warps(warps)
@@ -131,13 +135,14 @@ def _check_convergence(requests: Sequence[BarrierRequest], group: str) -> None:
             f"result: each barrier must be reached by every thread of the {group}.")
 
 
-def _check_progress(waiting: Sequence[CooperativeThread], looping: CooperativeThread,
-                    watch: ProgressWatch) -> None:
+def _check_progress(waiting: Sequence[CooperativeThread],
+                    looping: Sequence[CooperativeThread], watch: ProgressWatch) -> None:
     """:raises DeadlockError: if the ``waiting`` threads of the block can no longer progress;
-        its note designates ``looping``, the first one that turns in a loop."""
-    if watch.stalled(lambda: tuple(thread.state() for thread in waiting)):
+        its note designates the first of the ``looping`` ones, that turn in a loop."""
+    if (all(thread.stuck for thread in looping)
+            or watch.stalled(lambda: tuple(thread.state() for thread in waiting))):
         error = DeadlockError(_deadlock_message(_requests(waiting)))
-        annotate(error, describe_thread(looping.runtime))
+        annotate(error, describe_thread(looping[0].runtime))
         raise error
 
 

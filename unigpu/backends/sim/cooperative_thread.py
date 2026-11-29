@@ -16,8 +16,8 @@ from ...lang.runtime import activated
 from .barrier_requests import LOOP, BarrierRequest
 from .checked import CheckedArray
 from .diagnostics import annotate, describe_thread
-from .progress import ProgressWatch
 from .runtime import ThreadRuntime
+from .thread_progress import ThreadProgress
 
 #: A rewritten kernel, which gives its requests and receives the replies.
 KernelGenerator = Generator[BarrierRequest, Optional[int], Any]
@@ -38,6 +38,11 @@ class CooperativeThread(ABC):
     #: Can the thread run?
     ready: bool
 
+    @property
+    @abstractmethod
+    def stuck(self) -> bool:
+        """Is it proved that only a change of the memory can make the thread progress?"""
+
     @abstractmethod
     def resume(self, reply: Optional[int] = None) -> None:
         """Let the thread leave its stop, with the ``reply`` of its barrier."""
@@ -57,7 +62,7 @@ class ThreadFactory(Protocol):
     """Makes a thread of a block (:class:`GeneratorThread`)."""
 
     def __call__(self, runtime: ThreadRuntime, generator: KernelGenerator,
-                 watch: ProgressWatch) -> CooperativeThread:
+                 progress: ThreadProgress) -> CooperativeThread:
         """Thread that runs ``generator`` in ``runtime``."""
 
 
@@ -66,17 +71,21 @@ class GeneratorThread(CooperativeThread):
 
     :param runtime: primitives of the thread.
     :param generator: kernel called with its arguments.
-    :param watch: tells when the thread turns in a loop without any progress.
+    :param progress: tells when the thread turns in a loop without any progress.
     """
 
     def __init__(self, runtime: ThreadRuntime, generator: KernelGenerator,
-                 watch: ProgressWatch):
+                 progress: ThreadProgress):
         self.runtime = runtime
         self.request = None
         self.ready = True
         self._generator = generator
-        self._watch = watch
+        self._progress = progress
         self._reply: Optional[int] = None
+
+    @property
+    def stuck(self) -> bool:
+        return self._progress.stuck
 
     def resume(self, reply: Optional[int] = None) -> None:
         self._reply, self.ready = reply, True
@@ -84,13 +93,20 @@ class GeneratorThread(CooperativeThread):
     def run(self) -> None:
         self.ready = False
         with activated(self.runtime):
-            self.request = self._next_request(self._reply)
+            self._advance()
             while self._progresses_in_a_loop():
-                self.request = self._next_request(None)
+                self._advance()
+
+    def _advance(self) -> None:
+        """Run up to the next stop."""
+        if self.request is not None and self.request.kind != LOOP:
+            self._progress.leave_barrier()
+        reply, self._reply = self._reply, None
+        self.request = self._next_request(reply)
 
     def _progresses_in_a_loop(self) -> bool:
         return (self.request is not None and self.request.kind == LOOP
-                and not self._watch.stalled(self.state))
+                and not self._progress.stalled(self.request.line, self.state))
 
     def _next_request(self, reply: Optional[int]) -> Optional[BarrierRequest]:
         try:
