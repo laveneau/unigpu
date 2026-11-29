@@ -116,6 +116,34 @@ def test_a_warp_synchronizes_without_the_others(warps, activation):
     assert sorted(log[4:]) == [("end", rank) for rank in range(4)]
 
 
+def test_each_warp_goes_up_to_the_barrier_of_the_block_before_the_next_one(warps, activation):
+    log = []
+
+    def kernel():
+        for step in range(3):
+            log.append((step, activation.rank()))
+            yield request("syncwarp")
+        yield request("syncthreads", line=9)
+        log.append(("end", activation.rank()))
+
+    CooperativeBlock().run(kernel, (), warps)
+    assert log == [(step, rank) for warp in ((0, 1), (2, 3)) for step in range(3)
+                   for rank in warp] + [("end", rank) for rank in range(4)]
+
+
+def test_the_warps_go_one_after_the_other_after_a_barrier_of_the_block_too(warps, activation):
+    log = []
+
+    def kernel():
+        yield request("syncthreads")
+        log.append(activation.rank())
+        yield request("syncwarp")
+        log.append(activation.rank())
+
+    CooperativeBlock().run(kernel, (), warps)
+    assert log == [0, 1, 0, 1, 2, 3, 2, 3]
+
+
 def test_a_warp_no_longer_waits_for_a_thread_that_ends(warps, activation):
     log = []
 

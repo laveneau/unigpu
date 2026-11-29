@@ -4,7 +4,12 @@ A kernel containing barriers is rewritten (once, then cached) as a
 **generator**: each ``syncthreads()`` becomes a ``yield`` that gives control
 back to the simulator, each call of a device function with barriers becomes
 a ``yield from``. The simulator advances every thread of the block up to the
-next barrier, then resumes them together.
+next barrier of the block, then resumes them together.
+
+The warps go one after the other: each one crosses all its own barriers
+(``syncwarp()``) and reaches the barrier of the block, or the end of the kernel,
+before the next one moves. If they advanced together, a ``syncwarp()`` would also
+synchronize the warps with each other, and hide a missing ``syncthreads()``.
 
 Advantages over one system thread per GPU thread:
 
@@ -21,6 +26,7 @@ import ast
 import copy
 import functools
 import inspect
+import itertools
 import weakref
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
@@ -223,27 +229,16 @@ def _rebuilt(source: FunctionSource, tree: Any,
 _Thread = Tuple[ThreadRuntime, Any, Any]
 
 
-def _released(waiting: Sequence[_Thread], threads: int) -> Tuple[List[_Thread], List[_Thread]]:
-    """The threads that leave their barrier, with its reply, and those that still wait:
-    the warps that can leave theirs go first, then the whole block."""
-    warps = _complete_warps(waiting)
-    if not warps:
-        return _released_block(waiting, threads), []
-    leaving = [(runtime, generator, None) for runtime, generator, _ in waiting
-               if runtime.warp in warps]
-    return leaving, [thread for thread in waiting if thread[0].warp not in warps]
+def _at_warp_barrier(waiting: Sequence[_Thread]) -> bool:
+    """Do the threads of a warp, if any is left, all wait at the barrier of the warp?
 
-
-def _complete_warps(waiting: Sequence[_Thread]) -> Set[int]:
-    """The warps whose threads all wait at their barrier."""
-    requests: Dict[int, List[BarrierRequest]] = {}
-    for runtime, _, request in waiting:
-        requests.setdefault(runtime.warp, []).append(request)
-    complete = {warp for warp, reached in requests.items()
-                if all(request.kind == WARP_BARRIER for request in reached)}
-    for warp in complete:
-        _check_convergence(requests[warp], "warp")
-    return complete
+    :raises DivergentBarrierError: if they do, but not all at the same one.
+    """
+    requests = [request for _, _, request in waiting]
+    if not requests or any(request.kind != WARP_BARRIER for request in requests):
+        return False
+    _check_convergence(requests, "warp")
+    return True
 
 
 def _released_block(waiting: Sequence[_Thread], threads: int) -> List[_Thread]:
@@ -266,16 +261,26 @@ def _check_convergence(requests: Sequence[BarrierRequest], group: str) -> None:
 
 
 class CooperativeBlock(BlockStrategy):
-    """Run the threads of a block in steps, from one barrier to the next."""
+    """Run the threads of a block in steps, from one barrier of the block to the next,
+    one warp after the other."""
 
     def run(self, kernel: Callable[..., Any], args: Sequence[Any],
             runtimes: Sequence[ThreadRuntime]) -> None:
         """Run the generator version ``kernel`` for each thread of the block."""
         pending: List[_Thread] = [(runtime, kernel(*args), None) for runtime in runtimes]
-        waiting: List[_Thread] = []
         while pending:
-            waiting += self._advanced(pending)
-            pending, waiting = _released(waiting, len(runtimes))
+            waiting: List[_Thread] = []
+            for _, warp in itertools.groupby(pending, lambda thread: thread[0].warp):
+                waiting += self._advanced_warp(list(warp))
+            pending = _released_block(waiting, len(runtimes))
+
+    def _advanced_warp(self, pending: Sequence[_Thread]) -> List[_Thread]:
+        """The threads of a warp that wait for the block, once past the barriers of the warp."""
+        waiting = self._advanced(pending)
+        while _at_warp_barrier(waiting):
+            waiting = self._advanced([(runtime, generator, None)
+                                      for runtime, generator, _ in waiting])
+        return waiting
 
     def _advanced(self, pending: Sequence[_Thread]) -> List[_Thread]:
         """The threads stopped at a barrier, with their request, after their next step."""

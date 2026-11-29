@@ -77,7 +77,10 @@ change follows (interfaces, unit tests, TDD). It is also a guide to
      Without barriers, the threads run one after the other. With barriers,
      the kernel is rewritten as a generator (`sim/cooperative.py`): each
      `syncthreads()` becomes a `yield`, and the threads advance together from
-     barrier to barrier, without system threads. As a last resort (source not
+     barrier to barrier, without system threads. Between two barriers of the
+     block, the warps go one after the other, each one past its own
+     `syncwarp()`: a `syncwarp()` never hides a missing `syncthreads()` by
+     synchronizing the warps with each other. As a last resort (source not
      found), one Python thread is created per GPU thread.
 
 ## The translator

@@ -46,6 +46,19 @@ def position(lanes, scaled, total):
     total[i] = lang.syncthreads_count(lang.laneid)
 
 
+def next_warp(out, synchronized):
+    """Read what the next warp wrote, after a barrier of the block or not."""
+    tile = lang.shared.array(96, lang.int32)
+    i = lang.threadIdx.x
+    tile[i] = i
+    lang.syncwarp()
+    tile[i] += 1000
+    lang.syncwarp()
+    if synchronized[0]:
+        lang.syncthreads()
+    out[i] = tile[(i + lang.warpsize) % lang.blockDim.x]
+
+
 def without_source(text, name):
     namespace = {"lang": lang}
     exec(text, namespace)
@@ -65,6 +78,14 @@ def test_a_warp_synchronizes_without_the_others(kernel, strategy):
     run(kernel, strategy, out)
     np.testing.assert_array_equal(out[32:64], np.arange(63, 31, -1))
     assert (out[:32] == -1).all() and (out[64:] == -1).all()
+
+
+@pytest.mark.parametrize("synchronized", [True, False])
+def test_a_missing_barrier_of_the_block_gives_a_wrong_result(synchronized):
+    out = np.full(THREADS, -1, np.int32)
+    run(next_warp, CooperativeBlock, out, np.array([synchronized]))
+    expected = (np.arange(THREADS) + 32) % THREADS + 1000
+    assert (out == expected).all() == synchronized
 
 
 @pytest.mark.parametrize("kernel, strategy", [
