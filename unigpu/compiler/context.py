@@ -43,6 +43,7 @@ class PassState(ABC):
     binding_hint: Optional[str]
     uses_dynamic_shared: bool
     uses_sync_counter: bool
+    uses_warps: bool
     #: Variables already assigned (in textual order) and loop depth.
     assigned: Set[str]
     loop_depth: int
@@ -71,6 +72,7 @@ class InferencePass(PassState):
     binding_hint: Optional[str] = None
     uses_dynamic_shared: bool = False
     uses_sync_counter: bool = False
+    uses_warps: bool = False
     assigned: Set[str] = field(default_factory=set)
     loop_depth: int = 0
 

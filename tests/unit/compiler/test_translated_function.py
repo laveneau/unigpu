@@ -5,6 +5,7 @@ import pytest
 
 from unigpu.compiler import translated
 from unigpu.compiler.dialects.base import Dialect
+from unigpu.compiler.dialects.warps import WarpSyntax
 from unigpu.compiler.interface import KernelInterface, KernelParameter, SlotKind
 from unigpu.compiler.translated import (DYNAMIC_SHARED_PARAMETERS, DeviceFunctionCode,
                                         KernelCode, TranslatedFunction, shape_name)
@@ -44,7 +45,9 @@ def interface(declarations, prologue=()):
 
 @pytest.fixture
 def dialect():
-    dialect = mock_of(Dialect)
+    dialect = mock_of(Dialect, warps=mock_of(WarpSyntax))
+    dialect.warps.kernel_parameters.return_value = ["uint lane [[lane]]"]
+    dialect.warps.device_parameters.return_value = ["uint lane"]
     dialect.ctype.side_effect = lambda ty: {INT32: "int", FLOAT32: "float"}[ty]
     dialect.pointer_type.return_value = "global float*"
     dialect.device_geometry_parameters.return_value = ["uint3 _ug_tid"]
@@ -98,6 +101,17 @@ def test_a_device_function_receives_the_dimensions_and_the_geometry(dialect):
     assert rendered.split("\n")[0] == (
         "int f(global float* a, int a__shape0, int a__shape1, int n, uint3 _ug_tid) {")
     dialect.pointer_type.assert_called_once_with(ARRAY)
+
+
+def test_a_kernel_that_uses_warps_receives_its_position_in_the_warp(dialect):
+    kernel = function(KernelCode, uses_warps=True)
+    assert kernel.render(dialect, interface(("int n",))).startswith(
+        "kernel void f(int n, uint lane [[lane]]) {")
+
+
+def test_a_device_function_that_uses_warps_receives_the_position_in_the_warp(dialect):
+    rendered = function(DeviceFunctionCode, uses_warps=True).render(dialect)
+    assert rendered.split("\n")[0].endswith("int n, uint3 _ug_tid, uint lane) {")
 
 
 def test_a_device_function_without_return_value_is_void(dialect):

@@ -31,6 +31,10 @@ def test_a_program_reads_as_its_source():
     assert str(ProgramSource("kernel void k() {}", "k", (), ())) == "kernel void k() {}"
 
 
+def test_a_program_needs_no_build_option_by_default():
+    assert ProgramSource("", "k", (), ()).build_options == ()
+
+
 def test_a_parameter_gives_its_scalar_or_array_type():
     array = array_type(FLOAT32)
     assert CParameter(SlotKind.SHAPE, "n", INT32).scalar_type == INT32

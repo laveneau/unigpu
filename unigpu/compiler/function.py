@@ -164,4 +164,4 @@ class FunctionTranslator(FunctionTranslation):
             local_variables=[(n, v.ty) for n, v in self.ctx.scope.local_variables()],
             helpers=list(state.helpers), callees=list(state.callees),
             uses_dynamic_shared=state.uses_dynamic_shared,
-            uses_sync_counter=state.uses_sync_counter)
+            uses_sync_counter=state.uses_sync_counter, uses_warps=state.uses_warps)

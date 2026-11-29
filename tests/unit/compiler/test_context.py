@@ -54,7 +54,8 @@ def test_a_pass_state_starts_empty_with_a_new_writer_and_new_names(monkeypatch):
     assert (state.writer, state.names) == (writer.return_value, names.return_value)
     assert (state.declarations, state.helpers, state.callees, state.assigned) == \
         ([], [], [], {"a"})
-    assert not (state.changed or state.uses_dynamic_shared or state.uses_sync_counter)
+    assert not (state.changed or state.uses_dynamic_shared or state.uses_sync_counter
+                or state.uses_warps)
     assert (state.binding_hint, state.loop_depth) == (None, 0)
 
 

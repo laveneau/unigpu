@@ -37,7 +37,7 @@ def pass_state(assigned=(), changed=False):
     return mock_of(PassState, writer=mock_of(CodeWriter), declarations=[], helpers=[],
                    callees=[], names=mock_of(UniqueNames), changed=changed,
                    assigned=set(assigned), loop_depth=0, uses_dynamic_shared=False,
-                   uses_sync_counter=False)
+                   uses_sync_counter=False, uses_warps=False)
 
 
 def writer(log):

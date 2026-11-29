@@ -118,12 +118,16 @@ class ParameterLayout(KernelInterface):
 
 
 class TranslatedProgram(ABC):
-    """Result of a translation: complete source, kernel name and ABI."""
+    """Result of a translation: complete source, kernel name and ABI.
+
+    :ivar build_options: options that the source adds to those of its compiler.
+    """
 
     source: str
     kernel_name: str
     slots: Tuple[ParamSlot, ...]
     argtypes: Tuple[Union[ScalarType, ArrayType], ...]
+    build_options: Tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -134,6 +138,7 @@ class ProgramSource(TranslatedProgram):
     kernel_name: str
     slots: Tuple[ParamSlot, ...]
     argtypes: Tuple[Union[ScalarType, ArrayType], ...]
+    build_options: Tuple[str, ...] = ()
 
     def __str__(self) -> str:
         return self.source

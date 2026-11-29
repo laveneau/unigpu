@@ -10,6 +10,7 @@ import pytest
 from unigpu.compiler import program as module
 from unigpu.compiler.context import FunctionRole
 from unigpu.compiler.dialects.base import Dialect
+from unigpu.compiler.dialects.warps import WarpSyntax
 from unigpu.compiler.function import FunctionSpec, FunctionTranslations
 from unigpu.compiler.interface import KernelInterface, TranslatedProgram
 from unigpu.compiler.intrinsics import IntrinsicRegistry
@@ -50,7 +51,7 @@ def collaborators(monkeypatch):
         FunctionSpec, py_func=fields[0], param_types=fields[1], role=fields[2], cname=fields[3]))
     patched(monkeypatch, module, "ProgramSource", side_effect=lambda *fields: mock_of(
         TranslatedProgram, source=fields[0], kernel_name=fields[1], slots=fields[2],
-        argtypes=fields[3]))
+        argtypes=fields[3], build_options=fields[4]))
 
 
 def fields(spec):
@@ -79,16 +80,18 @@ def a_function(a, n):
     pass
 
 
-def translated(code="kernel a_function() {}", helpers=(), callees=()):
+def translated(code="kernel a_function() {}", uses_warps=False, **names):
     """Translated function whose code is ``code``."""
-    function = mock_of(TranslatedFunction, helpers=list(helpers), callees=list(callees))
+    names = {"helpers": [], "callees": [], **names}
+    function = mock_of(TranslatedFunction, uses_warps=uses_warps, **names)
     function.render.return_value = code
     return function
 
 
 @pytest.fixture
 def dialect():
-    dialect = mock_of(Dialect)
+    dialect = mock_of(Dialect, warps=mock_of(WarpSyntax))
+    dialect.warps.build_options.return_value = ("-warps",)
     dialect.kernel_interface.return_value = mock_of(KernelInterface, slots=("slot",))
     dialect.ctype.return_value = "int"
     dialect.header.return_value = "// header"
@@ -177,6 +180,16 @@ def test_the_header_enables_the_types_that_the_program_uses(builder, dialect, tr
     translations.return_value.translate.return_value = translated("double x;")
     builder.translate_kernel(a_function, [INT32])
     dialect.header.assert_called_once_with(frozenset({"float64"}))
+
+
+@pytest.mark.parametrize("uses_warps, features, options", [
+    (True, {"warps"}, ("-warps",)), (False, set(), ())])
+def test_only_a_kernel_that_uses_warps_asks_for_them(builder, dialect, translations,
+                                                     uses_warps, features, options):
+    translations.return_value.translate.return_value = translated(uses_warps=uses_warps)
+    program = builder.translate_kernel(a_function, [INT32])
+    dialect.header.assert_called_once_with(frozenset(features))
+    assert program.build_options == options
 
 
 def test_the_called_functions_come_before_their_callers_once_each(builder, dialect,

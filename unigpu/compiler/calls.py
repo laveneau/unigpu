@@ -65,9 +65,16 @@ class CallVisitor(NodeVisitor):
         callee = self._specialized(function, arguments, node)
         if callee not in self.ctx.state.callees:
             self.ctx.state.callees.append(callee)
-        codes = [*self._argument_codes(arguments),
-                 *self.ctx.dialect.device_geometry_arguments()]
-        return _call(callee, codes)
+        return _call(callee, [*self._argument_codes(arguments), *self._hidden_codes(callee)])
+
+    def _hidden_codes(self, callee: TranslatedFunction) -> List[str]:
+        """C arguments giving the position of the thread: in the grid, and in its warp if
+        ``callee`` uses it (the caller then uses it too)."""
+        dialect = self.ctx.dialect
+        if not callee.uses_warps:
+            return dialect.device_geometry_arguments()
+        self.ctx.state.uses_warps = True
+        return dialect.device_geometry_arguments() + dialect.warps.device_arguments()
 
     def _argument(self, node: ast.expr, expressions: Expressions) -> Argument:
         """Value of an argument of a device function: an array or a scalar."""

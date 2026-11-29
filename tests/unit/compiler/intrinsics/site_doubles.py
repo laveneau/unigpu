@@ -27,7 +27,8 @@ def context(**attributes):
     """Context converting ``code`` to ``ty`` as ``ty(code)`` (unless it has that type)."""
     attributes = {"dialect": dialect(), "default_float": FLOAT64,
                   "state": mock_of(PassState, binding_hint=None, names=mock_of(UniqueNames),
-                                   uses_dynamic_shared=False, uses_sync_counter=False),
+                                   uses_dynamic_shared=False, uses_sync_counter=False,
+                                   uses_warps=False),
                   **attributes}
     ctx = mock_of(FunctionContext, **attributes)
     ctx.coerce.side_effect = lambda expr, ty: expr.code if expr.ty == ty else f"{ty}({expr.code})"

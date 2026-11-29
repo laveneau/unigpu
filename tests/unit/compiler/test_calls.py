@@ -9,6 +9,7 @@ from unigpu.compiler import calls
 from unigpu.compiler.calls import CallVisitor, is_device_function, is_kernel
 from unigpu.compiler.context import FunctionContext, PassState
 from unigpu.compiler.dialects.base import Dialect
+from unigpu.compiler.dialects.warps import WarpSyntax
 from unigpu.compiler.intrinsics.registry import Intrinsic, IntrinsicRegistry
 from unigpu.compiler.program import Program, RecursiveCallError
 from unigpu.compiler.translated import TranslatedFunction
@@ -40,7 +41,8 @@ kernel.__unigpu_kernel__ = True
 
 @pytest.fixture
 def callee():
-    return mock_of(TranslatedFunction, cname="f_int32", return_type=FLOAT32)
+    return mock_of(TranslatedFunction, cname="f_int32", return_type=FLOAT32,
+                   uses_warps=False)
 
 
 @pytest.fixture
@@ -49,10 +51,11 @@ def ctx(callee):
     registry.call.return_value = None
     program = mock_of(Program)
     program.specialize.return_value = callee
-    dialect = mock_of(Dialect)
+    dialect = mock_of(Dialect, warps=mock_of(WarpSyntax))
+    dialect.warps.device_arguments.return_value = ["lane"]
     dialect.device_geometry_arguments.return_value = ["geometry"]
     ctx = mock_of(FunctionContext, registry=registry, program=program, dialect=dialect,
-                  state=mock_of(PassState, callees=[]))
+                  state=mock_of(PassState, callees=[], uses_warps=False))
     ctx.coerce.side_effect = lambda expr, ty: f"({ty}){expr.code}"
     ctx.error.side_effect = lambda message, node=None: TranslationError(message)
     return ctx
@@ -107,7 +110,22 @@ def test_a_device_function_is_called_with_its_arguments_and_the_geometry(ctx, ex
                                                      "v": VECTOR})
     assert value == expression("f_int32((int32)x, v, n, geometry)", FLOAT32)
     ctx.program.specialize.assert_called_once_with(device, [X, VECTOR])
-    assert ctx.state.callees == [callee]
+    assert ctx.state.callees == [callee] and ctx.state.uses_warps is False
+
+
+def test_the_caller_of_a_function_that_uses_warps_uses_them_too(ctx, expressions, callee,
+                                                                built_calls):
+    callee.uses_warps = True
+    value = call(ctx, expressions, "device(x)", {"device": static(device), "x": X})
+    assert value == expression("f_int32((int32)x, geometry, lane)", FLOAT32)
+    assert ctx.state.uses_warps is True
+
+
+def test_a_function_keeps_using_warps_after_a_call_that_does_not(ctx, expressions, callee,
+                                                                  built_calls):
+    ctx.state.uses_warps = True
+    call(ctx, expressions, "device()", {"device": static(device)})
+    assert ctx.state.uses_warps is True
 
 
 def test_a_device_function_is_a_callee_once(ctx, expressions, callee, built_calls):

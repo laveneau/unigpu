@@ -39,6 +39,8 @@ class TranslatedFunction(ABC):
     callees: List[TranslatedFunction]
     uses_dynamic_shared: bool
     uses_sync_counter: bool
+    #: Does the function use the warps, or call one that does?
+    uses_warps: bool
 
     @abstractmethod
     def kernel_parameters(self) -> List[KernelParameter]:
@@ -68,6 +70,7 @@ class FunctionCode(TranslatedFunction):
     callees: List[TranslatedFunction] = field(default_factory=list)
     uses_dynamic_shared: bool = False
     uses_sync_counter: bool = False
+    uses_warps: bool = False
 
     def kernel_parameters(self) -> List[KernelParameter]:
         params: List[KernelParameter] = []
@@ -107,7 +110,8 @@ class KernelCode(FunctionCode):
         prologue = list(interface.prologue)
         if self.uses_sync_counter:
             prologue.append(dialect.sync_counter_declaration())
-        return dialect.kernel_signature(self.cname, interface.declarations), prologue
+        warps = dialect.warps.kernel_parameters() if self.uses_warps else []
+        return dialect.kernel_signature(self.cname, [*interface.declarations, *warps]), prologue
 
 
 @dataclass
@@ -128,4 +132,5 @@ class DeviceFunctionCode(FunctionCode):
                 declarations.extend(f"int {shape_name(cname, d)}" for d in range(ty.ndim))
             else:
                 declarations.append(f"{dialect.ctype(ty)} {cname}")
-        return declarations + dialect.device_geometry_parameters()
+        warps = dialect.warps.device_parameters() if self.uses_warps else []
+        return declarations + dialect.device_geometry_parameters() + warps

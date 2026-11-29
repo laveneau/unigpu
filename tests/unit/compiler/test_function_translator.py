@@ -103,7 +103,7 @@ def test_the_code_of_the_last_pass_is_that_of_the_role(collaborators, translator
         cname="a_function_2", param_names=("a", "n"), param_types=(ARRAY, INT32),
         return_type=INT32, body=state.writer.lines, declarations=[], local_variables=[
             ("s", FLOAT32)], helpers=[], callees=[], uses_dynamic_shared=False,
-        uses_sync_counter=False)
+        uses_sync_counter=False, uses_warps=False)
 
 
 def test_the_parameters_are_declared_in_the_scope_of_the_function(collaborators, translators):

@@ -20,6 +20,9 @@ from .values import ArrayValue, CExpression, Expr, PointerArray
 
 Argument = Union[Expr, ArrayValue]
 
+#: Feature of the programs that use the warps.
+_WARPS = frozenset({"warps"})
+
 
 class RecursiveCallError(Exception):
     """A device function calls itself, directly or not: GPUs do not support it."""
@@ -117,8 +120,9 @@ class ProgramBuilder(Program):
         kernel = self._translate(FunctionRequest(py_func, tuple(argtypes), FunctionRole.KERNEL,
                                               cname))
         interface = self.dialect.kernel_interface(kernel.kernel_parameters())
+        options = self.dialect.warps.build_options() if kernel.uses_warps else ()
         return ProgramSource(self._assemble(kernel, interface), cname, interface.slots,
-                                 tuple(argtypes))
+                             tuple(argtypes), options)
 
     def _translate(self, spec: FunctionSpec) -> TranslatedFunction:
         return self.translations(self, spec).translate()
@@ -130,7 +134,8 @@ class ProgramBuilder(Program):
                     kernel.render(self.dialect, interface)]
         helpers = [self._helpers[name] for name in _used_helpers([*functions, kernel])]
         body = "\n\n".join(helpers + self._used_constants("\n\n".join(rendered)) + rendered)
-        return self.dialect.header(_features(body)) + "\n" + body + "\n"
+        features = _features(body) | (_WARPS if kernel.uses_warps else frozenset())
+        return self.dialect.header(features) + "\n" + body + "\n"
 
     def _used_constants(self, code: str) -> List[str]:
         """The declarations of the constant arrays that ``code`` uses, as one chunk (or none)."""
