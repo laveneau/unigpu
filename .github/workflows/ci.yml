@@ -158,7 +158,9 @@ jobs:
           name: hip-report
           path: hip-report.json
 
-  # The documentation site: a broken link or a missing section fails it.
+  # The documentation site: a broken link, a missing section or an address that
+  # the built site does not serve fails it. The other jobs skip the test of the
+  # built site: they do not install MkDocs.
   docs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -167,8 +169,9 @@ jobs:
       NO_MKDOCS_2_WARNING: "1"
     steps:
       - uses: actions/checkout@v7
-      - run: pip install -q -e ".[docs]"
+      - run: pip install -q -e ".[docs]" pytest
       - run: mkdocs build --strict
+      - run: pytest -q tests/functional/test_documentation.py
 
   # Source archive and wheel, checked as PyPI will (README rendering, metadata);
   # the version of a tag must be that of the package.
