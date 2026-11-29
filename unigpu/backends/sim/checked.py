@@ -3,10 +3,14 @@
 On a real GPU, an out-of-bounds index silently corrupts memory, and a
 negative index does not mean what it means in Python. The simulator refuses
 both with an explicit ``IndexError``.
+
+The arrays also tell when a write changes a value: the memory then gets a new
+number, which tells whether it has changed between two moments of a launch.
 """
 
 from __future__ import annotations
 
+import itertools
 import numbers
 import sys
 from abc import ABC, abstractmethod
@@ -23,6 +27,34 @@ def _called_by_numpy() -> bool:
 
 def _is_integer(value: Any) -> bool:
     return isinstance(value, numbers.Integral) and not isinstance(value, (bool, np.bool_))
+
+
+class MemoryState(ABC):
+    """State of the memory that the threads of a launch read and write."""
+
+    @property
+    @abstractmethod
+    def version(self) -> int:
+        """Number of the current state: the same number means that nothing has changed."""
+
+    @abstractmethod
+    def changed(self) -> None:
+        """A value has changed: the memory is in a new state."""
+
+
+class NumberedMemory(MemoryState):
+    """Number the states of the memory, never giving the same number twice."""
+
+    def __init__(self) -> None:
+        self._numbers = itertools.count()
+        self.changed()
+
+    @property
+    def version(self) -> int:
+        return self._version
+
+    def changed(self) -> None:
+        self._version = next(self._numbers)
 
 
 class CheckedArray(ABC):
@@ -48,7 +80,13 @@ class CheckedArray(ABC):
 
 
 class BoundsCheckedArray(np.ndarray, CheckedArray):
-    """NumPy view that checks the indices before reading or writing."""
+    """NumPy view that checks the indices before reading or writing, and tells the changes."""
+
+    #: told when a value changes (a view of a checked array changes the same memory).
+    memory: MemoryState = NumberedMemory()
+
+    def __array_finalize__(self, source: Any) -> None:
+        self.memory = getattr(source, "memory", self.memory)
 
     def _validate(self, index: Any) -> Tuple[int, ...]:
         indices = index if isinstance(index, tuple) else (index,)
@@ -68,13 +106,23 @@ class BoundsCheckedArray(np.ndarray, CheckedArray):
         return plain[self._validate(index)]
 
     def __setitem__(self, index: Any, value: Any) -> None:
-        plain = self.view(np.ndarray)
         if _called_by_numpy():
-            plain[index] = value
+            self.view(np.ndarray)[index] = value
+            self.memory.changed()
         else:
-            plain[self._validate(index)] = value
+            self._write(self._validate(index), value)
+
+    def _write(self, indices: Tuple[int, ...], value: Any) -> None:
+        """Assign an element; the bytes tell 0.0 from -0.0, and compare NaN."""
+        plain = self.view(np.ndarray)
+        before = plain[indices].tobytes()
+        plain[indices] = value
+        if plain[indices].tobytes() != before:
+            self.memory.changed()
 
 
-def checked(array: np.ndarray) -> BoundsCheckedArray:
-    """Checked view of ``array`` (same data, no copy)."""
-    return array.view(BoundsCheckedArray)
+def checked(array: np.ndarray, memory: MemoryState) -> BoundsCheckedArray:
+    """Checked view of ``array`` (same data, no copy), whose changes are those of ``memory``."""
+    view = array.view(BoundsCheckedArray)
+    view.memory = memory
+    return view

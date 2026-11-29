@@ -12,7 +12,7 @@ from ...core.dims import Dim3
 from ...errors import LaunchError
 from ...lang.runtime import AtomicUpdate, Geometry, KernelRuntime
 from .barrier import BlockBarrier
-from .checked import checked
+from .checked import MemoryState, checked
 
 #: Number of threads of a warp, as on NVIDIA GPUs.
 WARP_SIZE = 32
@@ -22,6 +22,8 @@ class BlockState(ABC):
     """State shared by the threads of a block: barriers and shared memory."""
 
     barrier: BlockBarrier
+    #: State of the whole memory of the launch.
+    memory: MemoryState
     #: Dynamic shared memory, as bytes.
     dynamic_shared: np.ndarray
 
@@ -35,10 +37,12 @@ class SharedBlock(BlockState):
 
     :param barrier: barriers between the threads of the block, and of each warp.
     :param dynamic_shared_bytes: size of the dynamic shared memory.
+    :param memory: state of the whole memory of the launch.
     """
 
-    def __init__(self, barrier: BlockBarrier, dynamic_shared_bytes: int):
+    def __init__(self, barrier: BlockBarrier, dynamic_shared_bytes: int, memory: MemoryState):
         self.barrier = barrier
+        self.memory = memory
         self.dynamic_shared = np.zeros(dynamic_shared_bytes, np.uint8)
         self._arrays: Dict[Any, np.ndarray] = {}
         self._lock = threading.Lock()
@@ -47,7 +51,8 @@ class SharedBlock(BlockState):
         with self._lock:
             array = self._arrays.get(site)
             if array is None:
-                array = self._arrays[site] = checked(np.zeros(shape, dtype))
+                array = self._arrays[site] = checked(np.zeros(shape, dtype),
+                                                           self.memory)
             return array
 
 
@@ -102,10 +107,10 @@ class ThreadRuntime(KernelRuntime):
         if memory.size % dtype.itemsize:
             raise LaunchError(f"dynamic shared memory ({memory.size} bytes) is not a multiple "
                               f"of the size of a {dtype}")
-        return checked(memory.view(dtype))
+        return checked(memory.view(dtype), self.block.memory)
 
     def local_array(self, shape: Tuple[int, ...], dtype: np.dtype) -> np.ndarray:
-        return checked(np.zeros(shape, dtype))
+        return checked(np.zeros(shape, dtype), self.block.memory)
 
     def atomic_update(self, ary: np.ndarray, index: Any, update: AtomicUpdate) -> Any:
         with self._atomic_lock:

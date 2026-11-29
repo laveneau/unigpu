@@ -1,5 +1,5 @@
-"""Primitives of one simulated thread (unit: its block, its barrier, its dimensions and the
-checking of the arrays are mocked)."""
+"""Primitives of one simulated thread (unit: its block, its barrier, its dimensions, the state
+of the memory and the checking of the arrays are mocked)."""
 
 import threading
 
@@ -8,6 +8,7 @@ import pytest
 
 from unigpu.backends.sim.barrier import BlockBarrier
 from unigpu.backends.sim import runtime as module
+from unigpu.backends.sim.checked import MemoryState
 from unigpu.backends.sim.runtime import WARP_SIZE, BlockState, SharedBlock, ThreadRuntime
 from unigpu.errors import LaunchError
 from unigpu.lang.runtime import Geometry, KernelRuntime
@@ -17,10 +18,11 @@ from ..mocks import mock_of, patched
 
 
 class Checked:
-    """What the mocked checking returns: the array it was given."""
+    """What the mocked checking returns: the array and the memory it was given."""
 
-    def __init__(self, array):
+    def __init__(self, array, memory):
         self.array = array
+        self.memory = memory
 
 
 @pytest.fixture(autouse=True)
@@ -31,7 +33,7 @@ def checked(monkeypatch):
 @pytest.fixture
 def block():
     return mock_of(BlockState, barrier=mock_of(BlockBarrier),
-                   dynamic_shared=np.zeros(8, np.uint8))
+                   dynamic_shared=np.zeros(8, np.uint8), memory=mock_of(MemoryState))
 
 
 @pytest.fixture
@@ -77,8 +79,9 @@ def test_a_shared_array_is_that_of_the_block(runtime, block):
     block.shared_array.assert_called_once_with("site", (4,), np.dtype(np.float32))
 
 
-def test_the_dynamic_shared_memory_is_viewed_with_the_type_of_its_elements(runtime):
+def test_the_dynamic_shared_memory_is_viewed_with_the_type_of_its_elements(runtime, block):
     view = runtime.dynamic_shared_array(np.dtype(np.int32))
+    assert view.memory is block.memory
     assert view.array.shape == (2,) and view.array.dtype == np.int32
 
 
@@ -88,8 +91,10 @@ def test_the_dynamic_shared_memory_holds_whole_elements(runtime, block):
         runtime.dynamic_shared_array(np.dtype(np.int32))
 
 
-def test_a_local_array_is_checked_and_zeroed(runtime):
-    array = runtime.local_array((2, 2), np.dtype(np.int16)).array
+def test_a_local_array_is_checked_and_zeroed(runtime, block):
+    local = runtime.local_array((2, 2), np.dtype(np.int16))
+    array = local.array
+    assert local.memory is block.memory
     assert array.shape == (2, 2) and array.dtype == np.int16 and not array.any()
 
 
@@ -100,9 +105,11 @@ def test_an_atomic_update_returns_the_old_value(runtime):
 
 
 def test_a_shared_block_creates_each_array_once():
-    block = SharedBlock(mock_of(BlockBarrier), 16)
+    memory = mock_of(MemoryState)
+    block = SharedBlock(mock_of(BlockBarrier), 16, memory)
     first = block.shared_array("a", (3,), np.dtype(np.float64))
     assert block.shared_array("a", (3,), np.dtype(np.float64)) is first
     assert block.shared_array("b", (3,), np.dtype(np.float64)) is not first
     assert first.array.shape == (3,) and not first.array.any()
     assert block.dynamic_shared.shape == (16,)
+    assert block.memory is memory and first.memory is memory

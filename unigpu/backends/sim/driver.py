@@ -11,7 +11,6 @@ from ...core.driver import Driver, KernelSpec
 from ...core.launch import LaunchConfig
 from ...core.memory import Buffer, DeviceArray
 from ...core.streams import HostTimestampEvent, Stream
-from .checked import checked
 from .executor import GridRunner
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -83,6 +82,5 @@ class SimDriver(Driver[SimBuffer, SimStream, SimEvent]):
     def _kernel_value(self, arg: Any) -> Any:
         if isinstance(arg, DeviceArray):
             buffer = self.own(arg).buffer
-            typed = buffer.data[:arg.nbytes].view(arg.dtype).reshape(arg.shape)
-            return checked(typed)
+            return buffer.data[:arg.nbytes].view(arg.dtype).reshape(arg.shape)
         return arg

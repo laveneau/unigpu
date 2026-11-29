@@ -1,5 +1,5 @@
 """Driver of the simulator (unit: the device, the grid runner, the arrays, the buffers, the
-streams, the events and the checking of the arrays are mocked)."""
+streams and the events are mocked)."""
 
 from unittest.mock import create_autospec
 
@@ -70,9 +70,7 @@ def test_streams_and_events_belong_to_the_driver(driver, made):
     made["SimEvent"].assert_called_once_with(driver, False)
 
 
-def test_the_runner_gets_checked_views_of_the_arrays_and_the_scalars(driver, runner,
-                                                                     monkeypatch):
-    checked = patched(monkeypatch, module, "checked")
+def test_the_runner_gets_views_of_the_arrays_and_the_scalars(driver, runner):
     buffer = mock_of(SimBuffer, data=np.zeros(16, np.uint8))
     buffer.data[:8] = np.arange(2, dtype=np.float32).view(np.uint8)
     array = mock_of(DeviceArray, driver=driver, buffer=buffer, nbytes=8,
@@ -80,10 +78,8 @@ def test_the_runner_gets_checked_views_of_the_arrays_and_the_scalars(driver, run
     kernel = mock_of(KernelSpec, py_func=kernel_function)
     config = mock_of(LaunchConfig, stream=0)
     driver.launch(kernel, config, [array, 3])
-    function, given, (checked_view, scalar) = runner.run.call_args.args
+    function, given, (view, scalar) = runner.run.call_args.args
     assert function is kernel_function and given is config and scalar == 3
-    assert checked_view is checked.return_value
-    (view,) = checked.call_args.args
     assert view.dtype == np.float32 and view.tolist() == [0.0, 1.0]
     view[1] = 5
     assert buffer.data[4:8].view(np.float32)[0] == 5  # a view, not a copy

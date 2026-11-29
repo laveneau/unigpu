@@ -10,7 +10,8 @@ from unigpu.backends.sim import SimProvider
 from unigpu.backends.sim.barrier import BarrierAbortedError, BlockBarrier, ConditionBarrier
 from unigpu.backends.sim.barrier_requests import BarrierRequest, BarrierVote
 from unigpu.backends.sim.cooperative import BarrierRewriter
-from unigpu.backends.sim.checked import BoundsCheckedArray, CheckedArray, checked
+from unigpu.backends.sim.checked import (BoundsCheckedArray, CheckedArray, MemoryState,
+                                         NumberedMemory, checked)
 from unigpu.backends.sim.analysis import uses_barrier
 from unigpu.backends.sim.provider import grid_executor
 from unigpu.backends.sim.runtime import WARP_SIZE, BlockState, SharedBlock, ThreadRuntime
@@ -25,7 +26,7 @@ from unit.mocks import realizes
 
 class TestCheckedArray:
     def test_valid_accesses(self):
-        array = checked(np.zeros((2, 3)))
+        array = checked(np.zeros((2, 3)), NumberedMemory())
         array[1, 2] = 5
         assert isinstance(array, CheckedArray) and array[1, 2] == 5
         assert array[np.int64(1), 2] == 5
@@ -35,7 +36,7 @@ class TestCheckedArray:
         ((slice(0, 1), 0), "slices"), ((0.5, 0), "integer"), ((True, 0), "integer"),
     ])
     def test_invalid_accesses(self, index, message):
-        array = checked(np.zeros((2, 3)))
+        array = checked(np.zeros((2, 3)), NumberedMemory())
         with pytest.raises(IndexError, match=message):
             array[index]
         with pytest.raises(IndexError, match=message):
@@ -123,7 +124,8 @@ def test_barrier_detection():
 
 
 def test_runtime_primitives():
-    block = SharedBlock(ConditionBarrier(1, WARP_SIZE), dynamic_shared_bytes=12)
+    block = SharedBlock(ConditionBarrier(1, WARP_SIZE), dynamic_shared_bytes=12,
+                        memory=NumberedMemory())
     geometry = {g: Extent3(1, 1, 1) for g in Geometry}
     runtime = ThreadRuntime(geometry, block, threading.Lock())
     assert runtime.geometry(Geometry.BLOCK_DIM) == Extent3(1, 1, 1)
@@ -189,7 +191,7 @@ def test_physical_memory_fallback(monkeypatch):
 
 
 def test_numpy_keeps_full_access_for_printing_and_comparisons(capsys):
-    array = checked(np.arange(6.0).reshape(2, 3))
+    array = checked(np.arange(6.0).reshape(2, 3), NumberedMemory())
     print(array)
     assert "[[0. 1. 2.]" in capsys.readouterr().out
     np.testing.assert_array_equal(array, np.arange(6.0).reshape(2, 3))
@@ -213,4 +215,4 @@ def test_print_of_a_shared_array_inside_a_kernel(sim_device, capsys):
 def test_each_part_of_the_simulator_realizes_its_interface():
     assert realizes(ConditionBarrier, BlockBarrier) and realizes(SharedBlock, BlockState)
     assert realizes(BoundsCheckedArray, CheckedArray) and realizes(BarrierVote, BarrierRequest)
-    assert realizes(BarrierRewriter, TreeRewriter)
+    assert realizes(BarrierRewriter, TreeRewriter) and realizes(NumberedMemory, MemoryState)

@@ -22,10 +22,13 @@ import threading
 from abc import ABC, abstractmethod
 from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence
 
+import numpy as np
+
 from ...core.dims import Dim3, Extent3
 from ...core.launch import LaunchConfig
 from ...lang.runtime import Geometry, activated
 from .barrier import BarrierAbortedError, ConditionBarrier
+from .checked import MemoryState, NumberedMemory, checked
 from .diagnostics import annotate, describe_thread
 from .planner import KernelPlanner
 from .runtime import WARP_SIZE, SharedBlock, ThreadRuntime
@@ -43,6 +46,11 @@ def _thread_indices(blockdim: Dim3) -> List[Dim3]:
 def _block_indices(griddim: Dim3) -> Iterator[Dim3]:
     for z, y, x in itertools.product(range(griddim.z), range(griddim.y), range(griddim.x)):
         yield Extent3(x, y, z)
+
+
+def _kernel_value(arg: Any, memory: MemoryState) -> Any:
+    """What the kernel gets for ``arg``: its checked view, if it is an array."""
+    return checked(arg, memory) if isinstance(arg, np.ndarray) else arg
 
 
 class SequentialBlock(BlockStrategy):
@@ -135,14 +143,15 @@ class GridExecutor(GridRunner):
 
     def run(self, kernel: Callable[..., Any], config: LaunchConfig, args: Sequence[Any]) -> None:
         body, strategy = self._planner.plan(kernel)
-        atomic_lock = threading.Lock()
+        memory, atomic_lock = NumberedMemory(), threading.Lock()
+        values = [_kernel_value(arg, memory) for arg in args]
         threads = _thread_indices(config.blockdim)
         for block_index in _block_indices(config.griddim):
-            barrier = ConditionBarrier(len(threads), WARP_SIZE)
-            block = SharedBlock(barrier, config.sharedmem)
-            runtimes = [ThreadRuntime(self._geometry(t, block_index, config), block,
-                                      atomic_lock) for t in threads]
-            strategy.run(body, args, runtimes)
+            block = SharedBlock(ConditionBarrier(len(threads), WARP_SIZE), config.sharedmem,
+                                memory)
+            strategy.run(body, values, [
+                ThreadRuntime(self._geometry(thread, block_index, config), block, atomic_lock)
+                for thread in threads])
 
     @staticmethod
     def _geometry(thread: Dim3, block: Dim3, config: LaunchConfig) -> Dict[Geometry, Dim3]:

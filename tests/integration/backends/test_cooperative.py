@@ -82,8 +82,8 @@ def run(kernel, args, threads=BLOCK, blocks=1):
 
 
 def checked(array):
-    from unigpu.backends.sim.checked import checked as wrap
-    return wrap(array)
+    from unigpu.backends.sim.checked import NumberedMemory, checked as wrap
+    return wrap(array, NumberedMemory())
 
 
 @pytest.fixture
