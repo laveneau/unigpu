@@ -19,7 +19,7 @@ WARP_SIZE = 32
 
 
 class BlockState(ABC):
-    """State shared by the threads of a block: barrier and shared memory."""
+    """State shared by the threads of a block: barriers and shared memory."""
 
     barrier: BlockBarrier
     #: Dynamic shared memory, as bytes.
@@ -33,7 +33,7 @@ class BlockState(ABC):
 class SharedBlock(BlockState):
     """Block whose shared arrays are created on first use, under a lock.
 
-    :param barrier: barrier between the threads of the block.
+    :param barrier: barriers between the threads of the block, and of each warp.
     :param dynamic_shared_bytes: size of the dynamic shared memory.
     """
 
@@ -87,6 +87,9 @@ class ThreadRuntime(KernelRuntime):
 
     def syncthreads(self) -> None:
         self.block.barrier.wait()
+
+    def syncwarp(self) -> None:
+        self.block.barrier.wait_warp(self.warp)
 
     def syncthreads_count(self, predicate: bool) -> int:
         return self.block.barrier.wait(int(predicate))

@@ -12,7 +12,7 @@ from unigpu.backends.sim.cooperative import BarrierRequest, BarrierRewriter, Bar
 from unigpu.backends.sim.checked import BoundsCheckedArray, CheckedArray, checked
 from unigpu.backends.sim.analysis import uses_barrier
 from unigpu.backends.sim.provider import grid_executor
-from unigpu.backends.sim.runtime import BlockState, SharedBlock, ThreadRuntime
+from unigpu.backends.sim.runtime import WARP_SIZE, BlockState, SharedBlock, ThreadRuntime
 from unigpu.compiler.source import TreeRewriter
 from unigpu.core.dims import Extent3
 from unigpu.core.launch import LaunchParameters
@@ -43,14 +43,14 @@ class TestCheckedArray:
 
 class TestBlockBarrier:
     def run(self, parties, body):
-        barrier = ConditionBarrier(parties)
+        barrier = ConditionBarrier(parties, WARP_SIZE)
         results, threads = [None] * parties, []
         for rank in range(parties):
             def target(rank=rank):
                 try:
                     results[rank] = body(barrier, rank)
                 finally:
-                    barrier.leave()
+                    barrier.leave(0)
             threads.append(threading.Thread(target=target))
         for thread in threads:
             thread.start()
@@ -75,7 +75,7 @@ class TestBlockBarrier:
         assert self.run(3, body) == ["gone", 2, 2]
 
     def test_abort_releases_waiting_threads(self):
-        barrier = ConditionBarrier(2)
+        barrier = ConditionBarrier(2, WARP_SIZE)
         errors = []
 
         def waiter():
@@ -122,7 +122,7 @@ def test_barrier_detection():
 
 
 def test_runtime_primitives():
-    block = SharedBlock(ConditionBarrier(1), dynamic_shared_bytes=12)
+    block = SharedBlock(ConditionBarrier(1, WARP_SIZE), dynamic_shared_bytes=12)
     geometry = {g: Extent3(1, 1, 1) for g in Geometry}
     runtime = ThreadRuntime(geometry, block, threading.Lock())
     assert runtime.geometry(Geometry.BLOCK_DIM) == Extent3(1, 1, 1)

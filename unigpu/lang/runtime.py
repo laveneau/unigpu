@@ -54,6 +54,10 @@ class KernelRuntime(ABC):
         """Barrier between the threads of the block."""
 
     @abstractmethod
+    def syncwarp(self) -> None:
+        """Barrier between the threads of the warp."""
+
+    @abstractmethod
     def syncthreads_count(self, predicate: bool) -> int:
         """Barrier returning the number of threads of the block for which ``predicate`` is true."""
 

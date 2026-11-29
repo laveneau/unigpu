@@ -93,7 +93,7 @@ def test_each_block_runs_its_threads_with_their_geometry(executor, strategies, b
     assert [g[Geometry.THREAD_IDX] for g in geometries[1]] == [(0, 0, 0), (1, 0, 0), (2, 0, 0)]
     assert all(g[Geometry.BLOCK_DIM] is config.blockdim and g[Geometry.GRID_DIM] is config.griddim
                for g in geometries[0])
-    assert barrier.call_args_list == [((3,),)] * 2
+    assert barrier.call_args_list == [((3, executor_module.WARP_SIZE),)] * 2
     assert block.call_args_list == [((barrier.return_value, 64),)] * 2
     (_, shared, lock), _ = runtime.call_args
     assert shared is block.return_value and all(

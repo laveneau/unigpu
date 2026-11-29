@@ -43,6 +43,9 @@ class RecordingRuntime(KernelRuntime):
     def syncthreads(self):
         self.calls.append("sync")
 
+    def syncwarp(self):
+        self.calls.append("syncwarp")
+
     def syncthreads_count(self, predicate):
         self.calls.append(("count", predicate))
         return 20 if predicate else 0

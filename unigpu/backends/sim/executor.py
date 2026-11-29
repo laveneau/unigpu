@@ -30,7 +30,7 @@ from ...lang.runtime import Geometry, activated
 from .barrier import BarrierAbortedError, ConditionBarrier
 from .cooperative import BarrierCompiler, CooperativeUnavailableError
 from .diagnostics import annotate, describe_thread
-from .runtime import SharedBlock, ThreadRuntime
+from .runtime import WARP_SIZE, SharedBlock, ThreadRuntime
 from .strategy import BlockStrategy
 
 #: Stack of the Python threads simulating GPU threads (kernels are shallow).
@@ -87,7 +87,7 @@ def _thread_body(call: Callable[[], Any], errors: List[BaseException],
         except BaseException as error:
             _record(error, runtime, errors)
         finally:
-            runtime.block.barrier.leave()
+            runtime.block.barrier.leave(runtime.warp)
 
 
 def _record(error: BaseException, runtime: ThreadRuntime, errors: List[BaseException]) -> None:
@@ -169,7 +169,8 @@ class GridExecutor(GridRunner):
         atomic_lock = threading.Lock()
         threads = _thread_indices(config.blockdim)
         for block_index in _block_indices(config.griddim):
-            block = SharedBlock(ConditionBarrier(len(threads)), config.sharedmem)
+            barrier = ConditionBarrier(len(threads), WARP_SIZE)
+            block = SharedBlock(barrier, config.sharedmem)
             runtimes = [ThreadRuntime(self._geometry(t, block_index, config), block,
                                       atomic_lock) for t in threads]
             strategy.run(body, args, runtimes)

@@ -1,10 +1,16 @@
-"""Block barrier for the simulator."""
+"""Barriers of a block and of its warps for the simulator."""
 
 from __future__ import annotations
 
 import threading
 from abc import ABC, abstractmethod
-from typing import Dict
+from collections import Counter
+from typing import Dict, Tuple
+
+from ...errors import DivergentBarrierError
+
+#: Group of all the threads of the block (the other groups are the warps: 0, 1...).
+_BLOCK = -1
 
 
 class BarrierAbortedError(Exception):
@@ -12,12 +18,14 @@ class BarrierAbortedError(Exception):
 
 
 class BlockBarrier(ABC):
-    """Reusable barrier between the threads of a block.
+    """Reusable barriers between the threads of a block, and between those of each warp.
 
-    * A thread that finishes the kernel leaves the barrier (:meth:`leave`):
+    * A thread that finishes the kernel leaves the barriers (:meth:`leave`):
       the others no longer wait for it, as on recent GPUs.
     * :meth:`wait` can accumulate a contribution (``syncthreads_count``):
       each thread receives the sum of the contributions of its generation.
+    * When every thread waits and none can be released, all of them raise
+      :class:`~unigpu.errors.DivergentBarrierError` instead of waiting forever.
     """
 
     @abstractmethod
@@ -25,65 +33,93 @@ class BlockBarrier(ABC):
         """Wait for every thread still active; return the sum of the contributions.
 
         :raises BarrierAbortedError: if the barrier was broken by :meth:`abort`.
+        :raises DivergentBarrierError: if no thread can advance any more.
         """
 
     @abstractmethod
-    def leave(self) -> None:
-        """Remove a thread for good (end of the kernel)."""
+    def wait_warp(self, warp: int) -> None:
+        """Wait for the threads of ``warp`` still active (same errors as :meth:`wait`)."""
+
+    @abstractmethod
+    def leave(self, warp: int) -> None:
+        """Remove a thread of ``warp`` for good (end of the kernel)."""
 
     @abstractmethod
     def abort(self) -> None:
-        """Break the barrier: every waiting thread raises :class:`BarrierAbortedError`."""
+        """Break the barriers: every waiting thread raises :class:`BarrierAbortedError`."""
 
 
 class ConditionBarrier(BlockBarrier):
-    """Barrier of system threads, which wait on a condition variable.
+    """Barriers of system threads, which wait on one condition variable.
 
     :param parties: number of threads of the block.
+    :param warpsize: number of consecutive threads of a warp.
     """
 
-    def __init__(self, parties: int):
-        self._parties = parties
-        self._arrived = 0
-        self._generation = 0
-        self._sums: Dict[int, int] = {}
+    def __init__(self, parties: int, warpsize: int):
+        self._active = Counter(rank // warpsize for rank in range(parties))
+        self._active[_BLOCK] = parties
+        self._arrived: Counter[int] = Counter()
+        self._generation: Counter[int] = Counter()
+        self._sums: Dict[Tuple[int, int], int] = {}
         self._broken = False
+        self._diverged = False
         self._condition = threading.Condition()
 
     def wait(self, contribution: int = 0) -> int:
-        with self._condition:
-            generation = self._arrive(contribution)
-            while generation == self._generation and not self._broken:
-                self._condition.wait()
-            self._raise_if_broken()
-            self._sums.pop(generation - 2, None)
-            return self._sums[generation]
+        return self._meet(_BLOCK, contribution)
 
-    def _arrive(self, contribution: int) -> int:
+    def wait_warp(self, warp: int) -> None:
+        self._meet(warp, 0)
+
+    def _meet(self, group: int, contribution: int) -> int:
+        """Wait for the active threads of ``group``; return the sum of their contributions."""
+        with self._condition:
+            generation = self._arrive(group, contribution)
+            while generation == self._generation[group] and not self._stopped():
+                self._condition.wait()
+            self._raise_if_stopped()
+            self._sums.pop((group, generation - 2), None)
+            return self._sums[group, generation]
+
+    def _arrive(self, group: int, contribution: int) -> int:
         """Count the thread and its contribution in the current generation, returned."""
-        self._raise_if_broken()
-        generation = self._generation
-        self._sums[generation] = self._sums.get(generation, 0) + contribution
-        self._arrived += 1
-        self._release_if_complete()
+        self._raise_if_stopped()
+        generation = self._generation[group]
+        self._sums[group, generation] = self._sums.get((group, generation), 0) + contribution
+        self._arrived[group] += 1
+        self._release_or_diverge()
         return generation
 
-    def leave(self) -> None:
+    def leave(self, warp: int) -> None:
         with self._condition:
-            self._parties -= 1
-            self._release_if_complete()
+            self._active[warp] -= 1
+            self._active[_BLOCK] -= 1
+            self._release_or_diverge()
 
     def abort(self) -> None:
         with self._condition:
             self._broken = True
             self._condition.notify_all()
 
-    def _release_if_complete(self) -> None:
-        if self._arrived and self._arrived >= self._parties:
-            self._arrived = 0
-            self._generation += 1
+    def _release_or_diverge(self) -> None:
+        """Release the complete groups; the threads diverge if they all still wait."""
+        for group in [g for g, arrived in self._arrived.items() if arrived >= self._active[g]]:
+            del self._arrived[group]
+            self._generation[group] += 1
+            self._condition.notify_all()
+        if self._arrived and sum(self._arrived.values()) >= self._active[_BLOCK]:
+            self._diverged = True
             self._condition.notify_all()
 
-    def _raise_if_broken(self) -> None:
+    def _stopped(self) -> bool:
+        return self._broken or self._diverged
+
+    def _raise_if_stopped(self) -> None:
+        if self._diverged:
+            raise DivergentBarrierError(
+                "divergent barrier: some threads wait at syncwarp(), others at a barrier of "
+                "the block (syncthreads()...), and none can advance. On a real GPU, the kernel "
+                "hangs: syncwarp() must be reached by every thread of the warp.")
         if self._broken:
             raise BarrierAbortedError

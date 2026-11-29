@@ -64,6 +64,13 @@ def test_the_barriers_are_those_of_the_block(runtime, block):
     assert [c.args for c in block.barrier.wait.call_args_list] == [(), (1,)]
 
 
+def test_the_barrier_of_a_warp_is_that_of_its_threads(block):
+    geometry = {Geometry.THREAD_IDX: dims(40, 0, 0), Geometry.BLOCK_DIM: dims(64, 1, 1)}
+    ThreadRuntime(geometry, block, threading.Lock()).syncwarp()
+    block.barrier.wait_warp.assert_called_once_with(1)
+    block.barrier.wait.assert_not_called()
+
+
 def test_a_shared_array_is_that_of_the_block(runtime, block):
     assert runtime.shared_array((4,), np.dtype(np.float32), "site") is \
         block.shared_array.return_value

@@ -64,7 +64,7 @@ def test_a_failed_thread_releases_the_others(runtimes, block, activation, annota
     with pytest.raises(ValueError):
         ThreadedBlock().run(failing(0, activation), (), runtimes)
     block.barrier.abort.assert_called_once_with()
-    assert block.barrier.leave.call_count == 3
+    assert [c.args for c in block.barrier.leave.call_args_list] == [(0,)] * 3
 
 
 def test_the_threads_released_by_an_aborted_barrier_end_quietly(runtimes, activation, annotate):
