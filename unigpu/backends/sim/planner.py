@@ -1,0 +1,56 @@
+"""Choice of the way to run a kernel in the simulator."""
+
+from __future__ import annotations
+
+import enum
+from abc import ABC, abstractmethod
+from typing import Any, Callable, Mapping, Protocol, Tuple
+
+from .cooperative import BarrierCompiler, CooperativeUnavailableError
+from .strategy import BlockStrategy
+
+
+class Execution(enum.Enum):
+    """How the threads of a block run."""
+
+    SEQUENTIAL = "one after the other"
+    COOPERATIVE = "together, from barrier to barrier"
+    THREADED = "one Python thread per GPU thread"
+
+
+class BarrierDetector(Protocol):
+    """Does a kernel (or a device function it calls) use a barrier?"""
+
+    def __call__(self, function: Callable[..., Any]) -> bool:
+        """True if ``function`` synchronizes its threads."""
+
+
+class KernelPlanner(ABC):
+    """Chooses how to run a kernel."""
+
+    @abstractmethod
+    def plan(self, kernel: Callable[..., Any]) -> Tuple[Callable[..., Any], BlockStrategy]:
+        """Function to run and block strategy suited to ``kernel``."""
+
+
+class ExecutionPlanner(KernelPlanner):
+    """Choose the simplest execution that respects the barriers of a kernel.
+
+    :param compiler: cooperative rewriting of kernels with barriers (shared, cached).
+    :param strategies: the way to run a block, for each kind of execution.
+    :param uses_barrier: detection of the barriers.
+    """
+
+    def __init__(self, compiler: BarrierCompiler, strategies: Mapping[Execution, BlockStrategy],
+                 uses_barrier: BarrierDetector):
+        self._compiler = compiler
+        self._strategies = strategies
+        self._uses_barrier = uses_barrier
+
+    def plan(self, kernel: Callable[..., Any]) -> Tuple[Callable[..., Any], BlockStrategy]:
+        if not self._uses_barrier(kernel):
+            return kernel, self._strategies[Execution.SEQUENTIAL]
+        try:
+            return self._compiler.compile(kernel), self._strategies[Execution.COOPERATIVE]
+        except CooperativeUnavailableError:
+            return kernel, self._strategies[Execution.THREADED]

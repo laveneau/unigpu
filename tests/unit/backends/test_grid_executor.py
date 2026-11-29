@@ -1,20 +1,17 @@
-"""Execution of a grid by the simulator (unit: the compiler of barriers, the detection of
-barriers, the block strategies, the dimensions, the barriers, the shared blocks and the
-runtimes are mocked)."""
+"""Execution of a grid by the simulator (unit: the planner, the block strategy, the
+dimensions, the barriers, the shared blocks and the runtimes are mocked)."""
 
 import pytest
 
-from unigpu.backends.sim.cooperative import (
-    BarrierCompiler, CooperativeCompiler, CooperativeUnavailableError,
-)
 from unigpu.backends.sim import executor as executor_module
-from unigpu.backends.sim.executor import BarrierDetector, Execution, GridExecutor
+from unigpu.backends.sim.executor import GridExecutor
+from unigpu.backends.sim.planner import KernelPlanner
 from unigpu.backends.sim.strategy import BlockStrategy
 from unigpu.core.launch import LaunchConfig
 from unigpu.lang.runtime import Geometry
 
 from ..dims_doubles import dims
-from ..mocks import function_of, mock_of, patched
+from ..mocks import mock_of, patched
 
 
 def kernel(a):
@@ -22,51 +19,15 @@ def kernel(a):
 
 
 @pytest.fixture
-def compiler():
-    return mock_of(BarrierCompiler)
+def strategy():
+    return mock_of(BlockStrategy)
 
 
 @pytest.fixture
-def strategies():
-    return {execution: mock_of(BlockStrategy) for execution in Execution}
-
-
-@pytest.fixture
-def uses_barrier():
-    detector = function_of(BarrierDetector)
-    detector.return_value = False
-    return detector
-
-
-@pytest.fixture
-def executor(compiler, strategies, uses_barrier):
-    return GridExecutor(compiler, strategies, uses_barrier)
-
-
-def test_the_cooperative_compiler_is_a_barrier_compiler():
-    assert issubclass(CooperativeCompiler, BarrierCompiler)
-
-
-def test_a_kernel_without_barrier_runs_its_threads_one_after_the_other(
-        executor, compiler, strategies, uses_barrier):
-    assert executor.plan(kernel) == (kernel, strategies[Execution.SEQUENTIAL])
-    uses_barrier.assert_called_once_with(kernel)
-    compiler.compile.assert_not_called()
-
-
-def test_a_kernel_with_barriers_runs_as_a_generator(executor, compiler, strategies,
-                                                    uses_barrier):
-    uses_barrier.return_value = True
-    assert executor.plan(kernel) == (compiler.compile.return_value,
-                                     strategies[Execution.COOPERATIVE])
-    compiler.compile.assert_called_once_with(kernel)
-
-
-def test_a_kernel_that_cannot_be_rewritten_runs_one_thread_per_gpu_thread(
-        executor, compiler, strategies, uses_barrier):
-    uses_barrier.return_value = True
-    compiler.compile.side_effect = CooperativeUnavailableError("source not found")
-    assert executor.plan(kernel) == (kernel, strategies[Execution.THREADED])
+def executor(strategy):
+    planner = mock_of(KernelPlanner)
+    planner.plan.side_effect = lambda function: (f"{function.__name__} planned", strategy)
+    return GridExecutor(planner)
 
 
 @pytest.fixture
@@ -81,13 +42,13 @@ def block_parts(monkeypatch):
     return barrier, block, runtime
 
 
-def test_each_block_runs_its_threads_with_their_geometry(executor, strategies, block_parts):
+def test_each_block_runs_its_threads_with_their_geometry(executor, strategy, block_parts):
     barrier, block, runtime = block_parts
     config = mock_of(LaunchConfig, griddim=dims(2, 1, 1), blockdim=dims(3, 1, 1), sharedmem=64)
     executor.run(kernel, config, ["args"])
-    sequential = strategies[Execution.SEQUENTIAL]
-    assert [c.args[:2] for c in sequential.run.call_args_list] == [(kernel, ["args"])] * 2
-    geometries = [c.args[2] for c in sequential.run.call_args_list]
+    assert [c.args[:2] for c in strategy.run.call_args_list] == [
+        ("kernel planned", ["args"])] * 2
+    geometries = [c.args[2] for c in strategy.run.call_args_list]
     assert [[g[Geometry.BLOCK_IDX] for g in block] for block in geometries] == \
         [[(0, 0, 0)] * 3, [(1, 0, 0)] * 3]
     assert [g[Geometry.THREAD_IDX] for g in geometries[1]] == [(0, 0, 0), (1, 0, 0), (2, 0, 0)]

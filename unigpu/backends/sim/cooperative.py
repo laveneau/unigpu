@@ -1,15 +1,11 @@
-"""Cooperative execution of blocks: one generator per GPU thread, without system threads.
+"""Rewriting of kernels as generators: one per GPU thread, without system threads.
 
 A kernel containing barriers is rewritten (once, then cached) as a
 **generator**: each ``syncthreads()`` becomes a ``yield`` that gives control
 back to the simulator, each call of a device function with barriers becomes
 a ``yield from``. The simulator advances every thread of the block up to the
-next barrier of the block, then resumes them together.
-
-The warps go one after the other: each one crosses all its own barriers
-(``syncwarp()``) and reaches the barrier of the block, or the end of the kernel,
-before the next one moves. If they advanced together, a ``syncwarp()`` would also
-synchronize the warps with each other, and hide a missing ``syncthreads()``.
+next barrier of the block, then resumes them together
+(see ``cooperative_block.py``).
 
 Advantages over one system thread per GPU thread:
 
@@ -26,27 +22,18 @@ import ast
 import copy
 import functools
 import inspect
-import itertools
 import weakref
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Callable, Dict, Optional, Set
 
 from ... import lang
 from ...compiler.source import FunctionSource, ParsedSource, SourceReader, TreeRewriter
-from ...errors import DivergentBarrierError, UnigpuError
-from ...lang.runtime import activated
-from ...lang.stubs import check_predicate
+from ...errors import UnigpuError
 from .analysis import uses_barrier
-from .diagnostics import annotate, describe_thread
-from .runtime import ThreadRuntime
-from .strategy import BlockStrategy
+from .barrier_requests import WARP_BARRIER, barrier_request
 
 #: Name, in the rewritten code, of the function that builds a barrier request.
 REQUEST_FUNCTION = "_ug_barrier_request"
-
-#: Kind of the barrier of a warp (the others are those of the block).
-WARP_BARRIER = "syncwarp"
 
 _BARRIER_KINDS = {
     id(lang.syncthreads): (lang.syncthreads, "syncthreads"),
@@ -60,47 +47,6 @@ _MISSING = object()
 
 class CooperativeUnavailableError(UnigpuError):
     """The kernel cannot be run cooperatively (source missing...)."""
-
-
-class BarrierRequest(ABC):
-    """Barrier reached by a thread: kind, contribution to the vote, source line."""
-
-    kind: str
-    contribution: int
-    line: int
-
-    @abstractmethod
-    def reply(self, count: int, threads: int) -> Optional[int]:
-        """Value returned to the thread when the whole block has reached the barrier.
-
-        :param count: sum of the contributions of the threads of the block.
-        """
-
-
-@dataclass(frozen=True)
-class BarrierVote(BarrierRequest):
-    """Request of a thread, with its vote for the barriers that count."""
-
-    kind: str
-    contribution: int
-    line: int
-
-    def reply(self, count: int, threads: int) -> Optional[int]:
-        if self.kind == "syncthreads_count":
-            return count
-        if self.kind == "syncthreads_and":
-            return int(count == threads)
-        if self.kind == "syncthreads_or":
-            return int(count > 0)
-        return None
-
-
-def barrier_request(kind: str, predicate: Any, line: int) -> BarrierRequest:
-    """Build the request emitted by ``yield`` in place of a barrier."""
-    if kind in ("syncthreads", WARP_BARRIER):
-        return BarrierVote(kind, 0, line)
-    check_predicate(kind, predicate)
-    return BarrierVote(kind, int(predicate != 0), line)
 
 
 class BarrierRewriter(ast.NodeTransformer, TreeRewriter):
@@ -223,82 +169,3 @@ def _rebuilt(source: FunctionSource, tree: Any,
         return source.rebuild(tree, namespace)
     except SyntaxError as error:
         raise CooperativeUnavailableError(str(error)) from None
-
-
-#: A thread of a block: its runtime, its generator and what it sends or receives.
-_Thread = Tuple[ThreadRuntime, Any, Any]
-
-
-def _at_warp_barrier(waiting: Sequence[_Thread]) -> bool:
-    """Do the threads of a warp, if any is left, all wait at the barrier of the warp?
-
-    :raises DivergentBarrierError: if they do, but not all at the same one.
-    """
-    requests = [request for _, _, request in waiting]
-    if not requests or any(request.kind != WARP_BARRIER for request in requests):
-        return False
-    _check_convergence(requests, "warp")
-    return True
-
-
-def _released_block(waiting: Sequence[_Thread], threads: int) -> List[_Thread]:
-    """The threads of the block, with the reply of the barrier where they all wait."""
-    _check_convergence([request for _, _, request in waiting], "block")
-    count = sum(request.contribution for _, _, request in waiting)
-    return [(runtime, generator, request.reply(count, threads))
-            for runtime, generator, request in waiting]
-
-
-def _check_convergence(requests: Sequence[BarrierRequest], group: str) -> None:
-    """:raises DivergentBarrierError: if the threads of ``group`` wait at different barriers."""
-    sites = sorted({(request.line, request.kind) for request in requests})
-    if len(sites) > 1:
-        lines = ", ".join(f"line {line} ({kind})" for line, kind in sites)
-        raise DivergentBarrierError(
-            f"divergent barrier: threads of the same {group} wait at different "
-            f"barriers ({lines}). On a real GPU, the kernel hangs or gives an undefined "
-            f"result: each barrier must be reached by every thread of the {group}.")
-
-
-class CooperativeBlock(BlockStrategy):
-    """Run the threads of a block in steps, from one barrier of the block to the next,
-    one warp after the other."""
-
-    def run(self, kernel: Callable[..., Any], args: Sequence[Any],
-            runtimes: Sequence[ThreadRuntime]) -> None:
-        """Run the generator version ``kernel`` for each thread of the block."""
-        pending: List[_Thread] = [(runtime, kernel(*args), None) for runtime in runtimes]
-        while pending:
-            waiting: List[_Thread] = []
-            for _, warp in itertools.groupby(pending, lambda thread: thread[0].warp):
-                waiting += self._advanced_warp(list(warp))
-            pending = _released_block(waiting, len(runtimes))
-
-    def _advanced_warp(self, pending: Sequence[_Thread]) -> List[_Thread]:
-        """The threads of a warp that wait for the block, once past the barriers of the warp."""
-        waiting = self._advanced(pending)
-        while _at_warp_barrier(waiting):
-            waiting = self._advanced([(runtime, generator, None)
-                                      for runtime, generator, _ in waiting])
-        return waiting
-
-    def _advanced(self, pending: Sequence[_Thread]) -> List[_Thread]:
-        """The threads stopped at a barrier, with their request, after their next step."""
-        waiting = []
-        for runtime, generator, reply in pending:
-            request = self._advance(runtime, generator, reply)
-            if request is not None:
-                waiting.append((runtime, generator, request))
-        return waiting
-
-    @staticmethod
-    def _advance(runtime: ThreadRuntime, generator: Any,
-                 reply: Optional[int]) -> Optional[BarrierRequest]:
-        with activated(runtime):
-            try:
-                return generator.send(reply)
-            except StopIteration:
-                return None
-            except Exception as error:
-                annotate(error, describe_thread(runtime))
-                raise

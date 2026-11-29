@@ -4,9 +4,10 @@ kernels are generators written by hand)."""
 
 import pytest
 
-from unigpu.backends.sim import cooperative
+from unigpu.backends.sim import cooperative_block
 from unigpu.backends.sim.barrier import BlockBarrier
-from unigpu.backends.sim.cooperative import BarrierRequest, BarrierVote, CooperativeBlock
+from unigpu.backends.sim.barrier_requests import BarrierRequest, BarrierVote
+from unigpu.backends.sim.cooperative_block import CooperativeBlock
 from unigpu.backends.sim.strategy import BlockStrategy
 from unigpu.errors import DivergentBarrierError
 
@@ -21,7 +22,7 @@ def runtimes():
 
 @pytest.fixture
 def activation(monkeypatch):
-    return patched_activation(monkeypatch, cooperative)
+    return patched_activation(monkeypatch, cooperative_block)
 
 
 def request(kind="syncthreads", contribution=0, line=1, reply=None):
@@ -174,7 +175,7 @@ def test_a_warp_barrier_does_not_meet_a_block_barrier(warps, activation):
 
 
 def test_an_error_tells_the_thread_that_raised_it(runtimes, activation, monkeypatch):
-    annotate = patched_diagnostics(monkeypatch, cooperative)
+    annotate = patched_diagnostics(monkeypatch, cooperative_block)
 
     def kernel():
         yield request()

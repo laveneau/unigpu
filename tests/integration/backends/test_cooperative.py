@@ -7,12 +7,11 @@ import pytest
 
 import unigpu as gpu
 from unigpu import syncthreads
-from unigpu.backends.sim.cooperative import (
-    BarrierVote, CooperativeBlock, CooperativeCompiler, CooperativeUnavailableError,
-    barrier_request,
-)
+from unigpu.backends.sim.barrier_requests import BarrierVote, barrier_request
+from unigpu.backends.sim.cooperative import CooperativeCompiler, CooperativeUnavailableError
+from unigpu.backends.sim.cooperative_block import CooperativeBlock
 from unigpu.backends.sim.executor import SequentialBlock, ThreadedBlock
-from unigpu.backends.sim.provider import grid_executor
+from unigpu.backends.sim.provider import execution_planner, grid_executor
 from unigpu.compiler.source import SourceReader
 from unigpu.core.launch import LaunchParameters
 from unigpu.errors import UnigpuError
@@ -110,10 +109,10 @@ def test_votes(no_threads):
 
 
 def test_plans():
-    executor = grid_executor()
-    assert isinstance(executor.plan(reverse_kernel)[1], CooperativeBlock)
-    assert isinstance(executor.plan(lambda a: None)[1], SequentialBlock)
-    assert isinstance(executor.plan(comprehension_barrier)[1], ThreadedBlock)
+    planner = execution_planner()
+    assert isinstance(planner.plan(reverse_kernel)[1], CooperativeBlock)
+    assert isinstance(planner.plan(lambda a: None)[1], SequentialBlock)
+    assert isinstance(planner.plan(comprehension_barrier)[1], ThreadedBlock)
 
 
 def test_divergent_barriers_are_detected():
@@ -152,7 +151,7 @@ def test_kernels_without_source_fall_back_to_threads():
     exec("def k(a):\n    gpu.syncthreads()\n", namespace)
     with pytest.raises(CooperativeUnavailableError):
         CooperativeCompiler().compile(namespace["k"])
-    assert isinstance(grid_executor().plan(namespace["k"])[1], ThreadedBlock)
+    assert isinstance(execution_planner().plan(namespace["k"])[1], ThreadedBlock)
 
 
 def test_a_source_that_cannot_be_read_falls_back():

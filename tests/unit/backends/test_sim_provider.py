@@ -1,10 +1,11 @@
 """Platform of the simulator (unit: the system, the strategies, the compiler of the barriers,
-the executor, the driver, the specifications, the devices and the platforms are mocked)."""
+the planner, the executor, the driver, the specifications, the devices and the platforms are
+mocked)."""
 
 import pytest
 
 from unigpu.backends.sim import provider
-from unigpu.backends.sim.executor import Execution
+from unigpu.backends.sim.planner import Execution
 from unigpu.backends.sim.provider import SimDevice, SimPlatform, SimProvider
 from unigpu.core.device import DeviceInfo, DeviceType
 from unigpu.core.provider import PlatformProvider
@@ -12,17 +13,24 @@ from unigpu.core.provider import PlatformProvider
 from ..mocks import mock_of, patched
 
 PARTS = ("CooperativeCompiler", "SequentialBlock", "CooperativeBlock", "ThreadedBlock",
-         "GridExecutor")
+         "ExecutionPlanner")
 
 
 def test_the_simulator_runs_its_blocks_by_the_strategy_suited_to_them(monkeypatch):
     parts = {name: patched(monkeypatch, provider, name) for name in PARTS}
-    assert provider.grid_executor() is parts["GridExecutor"].return_value
+    assert provider.execution_planner() is parts["ExecutionPlanner"].return_value
     strategies = {Execution.SEQUENTIAL: parts["SequentialBlock"].return_value,
                   Execution.COOPERATIVE: parts["CooperativeBlock"].return_value,
                   Execution.THREADED: parts["ThreadedBlock"].return_value}
-    parts["GridExecutor"].assert_called_once_with(parts["CooperativeCompiler"].return_value,
-                                                  strategies, provider.uses_barrier)
+    parts["ExecutionPlanner"].assert_called_once_with(
+        parts["CooperativeCompiler"].return_value, strategies, provider.uses_barrier)
+
+
+def test_the_grid_executor_follows_the_planner(monkeypatch):
+    planner = patched(monkeypatch, provider, "execution_planner")
+    executor = patched(monkeypatch, provider, "GridExecutor")
+    assert provider.grid_executor() is executor.return_value
+    executor.assert_called_once_with(planner.return_value)
 
 
 @pytest.fixture

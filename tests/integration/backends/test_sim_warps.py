@@ -6,9 +6,9 @@ import pytest
 
 from unigpu import lang
 from unigpu.backends.sim.checked import checked
-from unigpu.backends.sim.cooperative import CooperativeBlock
+from unigpu.backends.sim.cooperative_block import CooperativeBlock
 from unigpu.backends.sim.executor import ThreadedBlock
-from unigpu.backends.sim.provider import grid_executor
+from unigpu.backends.sim.provider import execution_planner, grid_executor
 from unigpu.core.launch import LaunchParameters
 
 THREADS = 96
@@ -66,9 +66,8 @@ def without_source(text, name):
 
 
 def run(kernel, strategy, *arrays):
-    executor = grid_executor()
-    assert isinstance(executor.plan(kernel)[1], strategy)
-    executor.run(kernel, LaunchParameters.create((1, THREADS)), [checked(a) for a in arrays])
+    assert isinstance(execution_planner().plan(kernel)[1], strategy)
+    grid_executor().run(kernel, LaunchParameters.create((1, THREADS)), [checked(a) for a in arrays])
 
 
 @pytest.mark.parametrize("kernel, strategy", [

@@ -3,8 +3,9 @@ and, for the building of a request, the vote are mocked)."""
 
 import pytest
 
-from unigpu.backends.sim import cooperative
-from unigpu.backends.sim.cooperative import BarrierRequest, BarrierVote, barrier_request
+from unigpu.backends.sim import barrier_requests
+from unigpu.backends.sim.barrier_requests import (BarrierRequest, BarrierVote,
+                                                  barrier_request)
 
 from ..mocks import patched
 
@@ -22,12 +23,12 @@ def test_the_reply_of_a_barrier_depends_on_its_kind(kind, contribution, count, t
 
 @pytest.fixture
 def vote(monkeypatch):
-    return patched(monkeypatch, cooperative, "BarrierVote")
+    return patched(monkeypatch, barrier_requests, "BarrierVote")
 
 
 @pytest.fixture
 def check(monkeypatch):
-    return patched(monkeypatch, cooperative, "check_predicate")
+    return patched(monkeypatch, barrier_requests, "check_predicate")
 
 
 @pytest.mark.parametrize("kind", ["syncthreads", "syncwarp"])

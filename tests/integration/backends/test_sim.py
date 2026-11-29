@@ -8,7 +8,8 @@ import pytest
 import unigpu as gpu
 from unigpu.backends.sim import SimProvider
 from unigpu.backends.sim.barrier import BarrierAbortedError, BlockBarrier, ConditionBarrier
-from unigpu.backends.sim.cooperative import BarrierRequest, BarrierRewriter, BarrierVote
+from unigpu.backends.sim.barrier_requests import BarrierRequest, BarrierVote
+from unigpu.backends.sim.cooperative import BarrierRewriter
 from unigpu.backends.sim.checked import BoundsCheckedArray, CheckedArray, checked
 from unigpu.backends.sim.analysis import uses_barrier
 from unigpu.backends.sim.provider import grid_executor

@@ -5,9 +5,9 @@ gives the form of the kernel it runs (a function, or its generator version)."""
 
 import pytest
 
-from unigpu.backends.sim import cooperative, executor
+from unigpu.backends.sim import cooperative_block, executor
 from unigpu.backends.sim.barrier import BlockBarrier
-from unigpu.backends.sim.cooperative import CooperativeBlock
+from unigpu.backends.sim.cooperative_block import CooperativeBlock
 from unigpu.backends.sim.executor import SequentialBlock, ThreadedBlock
 from unigpu.backends.sim.strategy import BlockStrategy
 
@@ -75,7 +75,7 @@ class TestThreadedBlock(BlockStrategyContract):
 
 class TestCooperativeBlock(BlockStrategyContract):
     realization = CooperativeBlock
-    module = cooperative
+    module = cooperative_block
 
     def kernel(self, body):
         def generator(*args):

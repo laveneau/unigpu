@@ -4,32 +4,30 @@ Three strategies to run a block (Strategy pattern):
 
 * :class:`SequentialBlock`: the threads run one after the other. Exact when
   the kernel contains no barrier, and the fastest;
-* :class:`~unigpu.backends.sim.cooperative.CooperativeBlock`: kernel rewritten
+* :class:`~unigpu.backends.sim.cooperative_block.CooperativeBlock`: kernel rewritten
   as a generator, the threads advance together from barrier to barrier,
-  without system threads (see ``cooperative.py``);
+  without system threads;
 * :class:`ThreadedBlock`: one Python thread per GPU thread. Fallback when the
   kernel cannot be rewritten (source not found...).
 
-The :class:`GridExecutor` receives them, indexed by :class:`Execution`.
+The :class:`~unigpu.backends.sim.planner.KernelPlanner` chooses one for each kernel.
 """
 
 from __future__ import annotations
 
 import contextlib
-import enum
 import functools
 import itertools
 import threading
 from abc import ABC, abstractmethod
-from typing import (Any, Callable, Dict, Iterator, List, Mapping, Optional, Protocol, Sequence,
-                    Tuple)
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence
 
 from ...core.dims import Dim3, Extent3
 from ...core.launch import LaunchConfig
 from ...lang.runtime import Geometry, activated
 from .barrier import BarrierAbortedError, ConditionBarrier
-from .cooperative import BarrierCompiler, CooperativeUnavailableError
 from .diagnostics import annotate, describe_thread
+from .planner import KernelPlanner
 from .runtime import WARP_SIZE, SharedBlock, ThreadRuntime
 from .strategy import BlockStrategy
 
@@ -126,46 +124,17 @@ class GridRunner(ABC):
         """Run ``kernel`` on the whole grid of ``config``."""
 
 
-class Execution(enum.Enum):
-    """How the threads of a block run."""
-
-    SEQUENTIAL = "one after the other"
-    COOPERATIVE = "together, from barrier to barrier"
-    THREADED = "one Python thread per GPU thread"
-
-
-class BarrierDetector(Protocol):
-    """Does a kernel (or a device function it calls) use a barrier?"""
-
-    def __call__(self, function: Callable[..., Any]) -> bool:
-        """True if ``function`` synchronizes its threads."""
-
-
 class GridExecutor(GridRunner):
     """Run a complete launch, block by block.
 
-    :param compiler: cooperative rewriting of kernels with barriers (shared, cached).
-    :param strategies: the way to run a block, for each kind of execution.
-    :param uses_barrier: detection of the barriers.
+    :param planner: chooses the way to run a kernel.
     """
 
-    def __init__(self, compiler: BarrierCompiler, strategies: Mapping[Execution, BlockStrategy],
-                 uses_barrier: BarrierDetector):
-        self._compiler = compiler
-        self._strategies = strategies
-        self._uses_barrier = uses_barrier
-
-    def plan(self, kernel: Callable[..., Any]) -> Tuple[Callable[..., Any], BlockStrategy]:
-        """Function to run and block strategy suited to ``kernel``."""
-        if not self._uses_barrier(kernel):
-            return kernel, self._strategies[Execution.SEQUENTIAL]
-        try:
-            return self._compiler.compile(kernel), self._strategies[Execution.COOPERATIVE]
-        except CooperativeUnavailableError:
-            return kernel, self._strategies[Execution.THREADED]
+    def __init__(self, planner: KernelPlanner):
+        self._planner = planner
 
     def run(self, kernel: Callable[..., Any], config: LaunchConfig, args: Sequence[Any]) -> None:
-        body, strategy = self.plan(kernel)
+        body, strategy = self._planner.plan(kernel)
         atomic_lock = threading.Lock()
         threads = _thread_indices(config.blockdim)
         for block_index in _block_indices(config.griddim):
