@@ -59,7 +59,7 @@ class ReferenceVisitor(NodeVisitor):
         obj = self.ctx.source.lookup(node.id)
         if self.ctx.source.is_missing(obj):
             raise self.ctx.error(f"unknown name: '{node.id}'", node)
-        return self.classify(obj)
+        return self._referenced(obj, node)
 
     def visit_Attribute(self, node: ast.Attribute, expressions: Expressions) -> Value:
         base = expressions.value(node.value)
@@ -74,9 +74,15 @@ class ReferenceVisitor(NodeVisitor):
 
     def _attribute_of(self, obj: Any, node: ast.Attribute) -> Value:
         try:
-            return self.classify(getattr(obj, node.attr))
+            value = getattr(obj, node.attr)
         except AttributeError:
             raise self.ctx.error(f"unknown attribute: {node.attr}", node) from None
+        return self._referenced(value, node)
+
+    def _referenced(self, obj: Any, node: ast.expr) -> Value:
+        """Value of ``obj``, named by ``node``: a primitive, or known at compile time."""
+        handler = self.ctx.registry.value(obj)
+        return self.classify(obj) if handler is None else handler.lower_value(self.ctx, node)
 
     def _array_attribute(self, array: ArrayValue, node: ast.Attribute) -> Value:
         if node.attr == "shape":

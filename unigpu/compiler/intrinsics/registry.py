@@ -125,6 +125,14 @@ class AttributeIntrinsic(ABC):
         """C value of the attribute ``node.attr`` of ``obj``."""
 
 
+class ValueIntrinsic(ABC):
+    """Translator of a primitive read as a value (``laneid``, without call or attribute)."""
+
+    @abstractmethod
+    def lower_value(self, ctx: FunctionContext, node: ast.expr) -> Value:
+        """C value of the primitive, which ``node`` names."""
+
+
 class IntrinsicRegistry(ABC):
     """Associate Python objects with their translators."""
 
@@ -137,12 +145,20 @@ class IntrinsicRegistry(ABC):
         """Register the translator of the attribute accesses of ``obj``."""
 
     @abstractmethod
+    def register_value(self, obj: Any, intrinsic: ValueIntrinsic) -> None:
+        """Register the translator of the value of ``obj``."""
+
+    @abstractmethod
     def call(self, obj: Any) -> Optional[Intrinsic]:
         """Translator of the calls of ``obj`` (or ``None``)."""
 
     @abstractmethod
     def attribute(self, obj: Any) -> Optional[AttributeIntrinsic]:
         """Translator of the attributes of ``obj`` (or ``None``)."""
+
+    @abstractmethod
+    def value(self, obj: Any) -> Optional[ValueIntrinsic]:
+        """Translator of the value of ``obj`` (or ``None``)."""
 
 
 class IntrinsicTable(IntrinsicRegistry):
@@ -151,6 +167,7 @@ class IntrinsicTable(IntrinsicRegistry):
     def __init__(self) -> None:
         self._calls: Dict[int, Tuple[Any, Intrinsic]] = {}
         self._attributes: Dict[int, Tuple[Any, AttributeIntrinsic]] = {}
+        self._values: Dict[int, Tuple[Any, ValueIntrinsic]] = {}
 
     def register(self, obj: Any, intrinsic: Intrinsic) -> None:
         self._calls[id(obj)] = (obj, intrinsic)
@@ -158,10 +175,17 @@ class IntrinsicTable(IntrinsicRegistry):
     def register_attribute(self, obj: Any, intrinsic: AttributeIntrinsic) -> None:
         self._attributes[id(obj)] = (obj, intrinsic)
 
+    def register_value(self, obj: Any, intrinsic: ValueIntrinsic) -> None:
+        self._values[id(obj)] = (obj, intrinsic)
+
     def call(self, obj: Any) -> Optional[Intrinsic]:
         entry = self._calls.get(id(obj))
         return entry[1] if entry is not None and entry[0] is obj else None
 
     def attribute(self, obj: Any) -> Optional[AttributeIntrinsic]:
         entry = self._attributes.get(id(obj))
+        return entry[1] if entry is not None and entry[0] is obj else None
+
+    def value(self, obj: Any) -> Optional[ValueIntrinsic]:
+        entry = self._values.get(id(obj))
         return entry[1] if entry is not None and entry[0] is obj else None

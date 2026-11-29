@@ -7,7 +7,7 @@ import pytest
 from unigpu.compiler.context import FunctionContext
 from unigpu.compiler.intrinsics.registry import (AttributeIntrinsic, CallSite, Intrinsic,
                                                  IntrinsicCall, IntrinsicRegistry,
-                                                 IntrinsicTable)
+                                                 IntrinsicTable, ValueIntrinsic)
 from unigpu.compiler.translators import Expressions
 from unigpu.errors import TranslationError
 
@@ -21,9 +21,12 @@ def test_the_table_and_the_call_realize_their_interfaces():
 def test_a_primitive_is_found_by_the_identity_of_its_object():
     registry, marker = IntrinsicTable(), object()
     intrinsic, attribute = mock_of(Intrinsic), mock_of(AttributeIntrinsic)
+    value = mock_of(ValueIntrinsic)
     registry.register(marker, intrinsic)
     registry.register_attribute(marker, attribute)
+    registry.register_value(marker, value)
     assert registry.call(marker) is intrinsic and registry.attribute(marker) is attribute
+    assert registry.value(marker) is value and registry.value(object()) is None
     assert registry.call(object()) is None and registry.attribute(object()) is None
 
 

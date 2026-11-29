@@ -28,6 +28,12 @@ class Recording(IntrinsicRegistry):
     def register_attribute(self, obj, intrinsic):
         """The attributes are not calls."""
 
+    def register_value(self, obj, intrinsic):
+        """The values are not calls."""
+
+    def value(self, obj):
+        raise NotImplementedError
+
     def call(self, obj):
         raise NotImplementedError
 

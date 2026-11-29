@@ -10,7 +10,8 @@ import pytest
 from unigpu.compiler import references
 from unigpu.compiler.context import FunctionContext
 from unigpu.compiler.dialects.base import Dialect
-from unigpu.compiler.intrinsics.registry import AttributeIntrinsic, IntrinsicRegistry
+from unigpu.compiler.intrinsics.registry import (AttributeIntrinsic, IntrinsicRegistry,
+                                                 ValueIntrinsic)
 from unigpu.compiler.references import ReferenceVisitor
 from unigpu.compiler.scope import Scope, Variable
 from unigpu.compiler.source import FunctionSource
@@ -50,6 +51,7 @@ def ctx():
     scope.variable.return_value = None
     registry = mock_of(IntrinsicRegistry)
     registry.attribute.return_value = None
+    registry.value.return_value = None
     ctx = mock_of(FunctionContext, dialect=dialect, source=source, scope=scope,
                   registry=registry, default_float=FLOAT32)
     ctx.error.side_effect = lambda message, node=None: TranslationError(message)
@@ -152,6 +154,16 @@ def test_an_intrinsic_attribute_is_lowered_by_its_handler(unit, ctx, expressions
     assert visit(unit, "math.x", expressions) is handler.lower_attribute.return_value
     obj, context, node = handler.lower_attribute.call_args.args
     assert (obj, context, node.attr) == (math, ctx, "x")
+
+
+@pytest.mark.parametrize("text, obj", [("N", 7), ("math.pi", math.pi)])
+def test_an_intrinsic_value_is_lowered_by_its_handler(unit, ctx, expressions, text, obj):
+    handler = mock_of(ValueIntrinsic)
+    ctx.registry.value.side_effect = lambda value: handler if value == obj else None
+    expressions.value.return_value = static(math)
+    assert visit(unit, text, expressions) is handler.lower_value.return_value
+    context, node = handler.lower_value.call_args.args
+    assert context is ctx and ast.unparse(node) == text
 
 
 def test_a_scalar_has_no_attribute(unit, expressions):
