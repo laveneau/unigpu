@@ -303,6 +303,16 @@ barrier placed in a branch that not every thread of the block takes raises a
 result. Device functions can also be called directly from Python, so they
 can be unit-tested.
 
+**A right result on the simulator does not prove that no barrier is missing.**
+Between two barriers of the block, its warps run one after the other, from the
+first to the last, and `syncwarp()` synchronizes only the threads of one warp.
+If `syncthreads()` is missing, a warp that reads what a later warp should have
+written gets a wrong result, as it can on a GPU. But a warp that reads what an
+earlier warp wrote still gets the right one. For the same reason, a warp must
+not wait in a loop for a later warp: on the simulator, the loop never ends.
+This applies to the kernels rewritten as generators; the others (source not
+found) use system threads, whose order varies.
+
 ## Examples
 
 The `examples/` folder offers a progression of lab sessions: download it
