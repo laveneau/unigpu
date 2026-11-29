@@ -125,8 +125,9 @@ def bound(monkeypatch):
 
 
 def launched(driver, cl, translation, fastmath=False, **config):
-    """Launch a kernel."""
-    program = mock_of(TranslatedProgram, kernel_name="k", source="src", slots=())
+    """Launch a kernel, whose program needs the option ``-program``."""
+    program = mock_of(TranslatedProgram, kernel_name="k", source="src", slots=(),
+                      build_options=("-program",))
     translation.compiled.side_effect = lambda kernel, arguments, build: mock_of(
         CompiledProgram, program=program, handle=build(program))
     settings = {"griddim": dims(4, 2, 1), "blockdim": dims(32, 1, 1), "stream": 0,
@@ -146,7 +147,8 @@ def limits(cl, bound):
     return sizes
 
 
-@pytest.mark.parametrize("fastmath, options", [(True, [FAST_MATH_OPTION]), (False, [])])
+@pytest.mark.parametrize("fastmath, options", [
+    (True, ["-program", FAST_MATH_OPTION]), (False, ["-program"])])
 def test_a_kernel_is_built_with_its_options(driver, cl, translation, limits, made, fastmath,
                                             options):
     launched(driver, cl, translation, fastmath=fastmath)

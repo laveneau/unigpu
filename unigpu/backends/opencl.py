@@ -1,7 +1,8 @@
 """OpenCL backend (PyOpenCL): NVIDIA, AMD and Intel GPUs, CPUs (POCL), FPGAs...
 
 Every installed OpenCL platform (ICD) is discovered, with all its devices.
-Kernels are translated to OpenCL C 1.2.
+Kernels are translated to OpenCL C 1.2; those that use the warps need the subgroups of
+the device (:mod:`~unigpu.backends.opencl_subgroups`).
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from ..core.options import JitOptions
 from ..core.provider import BackendUnavailableError, PlatformProvider
 from ..core.streams import Stream, TimestampEvent
 from ..errors import CompilationError, LaunchError, UnigpuError
+from .opencl_subgroups import warps_of
 from .translated import BoundArgument, KernelLaunch, TranslatingDriver
 from .translation import KernelTranslation, translation_in
 
@@ -80,10 +82,11 @@ class OpenCLDevice(Device["OpenCLPlatform"]):
         return OpenCLDriver(self, self.platform.cl, translation_in(self.dialect()))
 
     def dialect(self) -> OpenCLDialect:
-        """OpenCL C, with ``double`` if the device supports it."""
+        """OpenCL C, with ``double`` and the subgroups if the device supports them."""
         fp64 = self.info.supports_float64
         return OpenCLDialect(default_float=T.FLOAT64 if fp64 else T.FLOAT32,
-                             supports_float64=fp64)
+                             supports_float64=fp64,
+                             warps=warps_of(self.cl_device, self.platform.cl.Error))
 
 
 class OpenCLPlatform(Platform):
@@ -219,6 +222,11 @@ class MeasuredKernel(OpenCLKernel):
     static_shared: int
 
 
+def _build_options(program: TranslatedProgram, options: JitOptions) -> List[str]:
+    """Options of the OpenCL compiler for ``program``."""
+    return [*program.build_options, *([FAST_MATH_OPTION] if options.fastmath else [])]
+
+
 class OpenCLDriver(TranslatingDriver[OpenCLBuffer, OpenCLStream, OpenCLEvent]):
     """OpenCL driver: one context, and one command queue per stream."""
 
@@ -286,9 +294,9 @@ class OpenCLDriver(TranslatingDriver[OpenCLBuffer, OpenCLStream, OpenCLEvent]):
 
         :raises CompilationError: if the OpenCL compiler rejects the source.
         """
-        build_options = [FAST_MATH_OPTION] if options.fastmath else []
         try:
-            return self.cl.Program(self.context, program.source).build(options=build_options)
+            return self.cl.Program(self.context, program.source).build(
+                options=_build_options(program, options))
         except self.cl.Error as error:
             raise CompilationError(f"the OpenCL compiler rejected the kernel:\n{error}",
                                    program.source) from None

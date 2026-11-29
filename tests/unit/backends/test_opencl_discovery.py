@@ -77,12 +77,15 @@ def test_a_device_is_described_by_pyopencl(monkeypatch, platform, cl):
 def test_a_device_drives_opencl_in_its_dialect(monkeypatch, platform, cl, fp64, default_float):
     patched(monkeypatch, opencl, "device_info",
             return_value=mock_of(DeviceInfo, supports_float64=fp64))
+    warps = patched(monkeypatch, opencl, "warps_of")
     dialect = patched(monkeypatch, opencl, "OpenCLDialect")
     translation = patched(monkeypatch, opencl, "translation_in")
     driver = patched(monkeypatch, opencl, "OpenCLDriver")
     device = OpenCLDevice(platform, 0, "cl device")
     assert device.create_driver() is driver.return_value
-    dialect.assert_called_once_with(default_float=default_float, supports_float64=fp64)
+    warps.assert_called_once_with("cl device", cl.Error)
+    dialect.assert_called_once_with(default_float=default_float, supports_float64=fp64,
+                                    warps=warps.return_value)
     translation.assert_called_once_with(dialect.return_value)
     driver.assert_called_once_with(device, cl, translation.return_value)
 

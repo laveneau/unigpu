@@ -114,8 +114,11 @@ class TestOpenCLPlatform(LimitedPlatformContract):
         monkeypatch.setattr(opencl, "device_info", lambda cl, device: specs(device))
 
     def platform(self):
+        def devices():
+            return raw_devices(version="OpenCL 1.2 ", extensions="")
+
         cl_platform = SimpleNamespace(name="OpenCL ", vendor="Vendor ", version="3.0 ",
-                                      get_devices=raw_devices)
+                                      get_devices=devices)
         return OpenCLPlatform(FakeOpenCL, 0, cl_platform)
 
 

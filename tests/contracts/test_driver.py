@@ -61,7 +61,8 @@ def translation():
              mock_of(ParamSlot, kind=SlotKind.SCALAR, binding=1, arg_index=1,
                      dtype=np.dtype(np.int32)),
              mock_of(ParamSlot, kind=SlotKind.DYNAMIC_SHARED, binding=0))
-    program = mock_of(TranslatedProgram, slots=slots, source="source", kernel_name="kernel")
+    program = mock_of(TranslatedProgram, slots=slots, source="source", kernel_name="kernel",
+                      build_options=())
     translated = mock_of(KernelTranslation)
     translated.source.return_value = program.source
     translated.compiled.side_effect = lambda kernel, args, build: \
