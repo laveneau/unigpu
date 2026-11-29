@@ -1,9 +1,25 @@
 """Arrays whose accesses by a kernel are checked."""
 
+import numbers
+
 import numpy as np
 import pytest
 
 from unigpu.backends.sim.checked import CheckedArray, checked
+
+
+@numbers.Integral.register
+class Two:
+    """Integral number which is neither of Python nor of NumPy."""
+
+    def __index__(self):
+        return 2
+
+    def __ge__(self, other):
+        return other <= 2
+
+    def __lt__(self, other):
+        return other > 2
 
 
 @pytest.fixture
@@ -20,6 +36,10 @@ def test_a_checked_array_is_a_view():
 
 def test_a_kernel_reads_an_element_by_its_indices(matrix):
     assert matrix[1, 2] == 5 and matrix[np.int64(0), 1] == 1
+
+
+def test_an_index_may_be_any_integral_number(matrix):
+    assert matrix[0, Two()] == 2
 
 
 @pytest.mark.parametrize("index", [1, (0, slice(None)), (True, 0), (0, 1.0)])

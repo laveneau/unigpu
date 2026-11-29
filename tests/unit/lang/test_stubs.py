@@ -2,6 +2,7 @@
 runtime is a fake that records the calls, the dimensions it gives are mocked)."""
 
 import math
+import numbers
 import threading
 
 import numpy as np
@@ -98,6 +99,26 @@ def test_synchronization(runtime):
     assert gpu.syncthreads_and(1) == 1 and gpu.syncthreads_and(0) == 0
     assert gpu.syncthreads_or(np.int64(2)) == 1 and gpu.syncthreads_or(0) == 0
     assert runtime.calls[0] == "sync" and ("count", True) in runtime.calls
+
+
+def test_the_barrier_of_the_warp_is_that_of_the_runtime(runtime):
+    stubs.syncwarp()
+    assert runtime.calls == ["syncwarp"]
+
+
+def test_the_position_in_the_warp_is_read_from_the_runtime(runtime):
+    assert stubs.read_warpsize() == 32 and stubs.read_laneid() == 7
+
+
+def test_the_position_in_the_warp_is_made_of_integers_that_need_no_call():
+    assert isinstance(stubs.warpsize, numbers.Integral)
+    assert isinstance(stubs.laneid, numbers.Integral)
+    assert (repr(stubs.warpsize), repr(stubs.laneid)) == ("unigpu.warpsize", "unigpu.laneid")
+
+
+def test_a_vote_predicate_may_be_any_integral_number():
+    predicate = mock_of(numbers.Integral)
+    stubs.check_predicate("syncthreads_count", predicate)
 
 
 @pytest.mark.parametrize("predicate", [True, np.bool_(False), 1.5, "oui"])

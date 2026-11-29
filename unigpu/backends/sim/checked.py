@@ -7,6 +7,7 @@ both with an explicit ``IndexError``.
 
 from __future__ import annotations
 
+import numbers
 import sys
 from abc import ABC, abstractmethod
 from typing import Any, Tuple
@@ -21,7 +22,7 @@ def _called_by_numpy() -> bool:
 
 
 def _is_integer(value: Any) -> bool:
-    return isinstance(value, (int, np.integer)) and not isinstance(value, (bool, np.bool_))
+    return isinstance(value, numbers.Integral) and not isinstance(value, (bool, np.bool_))
 
 
 class CheckedArray(ABC):

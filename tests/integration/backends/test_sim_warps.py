@@ -1,0 +1,79 @@
+"""Warps of the simulator, in a kernel that has its source (cooperative threads) and in the
+same one without it (system threads)."""
+
+import numpy as np
+import pytest
+
+from unigpu import lang
+from unigpu.backends.sim.checked import checked
+from unigpu.backends.sim.cooperative import CooperativeBlock
+from unigpu.backends.sim.executor import ThreadedBlock
+from unigpu.backends.sim.provider import grid_executor
+from unigpu.core.launch import LaunchParameters
+
+THREADS = 96
+
+ONE_WARP = """
+def one_warp(out):
+    tile = lang.shared.array(32, lang.int32)
+    if lang.threadIdx.x // lang.warpsize == 1:
+        tile[lang.laneid] = lang.threadIdx.x
+        lang.syncwarp()
+        out[lang.threadIdx.x] = tile[lang.warpsize - 1 - lang.laneid]
+"""
+
+POSITION = """
+def position(lanes, scaled, total):
+    i = lang.threadIdx.x
+    lanes[i] = lang.laneid
+    scaled[i] = lang.float32(0.5) * lang.laneid + lang.warpsize
+    total[i] = lang.syncthreads_count(lang.laneid)
+"""
+
+
+def one_warp(out):
+    tile = lang.shared.array(32, lang.int32)
+    if lang.threadIdx.x // lang.warpsize == 1:
+        tile[lang.laneid] = lang.threadIdx.x
+        lang.syncwarp()
+        out[lang.threadIdx.x] = tile[lang.warpsize - 1 - lang.laneid]
+
+
+def position(lanes, scaled, total):
+    i = lang.threadIdx.x
+    lanes[i] = lang.laneid
+    scaled[i] = lang.float32(0.5) * lang.laneid + lang.warpsize
+    total[i] = lang.syncthreads_count(lang.laneid)
+
+
+def without_source(text, name):
+    namespace = {"lang": lang}
+    exec(text, namespace)
+    return namespace[name]
+
+
+def run(kernel, strategy, *arrays):
+    executor = grid_executor()
+    assert isinstance(executor.plan(kernel)[1], strategy)
+    executor.run(kernel, LaunchParameters.create((1, THREADS)), [checked(a) for a in arrays])
+
+
+@pytest.mark.parametrize("kernel, strategy", [
+    (one_warp, CooperativeBlock), (without_source(ONE_WARP, "one_warp"), ThreadedBlock)])
+def test_a_warp_synchronizes_without_the_others(kernel, strategy):
+    out = np.full(THREADS, -1, np.int32)
+    run(kernel, strategy, out)
+    np.testing.assert_array_equal(out[32:64], np.arange(63, 31, -1))
+    assert (out[:32] == -1).all() and (out[64:] == -1).all()
+
+
+@pytest.mark.parametrize("kernel, strategy", [
+    (position, CooperativeBlock), (without_source(POSITION, "position"), ThreadedBlock)])
+def test_the_position_in_the_warp_is_used_like_an_integer(kernel, strategy):
+    lanes, total = np.zeros(THREADS, np.int32), np.zeros(THREADS, np.int32)
+    scaled = np.zeros(THREADS, np.float32)
+    run(kernel, strategy, lanes, scaled, total)
+    expected = np.arange(THREADS) % 32
+    np.testing.assert_array_equal(lanes, expected)
+    np.testing.assert_array_equal(scaled, expected * 0.5 + 32)
+    assert (total == THREADS - 3).all()  # every lane but those numbered 0

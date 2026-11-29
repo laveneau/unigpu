@@ -27,12 +27,14 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 import math
+import numbers
 import sys
 from typing import Any, Callable, Dict, Iterable, Iterator, Tuple, Union
 
 import numpy as np
 
 from ..core.dims import Dim3
+from .deferred import DeferredInteger
 from .runtime import AtomicUpdate, Geometry, current_runtime
 
 ShapeLike = Union[int, Tuple[int, ...]]
@@ -119,6 +121,21 @@ def gridsize(ndim: int) -> Union[int, Tuple[int, ...]]:
     return _per_axis(ndim, lambda k: gdim[k] * bdim[k])
 
 
+def read_warpsize() -> int:
+    """Number of threads of a warp, which depends on the device."""
+    return current_runtime().warpsize()
+
+
+def read_laneid() -> int:
+    """Index of the thread in its warp."""
+    return current_runtime().laneid()
+
+
+#: Integers of the thread, as in numba-cuda: ``warpsize`` and ``laneid``, without call.
+warpsize = DeferredInteger("warpsize", read_warpsize)
+laneid = DeferredInteger("laneid", read_laneid)
+
+
 # ---------------------------------------------------------------------------
 # Synchronization
 # ---------------------------------------------------------------------------
@@ -131,6 +148,15 @@ def syncthreads() -> None:
     current_runtime().syncthreads()
 
 
+def syncwarp() -> None:
+    """Barrier: each thread waits until every thread of its **warp** reaches it.
+
+    The other warps do not need to reach it. Their size, ``warpsize``, depends on the
+    device. On a device without warps, it is an error when the kernel is compiled.
+    """
+    current_runtime().syncwarp()
+
+
 #: Message shared by the simulator and the translator (numba-cuda's rule).
 PREDICATE_MESSAGE = ("the predicate of {name}() must be an integer, as in numba-cuda: "
                      "write {name}(int(condition))")
@@ -141,7 +167,7 @@ def check_predicate(name: str, predicate: Any) -> None:
 
     :raises TypeError: otherwise.
     """
-    if isinstance(predicate, (bool, np.bool_)) or not isinstance(predicate, (int, np.integer)):
+    if isinstance(predicate, (bool, np.bool_)) or not isinstance(predicate, numbers.Integral):
         raise TypeError(PREDICATE_MESSAGE.format(name=name))
 
 

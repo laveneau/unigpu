@@ -6,9 +6,9 @@ from typing import Any, Callable
 
 from ...core.code import names_with_callees
 
-#: Primitives that synchronize the threads of a block.
+#: Primitives that synchronize the threads of a block, or of a warp.
 BARRIER_PRIMITIVES = frozenset({"syncthreads", "syncthreads_count", "syncthreads_and",
-                                "syncthreads_or"})
+                                "syncthreads_or", "syncwarp"})
 
 
 def uses_barrier(function: Callable[..., Any]) -> bool:

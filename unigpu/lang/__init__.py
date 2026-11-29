@@ -10,8 +10,8 @@ import numpy as np
 from .runtime import Geometry, KernelRuntime, activated, current_runtime
 from .stubs import (
     ATOMIC_UPDATES, PREDICATE_MESSAGE, GeometryStub, Namespace, atomic, blockDim, blockIdx,
-    const, grid, gridDim, gridsize, local, shared, syncthreads, syncthreads_and,
-    syncthreads_count, syncthreads_or, threadIdx,
+    const, grid, gridDim, gridsize, laneid, local, shared, syncthreads, syncthreads_and,
+    syncthreads_count, syncthreads_or, syncwarp, threadIdx, warpsize,
 )
 
 # Scalar types: the same objects as NumPy's (``gpu.float32(x)``, ``dtype=gpu.int32``).
@@ -42,7 +42,7 @@ __all__ = [
     "syncthreads_count", "syncthreads_and", "syncthreads_or", "shared", "local", "const",
     "atomic", "float16", "float32", "float64", "int8", "int16", "int32", "int64", "uint8",
     "uint16", "uint32", "uint64", "boolean", "ATOMIC_UPDATES", "DTYPE_NAMES", "Geometry",
-    "PREDICATE_MESSAGE",
+    "PREDICATE_MESSAGE", "syncwarp", "warpsize", "laneid",
     "GeometryStub", "KernelRuntime", "Namespace", "PRIMITIVE_NAMES", "activated",
     "current_runtime",
 ]

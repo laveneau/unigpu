@@ -39,6 +39,11 @@ def test_a_barrier_becomes_a_yield_of_its_request():
         f"    n = (yield {REQUEST_FUNCTION}('syncthreads_count', a[0], 12))")
 
 
+def test_the_barrier_of_a_warp_becomes_a_yield_too():
+    assert rewritten("def k():\n    gpu.syncwarp()") == \
+        f"def k():\n    yield {REQUEST_FUNCTION}('syncwarp', None, 11)"
+
+
 @pytest.mark.parametrize("text, assigned", [
     ("def k():\n    syncthreads = f\n    syncthreads()", {"syncthreads"}),
     ("def k(t):\n    t.syncthreads()", {"t"}),

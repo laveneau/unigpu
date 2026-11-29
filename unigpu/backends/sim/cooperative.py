@@ -47,6 +47,7 @@ _BARRIER_KINDS = {
     id(lang.syncthreads_count): (lang.syncthreads_count, "syncthreads_count"),
     id(lang.syncthreads_and): (lang.syncthreads_and, "syncthreads_and"),
     id(lang.syncthreads_or): (lang.syncthreads_or, "syncthreads_or"),
+    id(lang.syncwarp): (lang.syncwarp, WARP_BARRIER),
 }
 _MISSING = object()
 
