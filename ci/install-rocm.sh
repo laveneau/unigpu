@@ -14,14 +14,37 @@ VERSION="${1:?usage: install-rocm.sh <ROCm major.minor, e.g. 10.0>}"
 REPOSITORY="https://stable.repo.amd.com/rocm/core/packages/ubuntu2404"
 KEY="https://stable.repo.amd.com/rocm/gpg/packages.gpg"
 
-apt-get update -qq
-apt-get install -y -qq --no-install-recommends ca-certificates curl gpg
+# Seconds that one attempt to download may take.
+LIMIT=180
+
+# Run a download: 3 attempts, each stopped after LIMIT seconds (the timeouts of
+# apt only stop a connection that receives nothing, not one that is too slow).
+download() {
+    for attempt in 1 2 3; do
+        if timeout -k 10 "$LIMIT" "$@"; then
+            return 0
+        fi
+        echo "attempt $attempt failed, or longer than $LIMIT s: $*" >&2
+    done
+    return 1
+}
+
+# Install packages: only their download is limited, never their installation,
+# which would leave them half configured (apt resumes a partial download).
+install_packages() {
+    download apt-get install -y -qq --no-install-recommends --download-only "$@"
+    apt-get install -y -qq --no-install-recommends --no-download "$@"
+}
+
+download apt-get update -qq
+install_packages ca-certificates curl gpg
 mkdir -p /etc/apt/keyrings
-curl -fsSL --retry 3 "$KEY" | gpg --dearmor -o /etc/apt/keyrings/amdrocm.gpg
+download curl -fsSL -o /tmp/amdrocm.key "$KEY"
+gpg --dearmor -o /etc/apt/keyrings/amdrocm.gpg < /tmp/amdrocm.key
 echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/amdrocm.gpg] $REPOSITORY stable main" \
     > /etc/apt/sources.list.d/rocm.list
-apt-get update -qq
-apt-get install -y -qq --no-install-recommends "amdrocm-runtime-dev$VERSION"
+download apt-get update -qq
+install_packages "amdrocm-runtime-dev$VERSION"
 
 CORE="/opt/rocm/core-$VERSION"
 for directory in bin lib include libexec share; do
