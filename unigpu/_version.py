@@ -4,4 +4,4 @@ Shown by ``detect()`` and by the self-test: it lets you check, on an iPad or
 in Colab, that the latest copy of the code is the one running.
 """
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
