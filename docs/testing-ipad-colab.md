@@ -12,7 +12,7 @@
 | iPad → Safari → **Google Colab**                | CUDA (+ OpenCL on the NVIDIA GPU)   | NVIDIA GPU (T4...)      | notebooks provided, to run |
 
 Everything is installed with pip, from PyPI, and the examples and notebooks
-come from the [documentation site](https://unigpu.pages.xlim.fr/unigpu/):
+come from the [documentation site](https://laveneau.github.io/unigpu/):
 nothing needs access to the repository. For Windows, macOS, Linux and
 Chromebooks, see [INSTALL.md](../INSTALL.md).
 
@@ -37,7 +37,7 @@ it, but their versions vary: check with
 `import sys, numpy; print(sys.version, numpy.__version__)`.
 
 **The examples**: in Safari, download
-[`examples.zip`](https://unigpu.pages.xlim.fr/unigpu/examples.zip) from the
+[`examples.zip`](https://laveneau.github.io/unigpu/examples.zip) from the
 documentation site, then tap it in the **Files** app to unzip it, and move
 the `examples` folder into the space of the Python app (*On My iPad* tab).
 Each example takes the device as an argument, for instance

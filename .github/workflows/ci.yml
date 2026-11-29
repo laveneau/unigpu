@@ -10,7 +10,7 @@
 # (project unigpu, Settings → Publishing → GitHub): owner laveneau, repository
 # unigpu, workflow ci.yml, no environment.
 #
-# The documentation site is published by GitLab Pages (.gitlab-ci.yml).
+# The documentation site is published by GitHub Pages (pages.yml).
 name: CI
 
 on:

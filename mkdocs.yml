@@ -1,4 +1,4 @@
-# Documentation site, published by GitLab Pages (job "pages" of .gitlab-ci.yml).
+# Documentation site, published by GitHub Pages (.github/workflows/pages.yml).
 # The pages are the Markdown files of the repository, where they are: the README
 # is the home page. The examples and the notebooks are served too, to download,
 # and the examples as a whole in examples.zip (docs/site_hooks.py).
@@ -7,7 +7,7 @@
 #   mkdocs build --strict   # into public/, as the CI does
 site_name: unigpu
 site_description: GPU programming in Python with the numba-cuda API, on CUDA, ROCm, Metal, OpenCL and a CPU simulator
-site_url: https://unigpu.pages.xlim.fr/unigpu/
+site_url: https://laveneau.github.io/unigpu/
 docs_dir: .
 site_dir: public
 use_directory_urls: false

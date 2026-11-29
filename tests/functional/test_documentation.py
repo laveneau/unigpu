@@ -27,7 +27,7 @@ CODE_BLOCK = re.compile(r"^[ \t]*```.*?^[ \t]*```", re.MULTILINE | re.DOTALL)
 INLINE_CODE = re.compile(r"`[^`\n]*`")
 INDENTED_CODE = re.compile(r"^(?: {4}|\t).*$", re.MULTILINE)
 SCHEME = re.compile(r"[a-z]+:")  # https:, mailto:...
-SITE = "https://unigpu.pages.xlim.fr/unigpu/"
+SITE = "https://laveneau.github.io/unigpu/"
 #: Address of a page (``.html``) or of a file of the site, and its anchor.
 SITE_FILE = re.compile(re.escape(SITE) + r"([^#]*)(#.*)?$")
 

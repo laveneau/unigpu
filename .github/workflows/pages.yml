@@ -1,0 +1,57 @@
+# The documentation site (mkdocs.yml), published by GitHub Pages at each push to
+# main: https://laveneau.github.io/unigpu/ (Settings → Pages → Source: GitHub
+# Actions). It also serves the examples (examples.zip) and the notebooks.
+#
+# Apart from ci.yml on purpose: PyPI only accepts the identity of ci.yml, so
+# the one that deploys the site cannot publish the package.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deployment at a time; a deployment in progress is never cancelled.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # A broken link or a missing section fails it.
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    container: python:3.12
+    env:
+      NO_MKDOCS_2_WARNING: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+      PIP_ROOT_USER_ACTION: ignore
+    steps:
+      - uses: actions/checkout@v7
+      - run: pip install -q -e ".[docs]"
+      - run: mkdocs build --strict
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: public
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write  # identity of this workflow, for GitHub Pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

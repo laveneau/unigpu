@@ -19,8 +19,8 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://unigpu.pages.xlim.fr/unigpu/"
-Documentation = "https://unigpu.pages.xlim.fr/unigpu/docs/api.html"
+Homepage = "https://laveneau.github.io/unigpu/"
+Documentation = "https://laveneau.github.io/unigpu/docs/api.html"
 
 [project.optional-dependencies]
 # numba-cuda 0.30 uses np.row_stack, removed from NumPy 2.5
