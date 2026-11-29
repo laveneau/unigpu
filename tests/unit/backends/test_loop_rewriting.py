@@ -43,14 +43,76 @@ def test_a_while_loop_stops_from_time_to_time():
                 a[1] = 2
     """) == unchanged(f"""
         def k(a):
-            _ug_turns_0 = 0
-            while a[0] == 0:
-                _ug_turns_0 += 1
-                if _ug_turns_0 == {LOOP_PERIOD}:
-                    _ug_turns_0 = 0
+            while True:
+                for _ug_turn_0 in {tuple(range(LOOP_PERIOD))}:
+                    if not a[0] == 0:
+                        break
+                    a[1] = 2
+                else:
                     yield {REQUEST_FUNCTION}('while', None, 11)
-                a[1] = 2
+                    continue
+                break
     """)
+
+
+def run(text, *args):
+    """Number of stops, and result, of the function ``text`` once rewritten."""
+    namespace = {REQUEST_FUNCTION: lambda *request: request}
+    exec(rewritten(text), namespace)
+    generator, stops = namespace["k"](*args), 0
+    while True:
+        try:
+            next(generator)
+        except StopIteration as end:
+            return stops, end.value
+        stops += 1
+
+
+@pytest.mark.parametrize("turns", [0, 1, LOOP_PERIOD - 1, LOOP_PERIOD, 2 * LOOP_PERIOD + 1])
+def test_a_rewritten_loop_makes_the_same_turns(turns):
+    assert run("""
+        def k(n):
+            i = 0
+            while i < n:
+                i += 1
+            return i
+    """, turns) == (turns // LOOP_PERIOD, turns)
+
+
+def test_a_rewritten_loop_keeps_its_break_and_its_continue():
+    assert run("""
+        def k(n):
+            i = odd = 0
+            while True:
+                i += 1
+                if i == n:
+                    break
+                if i % 2 == 0:
+                    continue
+                odd += 1
+            return i, odd
+    """, 2 * LOOP_PERIOD + 10) == (2, (2 * LOOP_PERIOD + 10, LOOP_PERIOD + 5))
+
+
+def test_a_rewritten_loop_does_not_use_the_names_of_the_kernel():
+    assert run("""
+        def k(range):
+            while range > 0:
+                range -= 1
+            return range
+    """, 3) == (0, 0)
+
+
+def test_a_while_loop_with_an_else_is_refused():
+    with pytest.raises(CooperativeUnavailableError, match="progress of its loops"):
+        rewritten("""
+            def k(a):
+                for i in a:
+                    while i:
+                        i -= 1
+                    else:
+                        break
+        """)
 
 
 def test_a_for_loop_that_may_stop_shows_its_range_and_its_turn():
@@ -87,16 +149,17 @@ def test_each_loop_has_its_own_variables():
             while a[1]:
                 pass
     """)
-    assert [text.count(f"_ug_turns_{n} = 0\n") for n in range(4)] == [2, 2, 0, 2]
+    assert [text.count(f"for _ug_turn_{n} in (") for n in range(4)] == [1, 1, 0, 1]
     assert text.count("_ug_turn_2 = 0\n") == 1
 
 
 def test_the_added_statements_have_the_line_of_their_loop():
     tree = ast.parse("def k(a):\n    a[0] = 1\n    while a[0]:\n        pass").body[0]
-    body = LoopRewriter(source()).visit(tree).body
-    added = [body[1], *body[2].body[:2]]
-    assert {node.lineno for statement in added for node in ast.walk(statement)
-            if hasattr(node, "lineno")} == {3}
+    loop = LoopRewriter(source()).visit(tree).body[1]
+    assert {node.lineno for node in ast.walk(loop) if hasattr(node, "lineno")} == {3, 4}
+    assert [node.lineno for node in ast.walk(loop) if isinstance(node, ast.Pass)] == [4]
+    assert {node.lineno for node in ast.walk(loop) if isinstance(node, ast.stmt)
+            and not isinstance(node, ast.Pass)} == {3}
 
 
 @pytest.mark.parametrize("statement", [
