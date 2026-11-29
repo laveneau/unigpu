@@ -10,7 +10,8 @@ from ..mocks import patched
 
 
 @pytest.mark.parametrize("kind, contribution, count, threads, reply", [
-    ("syncthreads", 0, 0, 4, None), ("syncthreads_count", 1, 3, 4, 3),
+    ("syncthreads", 0, 0, 4, None), ("syncwarp", 0, 0, 4, None),
+    ("syncthreads_count", 1, 3, 4, 3),
     ("syncthreads_and", 1, 4, 4, 1), ("syncthreads_and", 1, 3, 4, 0),
     ("syncthreads_or", 0, 1, 4, 1), ("syncthreads_or", 0, 0, 4, 0),
 ])
@@ -29,9 +30,10 @@ def check(monkeypatch):
     return patched(monkeypatch, cooperative, "check_predicate")
 
 
-def test_a_barrier_without_predicate_votes_nothing(vote, check):
-    assert barrier_request("syncthreads", None, 7) is vote.return_value
-    vote.assert_called_once_with("syncthreads", 0, 7)
+@pytest.mark.parametrize("kind", ["syncthreads", "syncwarp"])
+def test_a_barrier_without_predicate_votes_nothing(vote, check, kind):
+    assert barrier_request(kind, None, 7) is vote.return_value
+    vote.assert_called_once_with(kind, 0, 7)
     check.assert_not_called()
 
 

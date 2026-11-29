@@ -81,6 +81,70 @@ def test_threads_waiting_at_different_barriers_diverge(runtimes, activation):
         CooperativeBlock().run(kernel, (), runtimes)
 
 
+@pytest.fixture
+def warps():
+    """Two warps of two threads."""
+    return thread_runtimes(block_state(mock_of(BlockBarrier)), count=4, warpsize=2)
+
+
+def test_the_threads_of_a_warp_wait_for_each_other(warps, activation):
+    log = []
+
+    def kernel():
+        log.append(f"before{activation.rank()}")
+        yield request("syncwarp")
+        log.append(f"after{activation.rank()}")
+
+    CooperativeBlock().run(kernel, (), warps)
+    assert log.index("before1") < log.index("after0") and log.index("before0") < \
+        log.index("after1")
+    assert sorted(log) == [f"{when}{rank}" for when in ("after", "before") for rank in range(4)]
+
+
+def test_a_warp_synchronizes_without_the_others(warps, activation):
+    log = []
+
+    def kernel():
+        for step in range(2 if activation.rank() < 2 else 0):
+            yield request("syncwarp")
+            log.append((step, activation.rank()))
+        yield request("syncthreads", line=9)
+        log.append(("end", activation.rank()))
+
+    CooperativeBlock().run(kernel, (), warps)
+    assert log[:4] == [(0, 0), (0, 1), (1, 0), (1, 1)]
+    assert sorted(log[4:]) == [("end", rank) for rank in range(4)]
+
+
+def test_a_warp_no_longer_waits_for_a_thread_that_ends(warps, activation):
+    log = []
+
+    def kernel():
+        if activation.rank() == 1:
+            return
+        yield request("syncwarp")
+        log.append(activation.rank())
+
+    CooperativeBlock().run(kernel, (), warps)
+    assert sorted(log) == [0, 2, 3]
+
+
+def test_threads_of_a_warp_at_different_barriers_diverge(warps, activation):
+    def kernel():
+        yield request("syncwarp", line=3 if activation.rank() else 5)
+
+    with pytest.raises(DivergentBarrierError, match=r"same warp.*line 3 \(syncwarp\), line 5"):
+        CooperativeBlock().run(kernel, (), warps)
+
+
+def test_a_warp_barrier_does_not_meet_a_block_barrier(warps, activation):
+    def kernel():
+        yield request("syncwarp" if activation.rank() == 0 else "syncthreads")
+
+    with pytest.raises(DivergentBarrierError, match=r"same block.*syncthreads\), line 1 \(syncw"):
+        CooperativeBlock().run(kernel, (), warps)
+
+
 def test_an_error_tells_the_thread_that_raised_it(runtimes, activation, monkeypatch):
     annotate = patched_diagnostics(monkeypatch, cooperative)
 

@@ -39,6 +39,9 @@ from .strategy import BlockStrategy
 #: Name, in the rewritten code, of the function that builds a barrier request.
 REQUEST_FUNCTION = "_ug_barrier_request"
 
+#: Kind of the barrier of a warp (the others are those of the block).
+WARP_BARRIER = "syncwarp"
+
 _BARRIER_KINDS = {
     id(lang.syncthreads): (lang.syncthreads, "syncthreads"),
     id(lang.syncthreads_count): (lang.syncthreads_count, "syncthreads_count"),
@@ -87,7 +90,7 @@ class BarrierVote(BarrierRequest):
 
 def barrier_request(kind: str, predicate: Any, line: int) -> BarrierRequest:
     """Build the request emitted by ``yield`` in place of a barrier."""
-    if kind == "syncthreads":
+    if kind in ("syncthreads", WARP_BARRIER):
         return BarrierVote(kind, 0, line)
     check_predicate(kind, predicate)
     return BarrierVote(kind, int(predicate != 0), line)
@@ -219,6 +222,48 @@ def _rebuilt(source: FunctionSource, tree: Any,
 _Thread = Tuple[ThreadRuntime, Any, Any]
 
 
+def _released(waiting: Sequence[_Thread], threads: int) -> Tuple[List[_Thread], List[_Thread]]:
+    """The threads that leave their barrier, with its reply, and those that still wait:
+    the warps that can leave theirs go first, then the whole block."""
+    warps = _complete_warps(waiting)
+    if not warps:
+        return _released_block(waiting, threads), []
+    leaving = [(runtime, generator, None) for runtime, generator, _ in waiting
+               if runtime.warp in warps]
+    return leaving, [thread for thread in waiting if thread[0].warp not in warps]
+
+
+def _complete_warps(waiting: Sequence[_Thread]) -> Set[int]:
+    """The warps whose threads all wait at their barrier."""
+    requests: Dict[int, List[BarrierRequest]] = {}
+    for runtime, _, request in waiting:
+        requests.setdefault(runtime.warp, []).append(request)
+    complete = {warp for warp, reached in requests.items()
+                if all(request.kind == WARP_BARRIER for request in reached)}
+    for warp in complete:
+        _check_convergence(requests[warp], "warp")
+    return complete
+
+
+def _released_block(waiting: Sequence[_Thread], threads: int) -> List[_Thread]:
+    """The threads of the block, with the reply of the barrier where they all wait."""
+    _check_convergence([request for _, _, request in waiting], "block")
+    count = sum(request.contribution for _, _, request in waiting)
+    return [(runtime, generator, request.reply(count, threads))
+            for runtime, generator, request in waiting]
+
+
+def _check_convergence(requests: Sequence[BarrierRequest], group: str) -> None:
+    """:raises DivergentBarrierError: if the threads of ``group`` wait at different barriers."""
+    sites = sorted({(request.line, request.kind) for request in requests})
+    if len(sites) > 1:
+        lines = ", ".join(f"line {line} ({kind})" for line, kind in sites)
+        raise DivergentBarrierError(
+            f"divergent barrier: threads of the same {group} wait at different "
+            f"barriers ({lines}). On a real GPU, the kernel hangs or gives an undefined "
+            f"result: each barrier must be reached by every thread of the {group}.")
+
+
 class CooperativeBlock(BlockStrategy):
     """Run the threads of a block in steps, from one barrier to the next."""
 
@@ -226,8 +271,10 @@ class CooperativeBlock(BlockStrategy):
             runtimes: Sequence[ThreadRuntime]) -> None:
         """Run the generator version ``kernel`` for each thread of the block."""
         pending: List[_Thread] = [(runtime, kernel(*args), None) for runtime in runtimes]
+        waiting: List[_Thread] = []
         while pending:
-            pending = self._released(self._advanced(pending), len(runtimes))
+            waiting += self._advanced(pending)
+            pending, waiting = _released(waiting, len(runtimes))
 
     def _advanced(self, pending: Sequence[_Thread]) -> List[_Thread]:
         """The threads stopped at a barrier, with their request, after their next step."""
@@ -237,15 +284,6 @@ class CooperativeBlock(BlockStrategy):
             if request is not None:
                 waiting.append((runtime, generator, request))
         return waiting
-
-    def _released(self, waiting: Sequence[_Thread], threads: int) -> List[_Thread]:
-        """The threads waiting at a barrier, with its reply."""
-        if not waiting:
-            return []
-        self._check_convergence([request for _, _, request in waiting])
-        count = sum(request.contribution for _, _, request in waiting)
-        return [(runtime, generator, request.reply(count, threads))
-                for runtime, generator, request in waiting]
 
     @staticmethod
     def _advance(runtime: ThreadRuntime, generator: Any,
@@ -258,13 +296,3 @@ class CooperativeBlock(BlockStrategy):
             except Exception as error:
                 annotate(error, describe_thread(runtime))
                 raise
-
-    @staticmethod
-    def _check_convergence(requests: Sequence[BarrierRequest]) -> None:
-        sites = sorted({(request.line, request.kind) for request in requests})
-        if len(sites) > 1:
-            lines = ", ".join(f"line {line} ({kind})" for line, kind in sites)
-            raise DivergentBarrierError(
-                f"divergent barrier: threads of the same block wait at different "
-                f"barriers ({lines}). On a real GPU, the kernel hangs or gives an undefined "
-                "result: each barrier must be reached by every thread of the block.")
