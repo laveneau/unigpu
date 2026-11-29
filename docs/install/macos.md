@@ -54,9 +54,15 @@ refuses `float64` with a clear message.
 
 ### OpenCL (optional)
 
-Apple's OpenCL is deprecated, and the PyOpenCL distributed by pip does not
-see it. With conda (Miniforge), it is usable, as well as POCL on the CPU.
-Not tried yet:
+Apple's OpenCL 1.2 is deprecated and has no subgroups: the
+[warps](../../README.md#warps) need Metal there. PyOpenCL 2026.1.5, installed by
+pip, sees it (tried with Python 3.13 on an M5 Max):
+
+```bash
+pip install pyopencl
+```
+
+With conda (Miniforge), POCL on the CPU should be usable too. Not tried yet:
 
 ```bash
 conda create -n unigpu -c conda-forge python=3.12 numpy pyopencl ocl_icd_wrapper_apple pocl

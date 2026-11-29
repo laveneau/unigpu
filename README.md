@@ -417,10 +417,10 @@ the code stands.
 | Backend  | What has been checked |
 |----------|-----------------------|
 | `sim`    | Fully tested. |
-| `opencl` | Fully tested on POCL (CPU). Not tried on a GPU yet; the known differences between drivers are handled (limits of a kernel read before its arguments are set, events without marker timestamps, largest buffer). |
+| `opencl` | Fully tested on POCL (CPU). The functional tests of the kernels and of the memory, and the self-test, pass on an Apple GPU (M5 Max, OpenCL 1.2). Not tried on another GPU yet. The warps have not been tried on a device that has subgroups: there, only the code is checked, by clang. The known differences between drivers are handled (limits of a kernel read before its arguments are set, events without marker timestamps, largest buffer). |
 | `cuda`   | Tested with numba's simulator; every kernel of the project is compiled to PTX by the real numba-cuda compiler. Everything is delegated to numba-cuda, but it remains to be tried on a real NVIDIA GPU. |
 | `hip`    | Same code as `cuda`, with numba-hip, minus what numba-hip does not provide (atomics on arrays, dynamic shared memory, `print()`, `float16`). Every kernel of the project is compiled to AMD GPU code objects by numba-hip, without a GPU; not tried on an AMD GPU yet. |
-| `metal`  | Works on an iPad (M4) in Carnets and in Code App, through rubicon-objc. Driver logic tested with fake PyObjC and rubicon-objc/objc_util; PyObjC calls checked against its metadata; Metal code syntax checked by clang++. Not tried on a Mac (PyObjC) yet. |
+| `metal`  | Works on an iPad (M4) in Carnets and in Code App, through rubicon-objc. Driver logic tested with fake PyObjC and rubicon-objc/objc_util; PyObjC calls checked against its metadata; Metal code syntax checked by clang++. On a Mac (M5 Max), through PyObjC, the functional tests of the kernels (warps included) and of the memory, and the self-test, pass. |
 
 Test reports on real hardware are welcome.
 
