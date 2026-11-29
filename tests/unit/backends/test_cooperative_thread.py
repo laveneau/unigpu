@@ -34,12 +34,12 @@ def progress():
     return mock_of(ThreadProgress)
 
 
-def barrier():
-    return mock_of(BarrierRequest, kind="syncthreads")
+def barrier(contribution=0):
+    return mock_of(BarrierRequest, kind="syncthreads", contribution=contribution)
 
 
 def loop(line=7):
-    return mock_of(BarrierRequest, kind=LOOP, line=line)
+    return mock_of(BarrierRequest, kind=LOOP, line=line, contribution=0)
 
 
 @pytest.fixture
@@ -211,6 +211,23 @@ def test_the_position_in_the_kernel_is_part_of_the_state(thread_of):
     assert thread.state() == first
     thread.run()
     assert thread.state() != first
+
+
+def contributing_its_replies():
+    """Kernel without variables: it gives each reply that it gets to its next barrier."""
+    while True:
+        yield barrier((yield barrier()))
+
+
+def test_the_contribution_to_a_barrier_is_part_of_the_state(thread_of):
+    thread, states = thread_of(contributing_its_replies()), []
+    for contribution in (0, 1, 0):
+        thread.run()
+        thread.resume(contribution)
+        thread.run()
+        states.append(thread.state())
+        thread.resume()
+    assert states[0] != states[1] and states[0] == states[2]
 
 
 def test_the_pace_of_the_loops_is_not_part_of_the_state(thread_of):

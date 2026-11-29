@@ -125,11 +125,13 @@ class GeneratorThread(CooperativeThread):
             raise
 
     def state(self) -> Hashable:
-        return tuple((called.gi_code, called.gi_frame.f_lasti,
-                      tuple((name, _comparable(value))
-                            for name, value in called.gi_frame.f_locals.items()
-                            if not name.startswith(PACE_PREFIX)))
-                     for called in _call_stack(self._generator))
+        contribution = self.request.contribution if self.request else None
+        return contribution, tuple(
+            (called.gi_code, called.gi_frame.f_lasti,
+             tuple((name, _comparable(value))
+                   for name, value in called.gi_frame.f_locals.items()
+                   if not name.startswith(PACE_PREFIX)))
+            for called in _call_stack(self._generator))
 
 
 def _call_stack(generator: Any) -> Iterator[Any]:
