@@ -145,6 +145,7 @@ def test_the_numba_api_keeps_its_parameters_if_it_delegates(tmp_path, monkeypatc
 def test_the_abstract_classes_of_the_standard_library_are_interfaces(tmp_path):
     report = report_of(tmp_path, """
         import contextlib
+        import numbers
         from collections.abc import Mapping
         from typing import Sequence
 
@@ -153,6 +154,8 @@ def test_the_abstract_classes_of_the_standard_library_are_interfaces(tmp_path):
         class Items(Sequence): ...
 
         class Table(Mapping): ...
+
+        class Position(numbers.Integral): ...
 
         class Alone(object): ...
     """)

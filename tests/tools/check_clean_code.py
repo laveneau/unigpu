@@ -32,6 +32,7 @@ import contextlib
 import enum
 import inspect
 import json
+import numbers
 import sys
 from pathlib import Path
 
@@ -45,7 +46,7 @@ _INTERFACE_BASES = {"ABC", "Protocol"}
 _ENUMERATIONS = {name for name, value in vars(enum).items()
                  if isinstance(value, type) and issubclass(value, enum.Enum)}
 #: Abstract classes of the standard library (``typing`` gives them the same names).
-_LANGUAGE_INTERFACES = {name for module in (collections.abc, contextlib)
+_LANGUAGE_INTERFACES = {name for module in (collections.abc, contextlib, numbers)
                         for name, value in vars(module).items()
                         if isinstance(value, type) and inspect.isabstract(value)}
 
