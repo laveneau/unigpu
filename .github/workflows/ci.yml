@@ -1,6 +1,9 @@
 # Continuous integration on GitHub Actions: Linux x86-64 (ROCm, POCL and the
 # CUDA wheels only exist there), in Docker containers. No GPU needed.
 #
+# Each job has a maximum duration, several times its usual one: a download that
+# hangs fails it, instead of holding the publication for hours (6 by default).
+#
 # Publication on PyPI, when a tag vX.Y.Z is pushed (X.Y.Z: the version of
 # unigpu/_version.py), by Trusted Publishing: no token, and attestations that
 # give the provenance of the files. The publisher to declare on pypi.org
@@ -36,6 +39,7 @@ jobs:
   # Style and errors (ruff.toml).
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     container: python:3.12
     steps:
       - uses: actions/checkout@v7
@@ -45,6 +49,7 @@ jobs:
   # Types (pyproject.toml, [tool.mypy]): mypy reports no error.
   typing:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     container: python:3.12
     steps:
       - uses: actions/checkout@v7
@@ -55,6 +60,7 @@ jobs:
   # small classes and functions.
   clean-code:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     container: python:3.12
     steps:
       - uses: actions/checkout@v7
@@ -69,6 +75,7 @@ jobs:
   # simulator, generated OpenCL C and Metal code checked by clang.
   tests:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     container: python:3.12
     steps:
       - uses: actions/checkout@v7
@@ -83,6 +90,7 @@ jobs:
   # optional dependency.
   unit-coverage:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     container: python:3.12
     steps:
       - uses: actions/checkout@v7
@@ -97,6 +105,7 @@ jobs:
   # (cuda13 option).
   cuda-ptx:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     container: python:3.12
     strategy:
       fail-fast: false
@@ -120,6 +129,7 @@ jobs:
   # version: numba-hip 0.2.1 requires rocm-bindings >= 7.2.3, i.e. 10.0.0 on PyPI.
   hip-codeobj:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     container: ubuntu:24.04
     env:
       ROCM_VERSION: "10.0"
@@ -151,6 +161,7 @@ jobs:
   # The documentation site: a broken link or a missing section fails it.
   docs:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     container: python:3.12
     env:
       NO_MKDOCS_2_WARNING: "1"
@@ -163,6 +174,7 @@ jobs:
   # the version of a tag must be that of the package.
   package:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     container: python:3.12
     steps:
       - uses: actions/checkout@v7
@@ -185,6 +197,7 @@ jobs:
     if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: [lint, typing, clean-code, tests, unit-coverage, cuda-ptx, hip-codeobj, docs, package]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       id-token: write  # identity of this workflow, for PyPI and for the attestations
     steps:
