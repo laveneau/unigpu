@@ -34,6 +34,12 @@ class RecordingRuntime(KernelRuntime):
     def geometry(self, kind):
         return self.values[kind]
 
+    def warpsize(self):
+        return 32
+
+    def laneid(self):
+        return 7
+
     def syncthreads(self):
         self.calls.append("sync")
 

@@ -42,6 +42,14 @@ class KernelRuntime(ABC):
         """Value of ``threadIdx``, ``blockIdx``, ``blockDim`` or ``gridDim``."""
 
     @abstractmethod
+    def warpsize(self) -> int:
+        """Number of threads of a warp."""
+
+    @abstractmethod
+    def laneid(self) -> int:
+        """Index of the thread within its warp (0 ... ``warpsize() - 1``)."""
+
+    @abstractmethod
     def syncthreads(self) -> None:
         """Barrier between the threads of the block."""
 

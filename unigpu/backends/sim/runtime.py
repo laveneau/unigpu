@@ -14,6 +14,9 @@ from ...lang.runtime import AtomicUpdate, Geometry, KernelRuntime
 from .barrier import BlockBarrier
 from .checked import checked
 
+#: Number of threads of a warp, as on NVIDIA GPUs.
+WARP_SIZE = 32
+
 
 class BlockState(ABC):
     """State shared by the threads of a block: barrier and shared memory."""
@@ -65,6 +68,22 @@ class ThreadRuntime(KernelRuntime):
 
     def geometry(self, kind: Geometry) -> Dim3:
         return self._geometry[kind]
+
+    @property
+    def warp(self) -> int:
+        """Index of the warp of the thread within its block."""
+        return self._linear_index() // WARP_SIZE
+
+    def warpsize(self) -> int:
+        return WARP_SIZE
+
+    def laneid(self) -> int:
+        return self._linear_index() % WARP_SIZE
+
+    def _linear_index(self) -> int:
+        """Index of the thread within its block, x varying first."""
+        thread, block = self._geometry[Geometry.THREAD_IDX], self._geometry[Geometry.BLOCK_DIM]
+        return (thread.z * block.y + thread.y) * block.x + thread.x
 
     def syncthreads(self) -> None:
         self.block.barrier.wait()

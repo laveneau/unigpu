@@ -8,7 +8,7 @@ import pytest
 
 from unigpu.backends.sim.barrier import BlockBarrier
 from unigpu.backends.sim import runtime as module
-from unigpu.backends.sim.runtime import BlockState, SharedBlock, ThreadRuntime
+from unigpu.backends.sim.runtime import WARP_SIZE, BlockState, SharedBlock, ThreadRuntime
 from unigpu.errors import LaunchError
 from unigpu.lang.runtime import Geometry, KernelRuntime
 
@@ -45,6 +45,16 @@ def test_the_thread_runtime_realizes_the_kernel_runtime():
 
 def test_a_thread_knows_its_position(runtime):
     assert runtime.geometry(Geometry.THREAD_IDX) == (1, 2, 0)
+
+
+@pytest.mark.parametrize("thread, lane, warp", [
+    ((0, 0, 0), 0, 0), ((19, 1, 0), 7, 1), ((19, 3, 0), 15, 2), ((0, 0, 1), 16, 2),
+])
+def test_the_warps_are_made_of_consecutive_threads(block, thread, lane, warp):
+    geometry = {Geometry.THREAD_IDX: dims(*thread), Geometry.BLOCK_DIM: dims(20, 4, 2)}
+    runtime = ThreadRuntime(geometry, block, threading.Lock())
+    assert (runtime.warpsize(), runtime.laneid(), runtime.warp) == (WARP_SIZE, lane, warp)
+    assert WARP_SIZE == 32
 
 
 def test_the_barriers_are_those_of_the_block(runtime, block):
