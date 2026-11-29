@@ -5,7 +5,7 @@ does not check types: this test compiles each kernel (tests, self-test,
 examples, benchmarks) to an AMD GPU code object with numba-hip and COMGR,
 without a GPU, in a separate process. It is skipped if numba-hip (or ROCm)
 cannot be used on the machine: Linux x86-64 with ROCm only. The CI compiles
-for several architectures (``.gitlab-ci.yml``); here, a single one is enough.
+for several architectures (``.github/workflows/ci.yml``); here, a single one is enough.
 """
 
 import json

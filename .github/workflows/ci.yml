@@ -1,0 +1,195 @@
+# Continuous integration on GitHub Actions: Linux x86-64 (ROCm, POCL and the
+# CUDA wheels only exist there), in Docker containers. No GPU needed.
+#
+# Publication on PyPI, when a tag vX.Y.Z is pushed (X.Y.Z: the version of
+# unigpu/_version.py), by Trusted Publishing: no token, and attestations that
+# give the provenance of the files. The publisher to declare on pypi.org
+# (project unigpu, Settings → Publishing → GitHub): owner laveneau, repository
+# unigpu, workflow ci.yml, no environment.
+#
+# The documentation site is published by GitLab Pages (.gitlab-ci.yml).
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A new push to a branch replaces its run in progress; a tag is never cancelled.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  PIP_ROOT_USER_ACTION: ignore
+
+jobs:
+  # Style and errors (ruff.toml).
+  lint:
+    runs-on: ubuntu-latest
+    container: python:3.12
+    steps:
+      - uses: actions/checkout@v7
+      - run: pip install -q ruff
+      - run: ruff check .
+
+  # Types (pyproject.toml, [tool.mypy]): mypy reports no error.
+  typing:
+    runs-on: ubuntu-latest
+    container: python:3.12
+    steps:
+      - uses: actions/checkout@v7
+      - run: pip install -q -e . mypy
+      - run: mypy unigpu
+
+  # Rules of clean code (docs/architecture.md): classes behind an interface,
+  # small classes and functions.
+  clean-code:
+    runs-on: ubuntu-latest
+    container: python:3.12
+    steps:
+      - uses: actions/checkout@v7
+      - run: python tests/tools/check_clean_code.py --strict > clean-code-report.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: clean-code-report
+          path: clean-code-report.json
+
+  # Whole test suite: simulator, OpenCL on the CPU (POCL), CUDA through numba's
+  # simulator, generated OpenCL C and Metal code checked by clang.
+  tests:
+    runs-on: ubuntu-latest
+    container: python:3.12
+    steps:
+      - uses: actions/checkout@v7
+      - run: apt-get update -qq && apt-get install -y -qq --no-install-recommends clang
+      # numba-cuda: the tests of the cuda and hip backends run on its simulator
+      - run: pip install -q -e ".[test,opencl-cpu,cuda]"
+      - run: python -m unigpu.selftest sim
+      - run: pytest -q
+
+  # Unit tests alone (docs/architecture.md): each class tested with its
+  # collaborators mocked covers 100 % of the lines and branches, without any
+  # optional dependency.
+  unit-coverage:
+    runs-on: ubuntu-latest
+    container: python:3.12
+    steps:
+      - uses: actions/checkout@v7
+      - run: pip install -q -e . pytest pytest-cov
+      - run: >-
+          pytest -q tests/unit --cov=unigpu --cov-branch
+          --cov-report=term-missing:skip-covered --cov-fail-under=100
+
+  # Every kernel of the project compiled to PTX by numba-cuda's real compiler
+  # (NVVM, shipped in the pip wheels), for a T4 (sm_75), without a GPU
+  # (tests/tools/check_cuda_ptx.py): with CUDA 12 (cuda option) and CUDA 13
+  # (cuda13 option).
+  cuda-ptx:
+    runs-on: ubuntu-latest
+    container: python:3.12
+    strategy:
+      fail-fast: false
+      matrix:
+        option: [cuda, cuda13]
+    steps:
+      - uses: actions/checkout@v7
+      - run: pip install -q -e ".[${{ matrix.option }}]"
+      - run: pip list 2>/dev/null | grep -i -E "numba|nvidia|cuda"
+      - run: python tests/tools/check_cuda_ptx.py --strict > ${{ matrix.option }}-report.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ${{ matrix.option }}-report
+          path: ${{ matrix.option }}-report.json
+
+  # Every kernel of the project compiled to AMD GPU code objects by numba-hip
+  # and COMGR, for several architectures, without a GPU
+  # (tests/tools/check_hip_codeobj.py). ROCm is installed in a plain Ubuntu
+  # (ci/install-rocm.sh). The ROCm bindings installed by pip must match its
+  # version: numba-hip 0.2.1 requires rocm-bindings >= 7.2.3, i.e. 10.0.0 on PyPI.
+  hip-codeobj:
+    runs-on: ubuntu-latest
+    container: ubuntu:24.04
+    env:
+      ROCM_VERSION: "10.0"
+      ROCM_BINDINGS: "10.0.0"
+      ROCM_PATH: /opt/rocm
+      HIP_ARCHITECTURES: gfx90a gfx942 gfx1100 gfx1201
+    steps:
+      - uses: actions/checkout@v7
+      - run: sh ci/install-rocm.sh "$ROCM_VERSION"
+      - run: apt-get install -y -qq --no-install-recommends python3 python3-venv
+      - run: |
+          python3 -m venv /opt/venv
+          echo /opt/venv/bin >> "$GITHUB_PATH"
+      - run: >-
+          pip install -q -e ".[hip]"
+          "rocm-bindings-hip~=${ROCM_BINDINGS}.0"
+          "rocm-bindings-compiler~=${ROCM_BINDINGS}.0"
+          "hip-python-interop~=${ROCM_BINDINGS}.0"
+      - run: pip list 2>/dev/null | grep -i -E "numba|rocm|hip"
+      - run: python tests/tools/check_hip_codeobj.py --strict $HIP_ARCHITECTURES > hip-report.json
+        env:
+          LD_LIBRARY_PATH: /opt/rocm/lib
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: hip-report
+          path: hip-report.json
+
+  # The documentation site: a broken link or a missing section fails it.
+  docs:
+    runs-on: ubuntu-latest
+    container: python:3.12
+    env:
+      NO_MKDOCS_2_WARNING: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - run: pip install -q -e ".[docs]"
+      - run: mkdocs build --strict
+
+  # Source archive and wheel, checked as PyPI will (README rendering, metadata);
+  # the version of a tag must be that of the package.
+  package:
+    runs-on: ubuntu-latest
+    container: python:3.12
+    steps:
+      - uses: actions/checkout@v7
+      - if: github.ref_type == 'tag'
+        run: |
+          VERSION=$(python -c 'import runpy; print(runpy.run_path("unigpu/_version.py")["__version__"])')
+          test "$GITHUB_REF_NAME" = "v$VERSION" ||
+            { echo "tag $GITHUB_REF_NAME does not match the version $VERSION"; exit 1; }
+      - run: pip install -q build twine
+      - run: python -m build
+      - run: twine check --strict dist/*
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  # Once every other job has passed.
+  publish-pypi:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [lint, typing, clean-code, tests, unit-coverage, cuda-ptx, hip-codeobj, docs, package]
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write  # identity of this workflow, for PyPI and for the attestations
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
