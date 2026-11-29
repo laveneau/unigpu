@@ -22,7 +22,7 @@ In the Terminal:
 ```bash
 sudo apt update
 sudo apt install -y python3-venv python3-pip git
-git clone https://gitlab.xlim.fr/unigpu/unigpu.git
+git clone https://github.com/laveneau/unigpu.git
 cd unigpu
 python3 -m venv .venv
 source .venv/bin/activate          # again in every new terminal

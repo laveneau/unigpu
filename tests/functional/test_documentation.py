@@ -93,7 +93,7 @@ def test_the_links_by_address_are_checked_too():
     assert source_of(SITE + "docs/api.html#units") == "docs/api.md#units"
     assert source_of(SITE + "examples/benchmarks.py") == "examples/benchmarks.py"
     assert source_of(SITE + "examples.zip") == "examples"
-    assert not SITE_FILE.match("https://gitlab.xlim.fr/unigpu/unigpu")
+    assert not SITE_FILE.match("https://github.com/laveneau/unigpu")
 
 
 def test_the_readme_leads_to_the_repository_from_pypi():

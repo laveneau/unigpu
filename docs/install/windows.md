@@ -21,7 +21,7 @@ download below.
 In PowerShell (*Start menu → Windows PowerShell*):
 
 ```powershell
-git clone https://gitlab.xlim.fr/unigpu/unigpu.git
+git clone https://github.com/laveneau/unigpu.git
 cd unigpu
 py -3.12 -m venv .venv
 .venv\Scripts\Activate.ps1           # again in every new terminal

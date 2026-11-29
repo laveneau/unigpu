@@ -34,22 +34,19 @@ Only needed for the examples, the notebooks and the tests: unigpu alone
 comes from PyPI (section 3). With git:
 
 ```bash
-git clone https://gitlab.xlim.fr/unigpu/unigpu.git
+git clone https://github.com/laveneau/unigpu.git
 cd unigpu
 ```
 
-Without git: on the page of the project, [gitlab.xlim.fr/unigpu/unigpu](https://gitlab.xlim.fr/unigpu/unigpu),
-**Code → Download source code → zip**, then unzip it. The folder is named
+Without git: on the page of the project, [github.com/laveneau/unigpu](https://github.com/laveneau/unigpu),
+**Code → Download ZIP**, then unzip it. The folder is named
 `unigpu-<branch>`; open a terminal in it.
 
-* The project is **private**: sign in to gitlab.xlim.fr, with an account that
-  is a member of the project, before downloading the ZIP. To clone it over
-  HTTPS, give your user name and, as the password, a personal access token
-  with the `read_repository` scope (*Edit profile → Access tokens → Add new
-  token*). With an SSH key added to your account, clone
-  `git@gitlab.xlim.fr:unigpu/unigpu.git` instead.
-* If the project has moved, use its new address: GitLab redirects the old
-  one.
+* The project is **private**: sign in to GitHub, with an account that was
+  invited to the project, before downloading the ZIP. To clone it over
+  HTTPS, sign in first with the [GitHub CLI](https://cli.github.com)
+  (`gh auth login`, then `gh auth setup-git`). With an SSH key added to your
+  account, clone `git@github.com:laveneau/unigpu.git` instead.
 
 ## 3. Virtual environment
 
