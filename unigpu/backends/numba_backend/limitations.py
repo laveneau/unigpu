@@ -55,6 +55,11 @@ class PackageLimitations(Limitations):
 #: numba-cuda provides the whole kernel language.
 NO_LIMITATIONS = PackageLimitations()
 
+#: numba's simulator (``NUMBA_ENABLE_CUDASIM=1``) only has the barriers of the block.
+CUDA_SIMULATOR_LIMITATIONS = PackageLimitations(
+    library="numba's CUDA simulator", features={"syncwarp": "syncwarp()"},
+    advice="The simulator of unigpu supports it: gpu.select_device(\"sim\").")
+
 #: Limitations listed by numba-hip itself (README, "Numba HIP: Limitations").
 HIP_LIMITATIONS = PackageLimitations(
     library="numba-hip",

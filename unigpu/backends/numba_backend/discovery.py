@@ -12,7 +12,8 @@ from ...core.dims import Extent3
 from ...core.provider import BackendUnavailableError, PlatformProvider
 from .driver import NumbaDriver
 from .imports import import_numba_cuda, import_numba_hip
-from .limitations import HIP_LIMITATIONS, NO_LIMITATIONS, Limitations
+from .limitations import (CUDA_SIMULATOR_LIMITATIONS, HIP_LIMITATIONS, NO_LIMITATIONS,
+                          Limitations)
 from .simulator import is_cuda_simulator, patch_cuda_simulator
 
 
@@ -87,25 +88,32 @@ class NumbaPackage(ABC):
     platform_name: str
     vendor: str
     limitations: Limitations
+    simulator_limitations: Limitations
 
 
 @dataclass(frozen=True)
 class PackageDescription(NumbaPackage):
-    """What unigpu knows of a numba package."""
+    """What unigpu knows of a numba package.
+
+    :param limitations: what it does not provide on a GPU.
+    :param simulator_limitations: what it does not provide if numba's simulator replaces it.
+    """
 
     backend: str
     label: str
     platform_name: str
     vendor: str
     limitations: Limitations = NO_LIMITATIONS
+    simulator_limitations: Limitations = NO_LIMITATIONS
 
 
 #: numba-cuda, for the NVIDIA GPUs.
-CUDA_PACKAGE = PackageDescription("cuda", "NVIDIA CUDA (numba-cuda)", "NVIDIA CUDA", "NVIDIA")
+CUDA_PACKAGE = PackageDescription("cuda", "NVIDIA CUDA (numba-cuda)", "NVIDIA CUDA", "NVIDIA",
+                                  simulator_limitations=CUDA_SIMULATOR_LIMITATIONS)
 
 #: numba-hip, for the AMD GPUs.
 HIP_PACKAGE = PackageDescription("hip", "AMD ROCm/HIP (numba-hip)", "AMD ROCm (HIP)", "AMD",
-                                 HIP_LIMITATIONS)
+                                 HIP_LIMITATIONS, HIP_LIMITATIONS)
 
 
 class NumbaPlatform(Platform):
@@ -122,7 +130,8 @@ class NumbaPlatform(Platform):
         super().__init__(package.backend, 0, (package.platform_name, package.vendor,
                                               _runtime_version(module)))
         self.module = module
-        self.limitations = package.limitations
+        self.limitations = (package.simulator_limitations if is_cuda_simulator(module)
+                            else package.limitations)
 
     def _discover_devices(self) -> List[NumbaDevice]:
         return [NumbaDevice(self, i, d) for i, d in enumerate(self.module.list_devices())]

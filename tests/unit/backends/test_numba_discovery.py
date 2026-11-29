@@ -13,7 +13,9 @@ from unigpu.backends.numba_backend.discovery import (CUDA_PACKAGE, DEFAULT_BLOCK
                                                      HIP_PACKAGE, NumbaDevice, NumbaPackage,
                                                      NumbaPlatform, NumbaProvider,
                                                      PackageDescription)
-from unigpu.backends.numba_backend.limitations import HIP_LIMITATIONS, Limitations, NO_LIMITATIONS
+from unigpu.backends.numba_backend.limitations import (CUDA_SIMULATOR_LIMITATIONS,
+                                                       HIP_LIMITATIONS, NO_LIMITATIONS,
+                                                       Limitations)
 from unigpu.core.device import DeviceInfo, DeviceType
 from unigpu.core.provider import PlatformProvider
 
@@ -47,7 +49,8 @@ def package(backend="cuda"):
     """Mock of a numba package."""
     return mock_of(NumbaPackage, backend=backend, label=f"{backend} label",
                    platform_name=f"{backend} platform", vendor="vendor",
-                   limitations=mock_of(Limitations))
+                   limitations=mock_of(Limitations),
+                   simulator_limitations=mock_of(Limitations))
 
 
 @pytest.fixture(autouse=True)
@@ -94,6 +97,8 @@ def test_the_packages_are_described():
     assert realizes(PackageDescription, NumbaPackage)
     assert (CUDA_PACKAGE.backend, CUDA_PACKAGE.limitations) == ("cuda", NO_LIMITATIONS)
     assert (HIP_PACKAGE.backend, HIP_PACKAGE.limitations) == ("hip", HIP_LIMITATIONS)
+    assert CUDA_PACKAGE.simulator_limitations is CUDA_SIMULATOR_LIMITATIONS
+    assert HIP_PACKAGE.simulator_limitations is HIP_LIMITATIONS
 
 
 def test_a_device_is_described_by_numba_and_drives_it(monkeypatch):
@@ -121,13 +126,19 @@ def test_the_platform_holds_the_devices_of_numba(monkeypatch):
     assert platform.limitations is described.limitations
 
 
+def test_the_simulator_of_numba_has_its_own_limitations(simulator):
+    simulator.return_value = True
+    described = package()
+    assert NumbaPlatform(described, cuda()).limitations is described.simulator_limitations
+
+
 @pytest.mark.parametrize("simulated, version", [(True, "simulator"), (False, "?")])
 def test_the_version_of_the_runtime_may_be_unknown(simulated, version, simulator):
     module = cuda()
     module.runtime.get_version.side_effect = RuntimeError("no runtime")
     simulator.return_value = simulated
     assert NumbaPlatform(package(), module).version == version
-    simulator.assert_called_once_with(module)
+    simulator.assert_called_with(module)
 
 
 @pytest.fixture

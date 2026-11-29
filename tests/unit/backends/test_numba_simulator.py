@@ -11,7 +11,7 @@ from unigpu.backends.numba_backend import simulator
 from unigpu.backends.numba_backend.simulator import (CallableScalarType, KernelContextProxy,
                                                      SimulatorPrimitive, SimulatorScalarType)
 
-from ..mocks import realizes
+from ..mocks import patched, realizes
 
 
 @pytest.fixture
@@ -48,7 +48,21 @@ def test_the_objects_of_the_simulator_replace_the_primitives_and_the_types():
     objects = simulator.simulator_objects()
     assert isinstance(objects[id(lang.grid)], KernelContextProxy)
     assert objects[id(lang.float32)].dtype == np.dtype(np.float32)
-    assert len(objects) == len(lang.PRIMITIVE_NAMES) + len(lang.DTYPE_NAMES)
+    assert set(objects) == {id(getattr(lang, name))
+                            for name in (*lang.PRIMITIVE_NAMES, *lang.DTYPE_NAMES)}
+
+
+@pytest.mark.parametrize("name", ["warpsize", "laneid"])
+def test_the_integers_are_read_in_the_context_of_the_running_kernel(name, modules, monkeypatch):
+    deferred = patched(monkeypatch, simulator, "DeferredInteger",
+                       side_effect=lambda name, read: (name, read))
+    context = SimpleNamespace(warpsize=32, laneid=5)
+    modules(numba__cuda__simulator__kernel=SimpleNamespace(_get_kernel_context=lambda: context))
+    shown, read = simulator.simulator_objects()[id(getattr(lang, name))]
+    assert shown == name and read() == getattr(context, name)
+    context.laneid = context.warpsize = 7
+    assert read() == 7
+    assert deferred.call_count == 2
 
 
 def test_the_types_that_numba_does_not_export_are_added(modules):

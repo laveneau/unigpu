@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from functools import partial
 from typing import Any, Dict
 
 import numpy as np
 
 from ... import lang
+from ...lang.deferred import DeferredInteger
+
+
+#: Primitives that are integers, not objects with attributes or functions.
+_INTEGERS = ("warpsize", "laneid")
 
 
 def is_cuda_simulator(module: Any) -> bool:
@@ -61,26 +67,31 @@ class SimulatorPrimitive(ABC):
         """Call of the primitive (``grid(1)``)."""
 
 
+def _in_kernel_context(name: str) -> Any:
+    """Primitive ``name`` in the context of the running kernel."""
+    from numba.cuda.simulator.kernel import _get_kernel_context
+    return getattr(_get_kernel_context(), name)
+
+
 class KernelContextProxy(SimulatorPrimitive):
     """Proxy that fetches the primitive in the context of the running kernel."""
 
     def __init__(self, name: str):
         self._name = name
 
-    def _target(self) -> Any:
-        from numba.cuda.simulator.kernel import _get_kernel_context
-        return getattr(_get_kernel_context(), self._name)
-
     def __getattr__(self, attribute: str) -> Any:
-        return getattr(self._target(), attribute)
+        return getattr(_in_kernel_context(self._name), attribute)
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
-        return self._target()(*args, **kwargs)
+        return _in_kernel_context(self._name)(*args, **kwargs)
 
 
 def simulator_objects() -> Dict[int, Any]:
     objects: Dict[int, Any] = {id(getattr(lang, name)): KernelContextProxy(name)
-                               for name in lang.PRIMITIVE_NAMES}
+                               for name in lang.PRIMITIVE_NAMES if name not in _INTEGERS}
+    objects.update({id(getattr(lang, name)): DeferredInteger(name,
+                                                             partial(_in_kernel_context, name))
+                    for name in _INTEGERS})
     objects.update({id(getattr(lang, name)): CallableScalarType(getattr(lang, name))
                     for name in lang.DTYPE_NAMES})
     return objects

@@ -14,7 +14,10 @@ from .discovery import (
 )
 from .driver import NumbaBuffer, NumbaDriver, NumbaEvent, NumbaStream
 from .imports import import_numba_cuda, import_numba_hip
-from .limitations import HIP_LIMITATIONS, NO_LIMITATIONS, Limitations, uses_dynamic_shared
+from .limitations import (
+    CUDA_SIMULATOR_LIMITATIONS, HIP_LIMITATIONS, NO_LIMITATIONS, Limitations,
+    uses_dynamic_shared,
+)
 from .rebinding import NUMBA_MODULE_NAME, KernelRebinder, NamespaceRewriter, rebinder_for
 from .simulator import (
     SimulatorPrimitive, SimulatorScalarType, add_missing_types, is_cuda_simulator,
@@ -22,7 +25,8 @@ from .simulator import (
 )
 
 __all__ = [
-    "DEFAULT_BLOCK_DIMS", "DEFAULT_MAX_THREADS", "DEFAULT_SHARED_MEMORY", "HIP_LIMITATIONS",
+    "CUDA_SIMULATOR_LIMITATIONS", "DEFAULT_BLOCK_DIMS", "DEFAULT_MAX_THREADS",
+    "DEFAULT_SHARED_MEMORY", "HIP_LIMITATIONS",
     "NO_LIMITATIONS", "NUMBA_MODULE_NAME", "KernelRebinder", "Limitations", "NamespaceRewriter",
     "NumbaBuffer", "NumbaDevice", "NumbaDriver", "NumbaEvent", "NumbaPlatform", "NumbaProvider",
     "NumbaStream", "SimulatorPrimitive", "SimulatorScalarType", "add_missing_types",

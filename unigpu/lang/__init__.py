@@ -35,7 +35,7 @@ DTYPE_NAMES = ("float16", "float32", "float64", "int8", "int16", "int32", "int64
 #: Exported primitives (same names in ``numba.cuda``).
 PRIMITIVE_NAMES = ("threadIdx", "blockIdx", "blockDim", "gridDim", "grid", "gridsize",
                    "syncthreads", "syncthreads_count", "syncthreads_and", "syncthreads_or",
-                   "shared", "local", "const", "atomic")
+                   "syncwarp", "warpsize", "laneid", "shared", "local", "const", "atomic")
 
 __all__ = [
     "threadIdx", "blockIdx", "blockDim", "gridDim", "grid", "gridsize", "syncthreads",

@@ -14,6 +14,7 @@ import numpy as np
 import pytest
 
 import unigpu as gpu
+from unigpu import lang
 from unigpu import shared as block_memory
 from unigpu import syncthreads, threadIdx
 from unigpu.backends import numba_backend as nb
@@ -21,6 +22,7 @@ from unigpu.backends.numba_backend import discovery, imports
 from unigpu.backends.numba_backend.discovery import NumbaPackage, PackageDescription
 from unigpu.backends.numba_backend.limitations import Limitations, PackageLimitations
 from unigpu.backends.numba_backend.rebinding import NamespaceRewriter
+from unigpu.lang import laneid, syncwarp, warpsize
 from unigpu.backends.numba_backend.simulator import (CallableScalarType, KernelContextProxy,
                                                      SimulatorPrimitive, SimulatorScalarType)
 from unigpu.compiler.source import ParsedSource, SourceReader, TreeRewriter
@@ -34,6 +36,10 @@ from unit.mocks import function_of, realizes
 
 def cuda_module():
     return nb.import_numba_cuda()
+
+
+def cuda_driver():
+    return nb.cuda_provider(cuda_module).get_platforms()[0].get_devices()[0].create_driver()
 
 
 def test_missing_numba_hip_is_reported(monkeypatch):
@@ -80,6 +86,21 @@ def test_runtime_version_fallback():
     assert discovery._runtime_version(SimpleNamespace()) == "?"
     module = SimpleNamespace(runtime=SimpleNamespace(get_version=lambda: (12, 4)))
     assert discovery._runtime_version(module) == "12.4"
+
+
+def kernel_with_imported_warps(out):
+    if threadIdx.x < out.size:
+        out[threadIdx.x] = 100 * warpsize + laneid
+
+
+def kernel_with_the_warps_of_the_module(out):
+    if gpu.threadIdx.x < out.size:
+        out[gpu.threadIdx.x] = 100 * lang.warpsize + lang.laneid
+
+
+def kernel_synchronizing_its_warp(out):
+    syncwarp()
+    out[threadIdx.x] = 1
 
 
 @gpu.jit(device=True)
@@ -353,6 +374,23 @@ class TestWithTheCudaSimulator:
         hist = driver.to_device(np.zeros(1, np.int32))
         driver.launch(count, LaunchParameters.create((1, 4)), [hist])
         assert hist.copy_to_host()[0] == 4
+
+    @pytest.mark.parametrize("kernel", [kernel_with_imported_warps,
+                                        kernel_with_the_warps_of_the_module])
+    def test_the_position_in_the_warp_is_read_for_each_thread(self, kernel):
+        driver = cuda_driver()
+        out = driver.to_device(np.zeros(40, np.int32))
+        driver.launch(gpu.jit(kernel), LaunchParameters.create((1, 40)), [out])
+        np.testing.assert_array_equal(out.copy_to_host(), 3200 + np.arange(40) % 32)
+
+    def test_the_simulator_of_numba_refuses_the_warp_barrier(self):
+        if not nb.is_cuda_simulator(cuda_module()):
+            pytest.skip("real GPU: numba's simulator is not in use")
+        driver = cuda_driver()
+        out = driver.to_device(np.zeros(4, np.int32))
+        with pytest.raises(CompilationError, match="numba's CUDA simulator does not support"):
+            driver.launch(gpu.jit(kernel_synchronizing_its_warp),
+                          LaunchParameters.create((1, 4)), [out])
 
     def test_driver_streams_events_and_buffers(self):
         device = nb.cuda_provider(cuda_module).get_platforms()[0].get_devices()[0]

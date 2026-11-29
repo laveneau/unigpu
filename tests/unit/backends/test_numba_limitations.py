@@ -7,7 +7,8 @@ import pytest
 
 from unigpu import lang
 from unigpu.backends.numba_backend import limitations as module
-from unigpu.backends.numba_backend.limitations import (HIP_LIMITATIONS, NO_LIMITATIONS,
+from unigpu.backends.numba_backend.limitations import (CUDA_SIMULATOR_LIMITATIONS,
+                                                       HIP_LIMITATIONS, NO_LIMITATIONS,
                                                        Limitations, PackageLimitations,
                                                        uses_dynamic_shared)
 from unigpu.compiler.source import FunctionSource, SourceReader
@@ -37,6 +38,16 @@ def used(monkeypatch):
 def test_the_limitations_of_a_package_realize_their_interface():
     assert realizes(PackageLimitations, Limitations)
     assert HIP_LIMITATIONS.library == "numba-hip" and NO_LIMITATIONS.features == {}
+
+
+def test_the_simulator_of_numba_has_no_warp_barrier(used):
+    used["names"] = {"warpsize", "laneid"}
+    CUDA_SIMULATOR_LIMITATIONS.check(mock_of(KernelSpec, py_func=kernel))
+    used["names"] = {"syncwarp"}
+    with pytest.raises(CompilationError) as raised:
+        CUDA_SIMULATOR_LIMITATIONS.check(mock_of(KernelSpec, py_func=kernel))
+    assert "numba's CUDA simulator does not support syncwarp()" in str(raised.value)
+    assert 'gpu.select_device("sim")' in str(raised.value)
 
 
 def test_a_kernel_without_the_missing_features_is_accepted(used):
