@@ -121,6 +121,11 @@ ProgramBuilder ──► specialized device functions, constants, helper functio
 * **Type inference**: a function is translated several times until no type
   changes (`s = 0` then `s += a[i]` gives a float). Literals are "weak":
   they take the type of the other operand.
+* **Warps** (`compiler/dialects/warps.py`): each dialect has a `WarpSyntax`.
+  Only the functions that use the warps, directly or through the functions they
+  call, receive the hidden parameters they need. The OpenCL driver gives its
+  dialect the syntax that fits the subgroups of the device
+  (`backends/opencl_subgroups.py`), or `MissingWarps`, which refuses the kernel.
 * **ABI** (`compiler/interface.py`): the translator describes each C
   parameter (buffer, dimension, scalar, dynamic shared memory) with a
   `ParamSlot`. The drivers read this description instead of reproducing the

@@ -66,15 +66,20 @@ Barrier that returns 1 if the (integer) predicate is non-zero for at least one t
 Barrier: each thread waits until every thread of its **warp** reaches it.
 
 The other warps do not need to reach it. Their size, ``warpsize``, depends on the
-device. On a device without warps, it is an error when the kernel is compiled.
+device. Where this barrier does not exist (OpenCL devices without subgroups, numba's
+simulator), compiling the kernel is an error: ``syncthreads()`` never replaces it.
 
 ### `warpsize`
 
-Number of threads of a warp, which depends on the device.
+Number of threads of a warp, which depends on the device (an integer, not a function).
+
+On an OpenCL device without subgroups, compiling a kernel that uses it is an error.
 
 ### `laneid`
 
-Index of the thread in its warp.
+Index of the thread in its warp, less than ``warpsize`` (an integer, not a function).
+
+On an OpenCL device without subgroups, compiling a kernel that uses it is an error.
 
 ### `shared`
 

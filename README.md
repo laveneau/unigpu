@@ -9,7 +9,7 @@ The same code then runs on every detected platform:
 | `cuda`   | NVIDIA GPUs                                | compiled by numba-cuda                | `numba-cuda`             |
 | `hip`    | AMD GPUs (ROCm)                            | compiled by numba-hip                 | `numba-hip`              |
 | `metal`  | Apple GPUs (Mac, iPad)                     | translated to Metal Shading Language  | `pyobjc-framework-Metal` (Mac), `rubicon-objc` or Pythonista (iPad) |
-| `opencl` | any OpenCL device: GPU, CPU, FPGA          | translated to OpenCL C 1.2            | `pyopencl`               |
+| `opencl` | any OpenCL device: GPU, CPU, FPGA          | translated to OpenCL C 1.2 (2.0 or 3.0 for the warps) | `pyopencl`               |
 | `sim`    | any computer                               | **simulator** in pure Python          | none (NumPy only)        |
 
 The API covers the **common core** of these models: kernels and device
@@ -161,11 +161,14 @@ The environment works too: `UNIGPU_DEVICE=sim python lab1.py`.
 | `gpu.local.array(n, gpu.int32)`   | `int t[n]`              | `int t[n]`                     | `int t[n]`                     |
 | `gpu.const.array_like(TABLE)`     | `__constant__`          | `__constant`                   | `constant`                     |
 | `gpu.syncthreads()`               | `__syncthreads()`       | `barrier(...)`                 | `threadgroup_barrier(...)`     |
+| `gpu.syncwarp()`                  | `__syncwarp()`          | `sub_group_barrier(...)`       | `simdgroup_barrier(...)`       |
+| `gpu.warpsize`                    | `warpSize`              | `get_max_sub_group_size()`     | `threads_per_simdgroup`        |
+| `gpu.laneid`                      | index in the warp       | `get_sub_group_local_id()`     | `thread_index_in_simdgroup`    |
 | `gpu.syncthreads_count(p)`        | `__syncthreads_count`   | emulated (shared counter)      | emulated (shared counter)      |
 | `gpu.atomic.add(t, i, v)`         | `atomicAdd(&t[i], v)`   | `atomic_add(&t[i], v)`         | `atomic_fetch_add_explicit`    |
 | stream: `gpu.stream()`            | `cudaStream_t`          | command queue                  | `MTLCommandQueue`              |
 | `gpu.event()`                     | `cudaEvent_t`           | `cl_event` marker              | timestamp                      |
-| block / thread                    | block / thread          | work-group / work-item         | threadgroup / thread           |
+| block / warp / thread             | block / warp / thread   | work-group / subgroup / work-item | threadgroup / SIMD-group / thread |
 
 The primitives can also be imported on their own (`from unigpu import
 threadIdx, shared`). numba itself only accepts them as attributes of its
@@ -220,6 +223,37 @@ memory. They return the old value. On OpenCL and Metal, they are available
 for `int32`, `uint32` and `float32`; the operations without a native
 equivalent (floats, CUDA-style `inc`/`dec`) are emulated with
 compare-and-swap.
+
+### Warps
+
+A block is split into **warps**: groups of threads that the hardware runs
+together. As in numba-cuda, `gpu.warpsize` and `gpu.laneid` (the index of the
+thread in its warp) are integers, without parentheses, and `gpu.syncwarp()` is
+a barrier for the threads of one warp. The other warps do not need to reach it:
+
+```python
+if gpu.threadIdx.x < gpu.warpsize:    # the first warp only
+    cache[gpu.laneid] = a[i]
+    gpu.syncwarp()
+    out[i] = cache[gpu.warpsize - 1 - gpu.laneid]
+```
+
+**The size of a warp depends on the hardware**: 32 threads on NVIDIA GPUs, 32
+or 64 on AMD GPUs, other sizes elsewhere. Never write 32 in a kernel: read
+`gpu.warpsize`. The example above also assumes that the first warp holds the
+first threads of the block, which OpenCL and Metal do not guarantee.
+
+| Backend  | Warps |
+|----------|-------|
+| `cuda`, `hip`, `metal`, `sim` | available |
+| `opencl` | only on the devices with subgroups: OpenCL 3.0 devices that announce them, OpenCL 2.x devices with `cl_khr_subgroups`, or devices with `cl_intel_subgroups` |
+| numba's CUDA simulator | `warpsize` and `laneid`, but not `syncwarp()` |
+
+Elsewhere, for instance with Apple's OpenCL 1.2 or POCL without subgroups, a
+kernel that uses them raises a clear error before it runs. unigpu **never**
+replaces `syncwarp()` by `syncthreads()`: if a single warp reached this barrier,
+it would wait for the others forever. Use `syncthreads()` yourself only if every
+thread of the block reaches it.
 
 ---
 
@@ -371,7 +405,8 @@ the code stands.
   where ROCm and numba-hip are installed (`tests/tools/check_hip_codeobj.py`,
   for gfx90a, gfx942, gfx1100 and gfx1201). The CI (`.github/workflows/ci.yml`)
   runs both checks, with `--strict`: a missing compiler is then a failure.
-* The generated OpenCL C code is compiled by `clang -cl-std=CL1.2 -target spir64 -Werror`.
+* The generated OpenCL C code is compiled by `clang -cl-std=CL1.2 -target spir64 -Werror`
+  (`CL3.0` for the kernels that use the warps).
   The generated Metal code is compiled by `clang++` against a stand-in
   `<metal_stdlib>` header, which checks syntax and types without a Mac.
 * The Metal backend is tested with fake PyObjC and rubicon-objc/objc_util

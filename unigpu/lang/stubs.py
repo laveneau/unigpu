@@ -12,6 +12,9 @@ unigpu                         CUDA C               OpenCL C              Metal
 ``gridDim.x``                  ``gridDim.x``        ``get_num_groups(0)`` number of groups
 ``grid(1)``                    global index         ``get_global_id(0)``  position in the grid
 ``syncthreads()``              ``__syncthreads()``  ``barrier()``         ``threadgroup_barrier()``
+``syncwarp()``                 ``__syncwarp()``     subgroup barrier      ``simdgroup_barrier()``
+``warpsize``                   ``warpSize``         size of the subgroup  size of the SIMD-group
+``laneid``                     index in the warp    index in the subgroup index in the SIMD-group
 ``shared.array(shape, dtype)`` ``__shared__``       ``__local``           ``threadgroup``
 ``local.array(shape, dtype)``  local array          private array         ``thread`` array
 ``const.array_like(ary)``      ``__constant__``     ``__constant``        ``constant``
@@ -122,12 +125,18 @@ def gridsize(ndim: int) -> Union[int, Tuple[int, ...]]:
 
 
 def read_warpsize() -> int:
-    """Number of threads of a warp, which depends on the device."""
+    """Number of threads of a warp, which depends on the device (an integer, not a function).
+
+    On an OpenCL device without subgroups, compiling a kernel that uses it is an error.
+    """
     return current_runtime().warpsize()
 
 
 def read_laneid() -> int:
-    """Index of the thread in its warp."""
+    """Index of the thread in its warp, less than ``warpsize`` (an integer, not a function).
+
+    On an OpenCL device without subgroups, compiling a kernel that uses it is an error.
+    """
     return current_runtime().laneid()
 
 
@@ -152,7 +161,8 @@ def syncwarp() -> None:
     """Barrier: each thread waits until every thread of its **warp** reaches it.
 
     The other warps do not need to reach it. Their size, ``warpsize``, depends on the
-    device. On a device without warps, it is an error when the kernel is compiled.
+    device. Where this barrier does not exist (OpenCL devices without subgroups, numba's
+    simulator), compiling the kernel is an error: ``syncthreads()`` never replaces it.
     """
     current_runtime().syncwarp()
 
