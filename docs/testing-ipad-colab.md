@@ -44,7 +44,7 @@ Each example takes the device as an argument, for instance
 `python 03_matrix_multiplication.py metal`.
 
 **To update**: `pip install -U "unigpu[metal-rubicon]"`. The first line of
-`gpu.detect()` gives the version of unigpu (for instance `(unigpu 0.3.1)`).
+`gpu.detect()` gives the version of unigpu (for instance `(unigpu 0.4.0)`).
 
 ## 2. iPad with Pythonista: Metal through objc_util
 
