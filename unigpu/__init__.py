@@ -42,8 +42,9 @@ from .core.memory import DeviceArray
 from .core.streams import Event, Stream
 from .dispatcher import ConfiguredKernel, DeviceFunction, Kernel, jit
 from .errors import (
-    CompilationError, DeviceMemoryError, DeviceNotFoundError, DivergentBarrierError,
-    KernelContextError, LaunchError, TranslationError, UnigpuError, UnigpuPerformanceWarning,
+    CompilationError, DeadlockError, DeviceMemoryError, DeviceNotFoundError,
+    DivergentBarrierError, KernelContextError, LaunchError, TranslationError, UnigpuError,
+    UnigpuPerformanceWarning,
 )
 from .lang import (
     atomic, blockDim, blockIdx, boolean, const, float16, float32, float64, grid, gridDim,
@@ -73,5 +74,5 @@ __all__ = [
     # errors
     "UnigpuError", "DeviceNotFoundError", "KernelContextError", "LaunchError",
     "DeviceMemoryError", "TranslationError", "CompilationError", "DivergentBarrierError",
-    "UnigpuPerformanceWarning",
+    "DeadlockError", "UnigpuPerformanceWarning",
 ]

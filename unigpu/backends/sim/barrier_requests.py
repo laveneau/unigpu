@@ -1,4 +1,4 @@
-"""Requests of the threads that stop at a barrier, in the cooperative execution."""
+"""Requests of the threads that stop at a barrier, or in a loop, in the cooperative execution."""
 
 from __future__ import annotations
 
@@ -11,9 +11,12 @@ from ...lang.stubs import check_predicate
 #: Kind of the barrier of a warp (the others are those of the block).
 WARP_BARRIER = "syncwarp"
 
+#: Kind of a stop in a loop, which waits for nobody: the simulator watches the progress.
+LOOP = "while"
+
 
 class BarrierRequest(ABC):
-    """Barrier reached by a thread: kind, contribution to the vote, source line."""
+    """Barrier (or loop) reached by a thread: kind, contribution to the vote, source line."""
 
     kind: str
     contribution: int
@@ -46,8 +49,8 @@ class BarrierVote(BarrierRequest):
 
 
 def barrier_request(kind: str, predicate: Any, line: int) -> BarrierRequest:
-    """Build the request emitted by ``yield`` in place of a barrier."""
-    if kind in ("syncthreads", WARP_BARRIER):
+    """Build the request emitted by ``yield`` in place of a barrier, or in a loop."""
+    if kind in ("syncthreads", WARP_BARRIER, LOOP):
         return BarrierVote(kind, 0, line)
     check_predicate(kind, predicate)
     return BarrierVote(kind, int(predicate != 0), line)

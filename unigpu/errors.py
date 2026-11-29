@@ -36,6 +36,10 @@ class DivergentBarrierError(UnigpuError):
     """The threads of a block wait at different barriers (simulator)."""
 
 
+class DeadlockError(UnigpuError):
+    """The threads of a block wait forever for a change that cannot happen (simulator)."""
+
+
 class SourceLocation(ABC):
     """Position of a Python construct in the source code of a kernel."""
 

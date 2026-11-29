@@ -12,8 +12,10 @@ from .driver import SimDriver
 from .analysis import uses_barrier
 from .cooperative import CooperativeCompiler
 from .cooperative_block import CooperativeBlock
+from .cooperative_thread import GeneratorThread
 from .executor import GridExecutor, SequentialBlock, ThreadedBlock
 from .planner import Execution, ExecutionPlanner
+from .progress import RepeatedState
 
 #: Limits of the simulator (those of a common NVIDIA GPU).
 MAX_THREADS_PER_BLOCK = 1024
@@ -31,7 +33,8 @@ def _physical_memory() -> int:
 def execution_planner() -> ExecutionPlanner:
     """Choice of the way to run each kernel."""
     strategies = {Execution.SEQUENTIAL: SequentialBlock(),
-                  Execution.COOPERATIVE: CooperativeBlock(), Execution.THREADED: ThreadedBlock()}
+                  Execution.COOPERATIVE: CooperativeBlock(GeneratorThread, RepeatedState),
+                  Execution.THREADED: ThreadedBlock()}
     return ExecutionPlanner(CooperativeCompiler(), strategies, uses_barrier)
 
 

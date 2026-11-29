@@ -4,42 +4,120 @@ The warps go one after the other: each one crosses all its own barriers
 (``syncwarp()``) and reaches the barrier of the block, or the end of the kernel,
 before the next one moves. If they advanced together, a ``syncwarp()`` would also
 synchronize the warps with each other, and hide a missing ``syncthreads()``.
+
+A thread that turns in a loop without any progress lets the others run: they may
+change what it waits for. When only such threads can run, and the state of the
+whole block comes back while the memory has not changed, nothing will ever change:
+this is a **deadlock**.
 """
 
 from __future__ import annotations
 
 import itertools
-from typing import Any, Callable, List, Optional, Sequence, Tuple
+from collections import Counter
+from typing import Any, Callable, List, Sequence, Set
 
-from ...errors import DivergentBarrierError
-from ...lang.runtime import activated
-from .barrier_requests import WARP_BARRIER, BarrierRequest
+from ...errors import DeadlockError, DivergentBarrierError
+from .barrier_requests import LOOP, WARP_BARRIER, BarrierRequest
+from .cooperative_thread import CooperativeThread, ThreadFactory
 from .diagnostics import annotate, describe_thread
+from .progress import ProgressWatch, WatchFactory
 from .runtime import ThreadRuntime
 from .strategy import BlockStrategy
 
-#: A thread of a block: its runtime, its generator and what it sends or receives.
-_Thread = Tuple[ThreadRuntime, Any, Any]
+
+class CooperativeBlock(BlockStrategy):
+    """Run the threads of a block in steps, from one barrier of the block to the next,
+    one warp after the other.
+
+    :param threads: makes each thread of a block.
+    :param watches: makes the watch of each thread, and that of the block.
+    """
+
+    def __init__(self, threads: ThreadFactory, watches: WatchFactory):
+        self._threads = threads
+        self._watches = watches
+
+    def run(self, kernel: Callable[..., Any], args: Sequence[Any],
+            runtimes: Sequence[ThreadRuntime]) -> None:
+        """Run the generator version ``kernel`` for each thread of the block."""
+        threads = [self._threads(runtime, kernel(*args), self._watches(runtime.block.memory))
+                   for runtime in runtimes]
+        if threads:
+            _run_to_the_end(threads, self._watches(threads[0].runtime.block.memory))
 
 
-def _at_warp_barrier(waiting: Sequence[_Thread]) -> bool:
+def _run_to_the_end(threads: Sequence[CooperativeThread], watch: ProgressWatch) -> None:
+    """Run the ``threads`` of a block up to the end of the kernel, ``watch`` being theirs."""
+    warps = [list(warp) for _, warp in itertools.groupby(threads, _warp_of)]
+    waiting = _run_warps(warps)
+    while waiting:
+        looping = [thread for thread in waiting if _kinds([thread]) == {LOOP}]
+        if looping:
+            _check_progress(waiting, looping[0], watch)
+            _resume(looping)
+        else:
+            _release_block(waiting, len(threads))
+        waiting = _run_warps(warps)
+
+
+def _warp_of(thread: CooperativeThread) -> int:
+    return thread.runtime.warp
+
+
+def _run_warps(warps: Sequence[Sequence[CooperativeThread]]) -> List[CooperativeThread]:
+    """Run each warp in turn; the threads that then wait."""
+    return [thread for warp in warps for thread in _run_warp(warp)]
+
+
+def _run_warp(warp: Sequence[CooperativeThread]) -> List[CooperativeThread]:
+    """Run the threads of a warp past its own barriers; those that then wait."""
+    waiting = _run_ready(warp)
+    while _at_warp_barrier(waiting):
+        _resume(waiting)
+        waiting = _run_ready(warp)
+    return waiting
+
+
+def _run_ready(warp: Sequence[CooperativeThread]) -> List[CooperativeThread]:
+    """Run the threads of a warp that can, up to their next stop; all those that then wait."""
+    for thread in warp:
+        if thread.ready:
+            thread.run()
+    return [thread for thread in warp if thread.request is not None]
+
+
+def _resume(waiting: Sequence[CooperativeThread]) -> None:
+    for thread in waiting:
+        thread.resume()
+
+
+def _requests(waiting: Sequence[CooperativeThread]) -> List[BarrierRequest]:
+    return [thread.request for thread in waiting if thread.request is not None]
+
+
+def _kinds(waiting: Sequence[CooperativeThread]) -> Set[str]:
+    return {request.kind for request in _requests(waiting)}
+
+
+def _at_warp_barrier(waiting: Sequence[CooperativeThread]) -> bool:
     """Do the threads of a warp, if any is left, all wait at the barrier of the warp?
 
     :raises DivergentBarrierError: if they do, but not all at the same one.
     """
-    requests = [request for _, _, request in waiting]
-    if not requests or any(request.kind != WARP_BARRIER for request in requests):
+    if _kinds(waiting) != {WARP_BARRIER}:
         return False
-    _check_convergence(requests, "warp")
+    _check_convergence(_requests(waiting), "warp")
     return True
 
 
-def _released_block(waiting: Sequence[_Thread], threads: int) -> List[_Thread]:
-    """The threads of the block, with the reply of the barrier where they all wait."""
-    _check_convergence([request for _, _, request in waiting], "block")
-    count = sum(request.contribution for _, _, request in waiting)
-    return [(runtime, generator, request.reply(count, threads))
-            for runtime, generator, request in waiting]
+def _release_block(waiting: Sequence[CooperativeThread], size: int) -> None:
+    """Give the reply of their barrier to the threads of a block of ``size`` threads."""
+    requests = _requests(waiting)
+    _check_convergence(requests, "block")
+    count = sum(request.contribution for request in requests)
+    for thread, request in zip(waiting, requests):
+        thread.resume(request.reply(count, size))
 
 
 def _check_convergence(requests: Sequence[BarrierRequest], group: str) -> None:
@@ -53,45 +131,21 @@ def _check_convergence(requests: Sequence[BarrierRequest], group: str) -> None:
             f"result: each barrier must be reached by every thread of the {group}.")
 
 
-class CooperativeBlock(BlockStrategy):
-    """Run the threads of a block in steps, from one barrier of the block to the next,
-    one warp after the other."""
+def _check_progress(waiting: Sequence[CooperativeThread], looping: CooperativeThread,
+                    watch: ProgressWatch) -> None:
+    """:raises DeadlockError: if the ``waiting`` threads of the block can no longer progress;
+        its note designates ``looping``, the first one that turns in a loop."""
+    if watch.stalled(lambda: tuple(thread.state() for thread in waiting)):
+        error = DeadlockError(_deadlock_message(_requests(waiting)))
+        annotate(error, describe_thread(looping.runtime))
+        raise error
 
-    def run(self, kernel: Callable[..., Any], args: Sequence[Any],
-            runtimes: Sequence[ThreadRuntime]) -> None:
-        """Run the generator version ``kernel`` for each thread of the block."""
-        pending: List[_Thread] = [(runtime, kernel(*args), None) for runtime in runtimes]
-        while pending:
-            waiting: List[_Thread] = []
-            for _, warp in itertools.groupby(pending, lambda thread: thread[0].warp):
-                waiting += self._advanced_warp(list(warp))
-            pending = _released_block(waiting, len(runtimes))
 
-    def _advanced_warp(self, pending: Sequence[_Thread]) -> List[_Thread]:
-        """The threads of a warp that wait for the block, once past the barriers of the warp."""
-        waiting = self._advanced(pending)
-        while _at_warp_barrier(waiting):
-            waiting = self._advanced([(runtime, generator, None)
-                                      for runtime, generator, _ in waiting])
-        return waiting
-
-    def _advanced(self, pending: Sequence[_Thread]) -> List[_Thread]:
-        """The threads stopped at a barrier, with their request, after their next step."""
-        waiting = []
-        for runtime, generator, reply in pending:
-            request = self._advance(runtime, generator, reply)
-            if request is not None:
-                waiting.append((runtime, generator, request))
-        return waiting
-
-    @staticmethod
-    def _advance(runtime: ThreadRuntime, generator: Any,
-                 reply: Optional[int]) -> Optional[BarrierRequest]:
-        with activated(runtime):
-            try:
-                return generator.send(reply)
-            except StopIteration:
-                return None
-            except Exception as error:
-                annotate(error, describe_thread(runtime))
-                raise
+def _deadlock_message(requests: Sequence[BarrierRequest]) -> str:
+    sites = Counter((request.line, request.kind) for request in requests)
+    places = ", ".join(f"{count} thread{'s' if count > 1 else ''} at line {line} ({kind})"
+                       for (line, kind), count in sorted(sites.items()))
+    return (f"deadlock: no thread of the block can progress any more, and the memory no "
+            f"longer changes ({places}). On a real GPU, the kernel hangs, unless another "
+            f"block changes what a loop waits for: never rely on it, the blocks may run one "
+            f"after the other.")

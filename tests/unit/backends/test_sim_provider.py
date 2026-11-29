@@ -24,6 +24,8 @@ def test_the_simulator_runs_its_blocks_by_the_strategy_suited_to_them(monkeypatc
                   Execution.THREADED: parts["ThreadedBlock"].return_value}
     parts["ExecutionPlanner"].assert_called_once_with(
         parts["CooperativeCompiler"].return_value, strategies, provider.uses_barrier)
+    parts["CooperativeBlock"].assert_called_once_with(provider.GeneratorThread,
+                                                      provider.RepeatedState)
 
 
 def test_the_grid_executor_follows_the_planner(monkeypatch):

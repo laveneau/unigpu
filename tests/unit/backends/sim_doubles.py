@@ -4,6 +4,8 @@ diagnostics of their errors."""
 import threading
 from contextlib import contextmanager
 
+from unigpu.backends.sim.checked import MemoryState
+from unigpu.backends.sim.cooperative_thread import CooperativeThread
 from unigpu.backends.sim.runtime import BlockState, ThreadRuntime
 from unigpu.lang.runtime import Geometry
 
@@ -23,8 +25,8 @@ def thread_runtimes(block, count=3, warpsize=32):
 
 
 def block_state(barrier):
-    """Mock of the state of a block, with its ``barrier``."""
-    return mock_of(BlockState, barrier=barrier)
+    """Mock of the state of a block, with its ``barrier`` and its memory."""
+    return mock_of(BlockState, barrier=barrier, memory=mock_of(MemoryState))
 
 
 class Activation:
@@ -52,6 +54,34 @@ def patched_activation(monkeypatch, module):
     activation = Activation()
     patched(monkeypatch, module, "activated", side_effect=activation.activated)
     return activation
+
+
+def cooperative_thread(activation, runtime, generator):
+    """Mock of a thread that runs ``generator`` up to each of its stops, as the active one of
+    ``activation``. Its state is the request of its stop."""
+    thread = mock_of(CooperativeThread, runtime=runtime, request=None, ready=True)
+    thread.state.side_effect = lambda: thread.request
+    thread.reply = None
+
+    def resume(reply=None):
+        thread.reply, thread.ready = reply, True
+
+    def run():
+        assert thread.ready
+        thread.ready = False
+        with activation.activated(runtime):
+            thread.request = next_request(generator, thread.reply)
+
+    thread.resume.side_effect, thread.run.side_effect = resume, run
+    return thread
+
+
+def next_request(generator, reply):
+    """Next request of ``generator``, or ``None`` at its end."""
+    try:
+        return generator.send(reply)
+    except StopIteration:
+        return None
 
 
 def patched_diagnostics(monkeypatch, module):

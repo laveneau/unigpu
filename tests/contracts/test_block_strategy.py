@@ -5,15 +5,17 @@ gives the form of the kernel it runs (a function, or its generator version)."""
 
 import pytest
 
-from unigpu.backends.sim import cooperative_block, executor
+from unigpu.backends.sim import cooperative_thread, executor
 from unigpu.backends.sim.barrier import BlockBarrier
 from unigpu.backends.sim.cooperative_block import CooperativeBlock
+from unigpu.backends.sim.cooperative_thread import GeneratorThread
 from unigpu.backends.sim.executor import SequentialBlock, ThreadedBlock
+from unigpu.backends.sim.progress import WatchFactory
 from unigpu.backends.sim.strategy import BlockStrategy
 
 from unit.backends.sim_doubles import (block_state, patched_activation, patched_diagnostics,
                                        thread_runtimes)
-from unit.mocks import mock_of, realizes
+from unit.mocks import function_of, mock_of, realizes
 
 
 class BlockStrategyContract:
@@ -21,6 +23,10 @@ class BlockStrategyContract:
 
     realization: type
     module: object
+
+    def strategy(self):
+        """Realization, with its collaborators."""
+        return self.realization()
 
     def kernel(self, body):
         """Kernel run by the strategy, doing ``body(*args)``."""
@@ -44,13 +50,13 @@ class BlockStrategyContract:
     def test_each_thread_runs_the_kernel_once_with_the_arguments_in_its_runtime(
             self, runtimes, activation):
         calls = []
-        self.realization().run(self.kernel(lambda *args: calls.append((activation.rank(), args))),
-                               ("a", 2), runtimes)
+        self.strategy().run(self.kernel(lambda *args: calls.append((activation.rank(), args))),
+                            ("a", 2), runtimes)
         assert sorted(calls) == [(0, ("a", 2)), (1, ("a", 2)), (2, ("a", 2))]
 
     def test_an_empty_block_runs_nothing(self, activation):
         calls = []
-        self.realization().run(self.kernel(lambda: calls.append("run")), (), [])
+        self.strategy().run(self.kernel(lambda: calls.append("run")), (), [])
         assert calls == []
 
     def test_an_error_is_raised_with_the_thread_that_raised_it(self, runtimes, activation,
@@ -59,7 +65,7 @@ class BlockStrategyContract:
             if activation.rank() == 1:
                 raise ValueError("failed")
         with pytest.raises(ValueError, match="failed") as raised:
-            self.realization().run(self.kernel(body), (), runtimes)
+            self.strategy().run(self.kernel(body), (), runtimes)
         annotate.assert_called_once_with(raised.value, "thread 1")
 
 
@@ -75,7 +81,10 @@ class TestThreadedBlock(BlockStrategyContract):
 
 class TestCooperativeBlock(BlockStrategyContract):
     realization = CooperativeBlock
-    module = cooperative_block
+    module = cooperative_thread
+
+    def strategy(self):
+        return CooperativeBlock(GeneratorThread, function_of(WatchFactory))
 
     def kernel(self, body):
         def generator(*args):
