@@ -40,13 +40,7 @@ cd unigpu
 
 Without git: on the page of the project, [github.com/laveneau/unigpu](https://github.com/laveneau/unigpu),
 **Code → Download ZIP**, then unzip it. The folder is named
-`unigpu-<branch>`; open a terminal in it.
-
-* The project is **private**: sign in to GitHub, with an account that was
-  invited to the project, before downloading the ZIP. To clone it over
-  HTTPS, sign in first with the [GitHub CLI](https://cli.github.com)
-  (`gh auth login`, then `gh auth setup-git`). With an SSH key added to your
-  account, clone `git@github.com:laveneau/unigpu.git` instead.
+`unigpu-<branch>`; open a terminal in it. No GitHub account is needed.
 
 ## 3. Virtual environment
 

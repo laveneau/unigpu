@@ -37,7 +37,7 @@ python -m pip install --upgrade pip
 pip install -e .                   # the simulator
 ```
 
-Without git, or with a private repository: see
+Without git: see
 [INSTALL.md](../../INSTALL.md#2-get-the-code).
 
 ## 3. Metal

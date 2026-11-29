@@ -30,7 +30,7 @@ python -m pip install --upgrade pip
 pip install -e .                   # the simulator
 ```
 
-Private repository: see [INSTALL.md](../../INSTALL.md#2-get-the-code).
+Without git: see [INSTALL.md](../../INSTALL.md#2-get-the-code).
 
 ## 3. OpenCL on the CPU
 

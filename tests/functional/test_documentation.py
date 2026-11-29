@@ -3,7 +3,7 @@
 The installation pages point to each other and to sections of the guides: a
 renamed heading or a moved file must break a test, not an installation. The
 README is also the page of the project on PyPI, where a relative link leads
-nowhere, and the code of the repository is private: the README links to the
+nowhere: the README links to the
 pages and files of the documentation site (mkdocs.yml) by their address.
 """
 
@@ -186,7 +186,7 @@ def test_install_md_describes_every_installation_option():
 
 
 def test_the_ipad_apps_install_unigpu_with_pip():
-    """The code of the repository is private: the iPad gets nothing from it."""
+    """The iPad needs no copy of the repository."""
     text = (ROOT / "docs" / "testing-ipad-colab.md").read_text(encoding="utf-8")
     assert "Download source code" not in text and "autotest.py" not in text
     assert 'pip install "unigpu[metal-rubicon]"' in text  # a-Shell, Pyto, Code App

@@ -29,10 +29,10 @@ python -m pip install --upgrade pip
 pip install -e .                     # the simulator: enough to start
 ```
 
-* Without git: **Code → Download source code → zip** on the page of the project, unzip
+* Without git: **Code → Download ZIP** on the page of the project, unzip
     it, then right-click in the folder → *Open in Terminal* (Windows 11; on
-    Windows 10: *Shift + right-click → Open PowerShell window here*). Private
-    repository: see [INSTALL.md](../../INSTALL.md#2-get-the-code).
+    Windows 10: *Shift + right-click → Open PowerShell window here*). More
+    details: [INSTALL.md](../../INSTALL.md#2-get-the-code).
 * If PowerShell refuses to run `Activate.ps1` ("running scripts is disabled
     on this system"), allow the scripts of your account once:
 
