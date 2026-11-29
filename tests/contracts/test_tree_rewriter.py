@@ -9,6 +9,7 @@ import textwrap
 from unigpu import lang
 from unigpu.backends.numba_backend.rebinding import NamespaceRewriter
 from unigpu.backends.sim.cooperative import BarrierRewriter
+from unigpu.backends.sim.loops import KeptLoops, LoopRewriter
 from unigpu.compiler.source import FunctionSource, TreeRewriter
 
 from unit.mocks import mock_of, realizes
@@ -63,6 +64,34 @@ class TestBarrierRewriter(RewriterContract):
         source = mock_of(FunctionSource, firstline=1, assigned_names=frozenset())
         source.lookup.side_effect = known.get
         return BarrierRewriter(source, lambda target: None)
+
+
+def kernel_source():
+    return mock_of(FunctionSource, firstline=1, name="kernel", py_func=len)
+
+
+class TestLoopRewriter(RewriterContract):
+    realization = LoopRewriter
+    rewritten = """
+    def kernel(a, x):
+        while a[0]: pass
+    """
+
+    def rewriter(self):
+        return LoopRewriter(kernel_source())
+
+
+class TestKeptLoops(RewriterContract):
+    realization = KeptLoops
+    rewritten = KEPT
+
+    def rewriter(self):
+        return KeptLoops(kernel_source())
+
+    def test_a_rewritten_tree_compiles_and_keeps_its_lines(self):
+        """It rewrites nothing: every tree is kept."""
+        original = tree(TestLoopRewriter.rewritten)
+        assert self.rewriter().visit(original) is original
 
 
 class TestNamespaceRewriter(RewriterContract):

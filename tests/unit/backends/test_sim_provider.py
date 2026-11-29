@@ -5,6 +5,7 @@ mocked)."""
 import pytest
 
 from unigpu.backends.sim import provider
+from unigpu.backends.sim.cooperative import CooperativeCompiler
 from unigpu.backends.sim.planner import Execution
 from unigpu.backends.sim.provider import SimDevice, SimPlatform, SimProvider
 from unigpu.core.device import DeviceInfo, DeviceType
@@ -18,12 +19,16 @@ PARTS = ("CooperativeCompiler", "SequentialBlock", "CooperativeBlock", "Threaded
 
 def test_the_simulator_runs_its_blocks_by_the_strategy_suited_to_them(monkeypatch):
     parts = {name: patched(monkeypatch, provider, name) for name in PARTS}
+    compilers = [mock_of(CooperativeCompiler), mock_of(CooperativeCompiler)]
+    parts["CooperativeCompiler"].side_effect = compilers
     assert provider.execution_planner() is parts["ExecutionPlanner"].return_value
     strategies = {Execution.SEQUENTIAL: parts["SequentialBlock"].return_value,
                   Execution.COOPERATIVE: parts["CooperativeBlock"].return_value,
                   Execution.THREADED: parts["ThreadedBlock"].return_value}
     parts["ExecutionPlanner"].assert_called_once_with(
-        parts["CooperativeCompiler"].return_value, strategies, provider.uses_barrier)
+        compilers, strategies, provider.uses_barrier)
+    assert parts["CooperativeCompiler"].call_args_list == [
+        ((provider.LoopRewriter,),), ((provider.KeptLoops,),)]
     parts["CooperativeBlock"].assert_called_once_with(provider.GeneratorThread,
                                                       provider.RepeatedState)
 

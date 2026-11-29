@@ -11,6 +11,7 @@ from unigpu.backends.sim.barrier_requests import BarrierVote, barrier_request
 from unigpu.backends.sim.cooperative import CooperativeCompiler, CooperativeUnavailableError
 from unigpu.backends.sim.cooperative_block import CooperativeBlock
 from unigpu.backends.sim.executor import SequentialBlock, ThreadedBlock
+from unigpu.backends.sim.loops import KeptLoops
 from unigpu.backends.sim.provider import execution_planner, grid_executor
 from unigpu.compiler.source import SourceReader
 from unigpu.core.launch import LaunchParameters
@@ -137,12 +138,12 @@ def test_errors_keep_the_original_line_number():
 
 
 def test_local_names_are_not_resolved():
-    generator = CooperativeCompiler().compile(shadowed)
+    generator = CooperativeCompiler(KeptLoops).compile(shadowed)
     assert generator is not None  # syncthreads (global) rewritten, gpu (local) ignored
 
 
 def test_compilation_is_cached():
-    compiler = CooperativeCompiler()
+    compiler = CooperativeCompiler(KeptLoops)
     assert compiler.compile(reverse_kernel) is compiler.compile(reverse_kernel)
 
 
@@ -150,7 +151,7 @@ def test_kernels_without_source_fall_back_to_threads():
     namespace = {"gpu": gpu}
     exec("def k(a):\n    gpu.syncthreads()\n", namespace)
     with pytest.raises(CooperativeUnavailableError):
-        CooperativeCompiler().compile(namespace["k"])
+        CooperativeCompiler(KeptLoops).compile(namespace["k"])
     assert isinstance(execution_planner().plan(namespace["k"])[1], ThreadedBlock)
 
 
@@ -158,7 +159,7 @@ def test_a_source_that_cannot_be_read_falls_back():
     sources = function_of(SourceReader)
     sources.side_effect = UnigpuError("source not found")
     with pytest.raises(CooperativeUnavailableError, match="source not found"):
-        CooperativeCompiler(sources).compile(reverse_kernel)
+        CooperativeCompiler(KeptLoops, sources).compile(reverse_kernel)
     sources.assert_called_once_with(reverse_kernel)
 
 
@@ -167,7 +168,7 @@ def test_unresolvable_barriers_fall_back():
         getattr(gpu, "syncthreads")()
 
     with pytest.raises(CooperativeUnavailableError, match="not found"):
-        CooperativeCompiler().compile(dynamic)
+        CooperativeCompiler(KeptLoops).compile(dynamic)
 
 
 @gpu.jit(device=True)
@@ -183,7 +184,7 @@ def recursive_kernel(a):
 
 def test_recursive_device_functions_fall_back():
     with pytest.raises(CooperativeUnavailableError, match="recursion"):
-        CooperativeCompiler().compile(recursive_kernel)
+        CooperativeCompiler(KeptLoops).compile(recursive_kernel)
 
 
 def test_barrier_requests():

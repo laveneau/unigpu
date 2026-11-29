@@ -1,4 +1,4 @@
-"""Choice of the execution of a kernel (unit: the compiler of barriers, the detection of
+"""Choice of the execution of a kernel (unit: the compilers, the detection of the
 barriers and the block strategies are mocked)."""
 
 import pytest
@@ -18,8 +18,9 @@ def kernel(a):
 
 
 @pytest.fixture
-def compiler():
-    return mock_of(BarrierCompiler)
+def compilers():
+    """Two compilers, the preferred one first."""
+    return [mock_of(BarrierCompiler), mock_of(BarrierCompiler)]
 
 
 @pytest.fixture
@@ -29,14 +30,17 @@ def strategies():
 
 @pytest.fixture
 def uses_barrier():
-    detector = function_of(BarrierDetector)
-    detector.return_value = False
-    return detector
+    return function_of(BarrierDetector)
 
 
 @pytest.fixture
-def planner(compiler, strategies, uses_barrier):
-    return ExecutionPlanner(compiler, strategies, uses_barrier)
+def planner(compilers, strategies, uses_barrier):
+    return ExecutionPlanner(compilers, strategies, uses_barrier)
+
+
+def refuse(*compilers):
+    for compiler in compilers:
+        compiler.compile.side_effect = CooperativeUnavailableError("source not found")
 
 
 def test_the_parts_realize_their_interfaces():
@@ -44,23 +48,27 @@ def test_the_parts_realize_their_interfaces():
     assert issubclass(ExecutionPlanner, KernelPlanner)
 
 
-def test_a_kernel_without_barrier_runs_its_threads_one_after_the_other(
-        planner, compiler, strategies, uses_barrier):
-    assert planner.plan(kernel) == (kernel, strategies[Execution.SEQUENTIAL])
+def test_a_kernel_that_stops_runs_as_a_generator(planner, compilers, strategies):
+    preferred, other = compilers
+    assert planner.plan(kernel) == (preferred.compile.return_value,
+                                    strategies[Execution.COOPERATIVE])
+    preferred.compile.assert_called_once_with(kernel)
+    other.compile.assert_not_called()
+
+
+def test_a_kernel_refused_by_a_compiler_is_given_to_the_next_one(planner, compilers,
+                                                                 strategies):
+    refuse(compilers[0])
+    assert planner.plan(kernel) == (compilers[1].compile.return_value,
+                                    strategies[Execution.COOPERATIVE])
+    compilers[1].compile.assert_called_once_with(kernel)
+
+
+@pytest.mark.parametrize("barrier, execution", [
+    (False, Execution.SEQUENTIAL), (True, Execution.THREADED)])
+def test_a_kernel_refused_by_every_compiler_runs_according_to_its_barriers(
+        planner, compilers, strategies, uses_barrier, barrier, execution):
+    refuse(*compilers)
+    uses_barrier.return_value = barrier
+    assert planner.plan(kernel) == (kernel, strategies[execution])
     uses_barrier.assert_called_once_with(kernel)
-    compiler.compile.assert_not_called()
-
-
-def test_a_kernel_with_barriers_runs_as_a_generator(planner, compiler, strategies,
-                                                    uses_barrier):
-    uses_barrier.return_value = True
-    assert planner.plan(kernel) == (compiler.compile.return_value,
-                                     strategies[Execution.COOPERATIVE])
-    compiler.compile.assert_called_once_with(kernel)
-
-
-def test_a_kernel_that_cannot_be_rewritten_runs_one_thread_per_gpu_thread(
-        planner, compiler, strategies, uses_barrier):
-    uses_barrier.return_value = True
-    compiler.compile.side_effect = CooperativeUnavailableError("source not found")
-    assert planner.plan(kernel) == (kernel, strategies[Execution.THREADED])

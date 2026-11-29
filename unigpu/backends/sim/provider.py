@@ -14,6 +14,7 @@ from .cooperative import CooperativeCompiler
 from .cooperative_block import CooperativeBlock
 from .cooperative_thread import GeneratorThread
 from .executor import GridExecutor, SequentialBlock, ThreadedBlock
+from .loops import KeptLoops, LoopRewriter
 from .planner import Execution, ExecutionPlanner
 from .progress import RepeatedState
 
@@ -35,7 +36,8 @@ def execution_planner() -> ExecutionPlanner:
     strategies = {Execution.SEQUENTIAL: SequentialBlock(),
                   Execution.COOPERATIVE: CooperativeBlock(GeneratorThread, RepeatedState),
                   Execution.THREADED: ThreadedBlock()}
-    return ExecutionPlanner(CooperativeCompiler(), strategies, uses_barrier)
+    compilers = [CooperativeCompiler(LoopRewriter), CooperativeCompiler(KeptLoops)]
+    return ExecutionPlanner(compilers, strategies, uses_barrier)
 
 
 def grid_executor() -> GridExecutor:

@@ -1,6 +1,7 @@
 """Rewriting of kernels as generators: one per GPU thread, without system threads.
 
-A kernel containing barriers is rewritten (once, then cached) as a
+A kernel containing barriers, or ``while`` loops whose progress is followed
+(see ``loops.py``), is rewritten (once, then cached) as a
 **generator**: each ``syncthreads()`` becomes a ``yield`` that gives control
 back to the simulator, each call of a device function with barriers becomes
 a ``yield from``. The simulator advances every thread of the block up to the
@@ -13,7 +14,8 @@ Advantages over one system thread per GPU thread:
   WebAssembly...);
 * deterministic execution, reproducible from one launch to the next;
 * detection of **divergent** barriers (threads of the same block stopped at
-  different barriers), which hang a real GPU or make its results wrong.
+  different barriers) and of **deadlocks**, which hang a real GPU or make its
+  results wrong.
 """
 
 from __future__ import annotations
@@ -22,9 +24,10 @@ import ast
 import copy
 import functools
 import inspect
+import tokenize
 import weakref
 from abc import ABC, abstractmethod
-from typing import Any, Callable, Dict, Optional, Set
+from typing import Any, Callable, Dict, Optional, Protocol, Set
 
 from ... import lang
 from ...compiler.source import FunctionSource, ParsedSource, SourceReader, TreeRewriter
@@ -43,6 +46,10 @@ _BARRIER_KINDS = {
     id(lang.syncwarp): (lang.syncwarp, WARP_BARRIER),
 }
 _MISSING = object()
+
+#: Errors of the reading of a source: not found, not that of a plain function (a lambda
+#: within an expression...), or a variable of an enclosing function without value.
+_UNREADABLE = (UnigpuError, SyntaxError, ValueError, tokenize.TokenError)
 
 
 class CooperativeUnavailableError(UnigpuError):
@@ -94,31 +101,43 @@ class BarrierRewriter(ast.NodeTransformer, TreeRewriter):
 
 
 class BarrierCompiler(ABC):
-    """Rewriting of the kernels with barriers, for the threads to advance together."""
+    """Rewriting of the kernels that stop, for the threads to advance together."""
 
     @abstractmethod
     def compile(self, py_func: Callable[..., Any]) -> Callable[..., Any]:
         """Generator version of ``py_func``: each barrier becomes a ``yield``.
 
-        :raises CooperativeUnavailableError: if the source cannot be found, if
-            a barrier is in a construct where ``yield`` is forbidden, or in
-            case of recursion.
+        :raises CooperativeUnavailableError: if it never stops, if its source
+            cannot be found, if a barrier is in a construct where ``yield`` is
+            forbidden, if its loops cannot be rewritten, or in case of recursion.
         """
 
 
-class CooperativeCompiler(BarrierCompiler):
-    """Build (and cache) the generator version of kernels with barriers.
+class LoopRewriting(Protocol):
+    """Makes the rewriter of the loops of a function (see ``loops.py``)."""
 
+    def __call__(self, source: FunctionSource) -> TreeRewriter:
+        """Rewriter of the loops of ``source``, whose barriers are already rewritten."""
+
+
+class CooperativeCompiler(BarrierCompiler):
+    """Build (and cache) the generator version of the kernels that stop.
+
+    :param loops: rewriting of the loops, once the barriers are rewritten.
     :param sources: reading of the source of a function.
     """
 
-    def __init__(self, sources: SourceReader = ParsedSource) -> None:
+    def __init__(self, loops: LoopRewriting, sources: SourceReader = ParsedSource) -> None:
+        self._loops = loops
         self._sources = sources
         self._cache: weakref.WeakKeyDictionary[Callable, Callable] = \
             weakref.WeakKeyDictionary()
+        self._refusals: weakref.WeakKeyDictionary[Callable, str] = weakref.WeakKeyDictionary()
         self._in_progress: Set[int] = set()
 
     def compile(self, py_func: Callable[..., Any]) -> Callable[..., Any]:
+        if py_func in self._refusals:
+            raise CooperativeUnavailableError(self._refusals[py_func])
         cached = self._cache.get(py_func)
         if cached is None:
             cached = self._cache[py_func] = self._built_once(py_func)
@@ -131,15 +150,19 @@ class CooperativeCompiler(BarrierCompiler):
         self._in_progress.add(id(py_func))
         try:
             return self._build(py_func)
+        except CooperativeUnavailableError as error:
+            self._refusals[py_func] = str(error)
+            raise
         finally:
             self._in_progress.discard(id(py_func))
 
     def _build(self, py_func: Callable[..., Any]) -> Callable[..., Any]:
         source = self._source_of(py_func)
         namespace: Dict[str, Any] = {**source.environment, REQUEST_FUNCTION: barrier_request}
-        rewriter = BarrierRewriter(source, functools.partial(self._device_generator,
+        barriers = BarrierRewriter(source, functools.partial(self._device_generator,
                                                              namespace=namespace))
-        generator = _rebuilt(source, rewriter.visit(copy.deepcopy(source.tree)), namespace)
+        tree = barriers.visit(copy.deepcopy(source.tree))
+        generator = _rebuilt(source, self._loops(source).visit(tree), namespace)
         if not inspect.isgeneratorfunction(generator):
             raise CooperativeUnavailableError("barrier not found in the source")
         return generator
@@ -147,16 +170,33 @@ class CooperativeCompiler(BarrierCompiler):
     def _source_of(self, py_func: Callable[..., Any]) -> FunctionSource:
         try:
             return self._sources(py_func)
-        except UnigpuError as error:
+        except _UNREADABLE as error:
             raise CooperativeUnavailableError(str(error)) from None
 
     def _device_generator(self, target: Any, namespace: Dict[str, Any]) -> Optional[str]:
-        """Name of the generator version of a device function with barriers (else ``None``)."""
-        if not getattr(target, "__unigpu_device__", False) or not uses_barrier(target.py_func):
+        """Name of the generator version of a device function that stops (else ``None``)."""
+        if not getattr(target, "__unigpu_device__", False):
+            return None
+        generator = self._device_version(target.py_func)
+        if generator is None:
             return None
         name = f"_ug_generator_{target.py_func.__name__}_{id(target)}"
-        namespace[name] = self.compile(target.py_func)
+        namespace[name] = generator
         return name
+
+    def _device_version(self, py_func: Callable[..., Any]) -> Optional[Callable[..., Any]]:
+        """Generator version of a device function; ``None`` if it can be called as it is.
+
+        :raises CooperativeUnavailableError: if it cannot, because it uses a barrier, or
+            because it is recursive: its generator version, which has its name, would be
+            called in its place.
+        """
+        try:
+            return self.compile(py_func)
+        except CooperativeUnavailableError:
+            if id(py_func) in self._in_progress or uses_barrier(py_func):
+                raise
+            return None
 
 
 def _rebuilt(source: FunctionSource, tree: Any,

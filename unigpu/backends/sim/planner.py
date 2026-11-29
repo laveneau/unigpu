@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import enum
 from abc import ABC, abstractmethod
-from typing import Any, Callable, Mapping, Protocol, Tuple
+from typing import Any, Callable, Mapping, Protocol, Sequence, Tuple
 
 from .cooperative import BarrierCompiler, CooperativeUnavailableError
 from .strategy import BlockStrategy
@@ -34,23 +35,23 @@ class KernelPlanner(ABC):
 
 
 class ExecutionPlanner(KernelPlanner):
-    """Choose the simplest execution that respects the barriers of a kernel.
+    """Choose the execution that detects the most errors of a kernel.
 
-    :param compiler: cooperative rewriting of kernels with barriers (shared, cached).
+    :param compilers: cooperative rewritings of kernels (shared, cached), the one that
+        detects the most errors first.
     :param strategies: the way to run a block, for each kind of execution.
     :param uses_barrier: detection of the barriers.
     """
 
-    def __init__(self, compiler: BarrierCompiler, strategies: Mapping[Execution, BlockStrategy],
-                 uses_barrier: BarrierDetector):
-        self._compiler = compiler
+    def __init__(self, compilers: Sequence[BarrierCompiler],
+                 strategies: Mapping[Execution, BlockStrategy], uses_barrier: BarrierDetector):
+        self._compilers = compilers
         self._strategies = strategies
         self._uses_barrier = uses_barrier
 
     def plan(self, kernel: Callable[..., Any]) -> Tuple[Callable[..., Any], BlockStrategy]:
-        if not self._uses_barrier(kernel):
-            return kernel, self._strategies[Execution.SEQUENTIAL]
-        try:
-            return self._compiler.compile(kernel), self._strategies[Execution.COOPERATIVE]
-        except CooperativeUnavailableError:
-            return kernel, self._strategies[Execution.THREADED]
+        for compiler in self._compilers:
+            with contextlib.suppress(CooperativeUnavailableError):
+                return compiler.compile(kernel), self._strategies[Execution.COOPERATIVE]
+        barriers = self._uses_barrier(kernel)
+        return kernel, self._strategies[Execution.THREADED if barriers else Execution.SEQUENTIAL]
