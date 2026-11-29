@@ -396,6 +396,6 @@ Test reports on real hardware are welcome.
 
 ## License
 
-unigpu is distributed under the [MIT license](https://laveneau.github.io/unigpu/LICENSE): anyone may use, copy,
+unigpu is distributed under the [MIT license](https://github.com/laveneau/unigpu/blob/main/LICENSE): anyone may use, copy,
 modify and redistribute it, provided that the copyright notice and the license
 are kept.

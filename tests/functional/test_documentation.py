@@ -44,6 +44,11 @@ def source_of(address):
     return path + (anchor or "")
 
 
+def served_file(address):
+    """File of the built site at ``address``."""
+    return SITE_FILE.match(address).group(1) or "index.html"
+
+
 def github_anchor(heading):
     """Anchor that GitHub gives to a heading: lower case, punctuation removed, spaces → -."""
     return re.sub(r"[^\w\- ]", "", heading.lower()).replace(" ", "-")
@@ -68,6 +73,12 @@ def repository_targets(document):
     targets = [(document.parent, target) for target in local_links(document)]
     targets += [(ROOT, source_of(target)) for target in links(document) if SITE_FILE.match(target)]
     return targets
+
+
+def site_addresses():
+    """Addresses of the site in the documents."""
+    return [target for document in DOCUMENTS for target in links(document)
+            if SITE_FILE.match(target)]
 
 
 def test_anchors_are_those_of_github():
@@ -134,6 +145,8 @@ def test_the_site_builds_without_warnings(tmp_path):
     assert (tmp_path / "notebooks" / "colab_gpu.ipynb").exists()
     with zipfile.ZipFile(tmp_path / "examples.zip") as examples:
         assert "examples/common.py" in examples.namelist()
+    for address in site_addresses():
+        assert (tmp_path / served_file(address)).is_file(), f"{address}: not served"
     for page in tmp_path.rglob("*.html"):
         assert not unrendered_lists(page.read_text(encoding="utf-8")), page.name
 

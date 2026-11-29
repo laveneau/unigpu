@@ -18,7 +18,6 @@ exclude_docs: |
   !/assets/
   !/README.md
   !/INSTALL.md
-  !/LICENSE
   !/docs/
   !/examples/
   !/notebooks/
