@@ -28,7 +28,10 @@ class PreparedArguments(ABC):
 
     @abstractmethod
     def finish(self, stream: Stream) -> None:
-        """Copy the NumPy arrays passed directly to the kernel back to the host."""
+        """Copy the NumPy arrays passed directly to the kernel back to the host.
+
+        :param stream: stream on which the kernel was launched.
+        """
 
 
 @dataclass
@@ -39,6 +42,7 @@ class LaunchArguments(PreparedArguments):
     writebacks: List[Tuple[np.ndarray, DeviceArray]] = field(default_factory=list)
 
     def finish(self, stream: Stream) -> None:
+        """Copy back every array but the read-only ones."""
         for host, device in self.writebacks:
             if host.flags.writeable:
                 device.copy_to_host(host, stream)
@@ -53,6 +57,10 @@ def prepare_arguments(memory: MemoryManager, args: Sequence[Any],
       kernel (with a :class:`UnigpuPerformanceWarning`, as numba does);
     * a scalar is passed by value.
 
+    :param memory: memory manager of the device of the launch.
+    :param args: arguments given by the user.
+    :param stream: stream of the launch, on which the arrays are copied.
+    :return: values to pass to the driver, and the arrays to copy back.
     :raises UnigpuError: for an argument of another type.
     :raises LaunchError: if an array dimension exceeds 2³¹ - 1.
     """
@@ -69,7 +77,13 @@ def prepare_arguments(memory: MemoryManager, args: Sequence[Any],
 
 
 def _copied_to_device(memory: MemoryManager, array: np.ndarray, stream: Stream) -> DeviceArray:
-    """Copy of a NumPy array passed directly to the kernel, with a warning."""
+    """Copy a NumPy array passed directly to the kernel, with a warning.
+
+    :param memory: memory manager of the device of the launch.
+    :param array: array given by the user.
+    :param stream: stream on which to copy.
+    :return: the new device array.
+    """
     warnings.warn("NumPy array passed directly to the kernel: it is copied to the "
                   "device and back to the host at every launch",
                   UnigpuPerformanceWarning, stacklevel=4)
@@ -77,7 +91,14 @@ def _copied_to_device(memory: MemoryManager, array: np.ndarray, stream: Stream) 
 
 
 def _passed_value(memory: MemoryManager, arg: Any, position: int) -> Any:
-    """A device array of ``memory`` or a scalar, passed as is."""
+    """Check an argument that is passed as it is.
+
+    :param memory: memory manager of the device of the launch.
+    :param arg: argument given by the user.
+    :param position: rank of the argument, for the error message.
+    :return: the device array or the scalar.
+    :raises UnigpuError: for an argument of another type, or an array of another device.
+    """
     if isinstance(arg, DeviceArray):
         return memory.own(arg)
     if isinstance(arg, _SCALARS):
@@ -88,7 +109,11 @@ def _passed_value(memory: MemoryManager, arg: Any, position: int) -> Any:
 
 
 def _check_extents(values: List[Any]) -> None:
-    """:raises LaunchError: if an array dimension exceeds 2³¹ - 1."""
+    """Check that the dimensions of the arrays can be passed as ``int32``.
+
+    :param values: values to pass to the driver.
+    :raises LaunchError: if an array dimension exceeds 2³¹ - 1.
+    """
     for value in values:
         if isinstance(value, DeviceArray) and any(e > MAX_EXTENT for e in value.shape):
             raise LaunchError(f"array dimension too large: {value.shape}")

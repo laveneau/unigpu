@@ -40,27 +40,37 @@ class Dim3(Sequence[int]):
 
 
 class Extent3(Tuple[int, int, int], Dim3):
-    """Triple stored as a tuple: compared, unpacked and hashed as one."""
+    """Triple stored as a tuple: compared, unpacked and hashed as one.
+
+    :param x: extent along the first axis.
+    :param y: extent along the second axis.
+    :param z: extent along the third axis.
+    """
 
     __slots__ = ()
 
     def __new__(cls, x: int = 1, y: int = 1, z: int = 1) -> Extent3:
+        """Create the tuple from three separate extents."""
         return super().__new__(cls, (x, y, z))
 
     @property
     def x(self) -> int:
+        """First item of the tuple."""
         return self[0]
 
     @property
     def y(self) -> int:
+        """Second item of the tuple."""
         return self[1]
 
     @property
     def z(self) -> int:
+        """Third item of the tuple."""
         return self[2]
 
     @property
     def size(self) -> int:
+        """Product of the three items."""
         return self[0] * self[1] * self[2]
 
 
@@ -69,6 +79,7 @@ def normalize_dim(value: DimLike, what: str) -> Dim3:
 
     :param value: value given by the user (``256``, ``(16, 16)``...).
     :param what: name of the quantity, used in the error message.
+    :return: the triple, whose missing dimensions are 1.
     :raises LaunchError: if the value is malformed.
     """
     dims = _integers(value, what)
@@ -80,7 +91,13 @@ def normalize_dim(value: DimLike, what: str) -> Dim3:
 
 
 def _integers(value: DimLike, what: str) -> Tuple[int, ...]:
-    """The integer(s) of ``value``, as a tuple."""
+    """Convert a size to a tuple, whatever its length.
+
+    :param value: value given by the user.
+    :param what: name of the quantity, used in the error message.
+    :return: the integer or the integers of ``value``.
+    :raises LaunchError: if the value is neither an integer nor a sequence of integers.
+    """
     if isinstance(value, (int, np.integer)):
         return (int(value),)
     if isinstance(value, (str, bytes)):

@@ -31,6 +31,7 @@ class Stream(ABC, Generic[StreamManagerT]):
     driver: StreamManagerT
 
     def __init__(self, driver: StreamManagerT):
+        """Keep the manager; each backend then creates its own queue."""
         self.driver = driver
 
     @abstractmethod
@@ -39,13 +40,21 @@ class Stream(ABC, Generic[StreamManagerT]):
 
     @contextmanager
     def auto_synchronize(self) -> Iterator[Stream]:
-        """Context manager that synchronizes the stream on exit (as numba does)."""
+        """Synchronize the stream at the end of a ``with`` block (as numba does), even after an
+        error.
+
+        :return: context manager that gives the stream.
+        """
         try:
             yield self
         finally:
             self.synchronize()
 
     def __repr__(self) -> str:
+        """Show the class of the stream and the identifier of its device.
+
+        :return: text between angle brackets.
+        """
         return f"<{type(self).__name__} on {self.driver.device.key}>"
 
 
@@ -62,20 +71,26 @@ class Event(ABC, Generic[StreamManagerT, StreamT]):
     recorded: bool
 
     def __init__(self, driver: StreamManagerT, timing: bool = True):
+        """Create the event, not recorded yet."""
         self.driver = driver
         self.timing = timing
         self.recorded = False
 
     def record(self, stream: Any = 0) -> None:
-        """Place the event after the current commands of ``stream``."""
+        """Place the event after the current commands of ``stream``.
+
+        :param stream: stream to mark (0: default stream).
+        """
         self._record(self.driver.resolve_stream(stream))
         self.recorded = True
 
     def elapsed_time(self: EventT, end: EventT) -> float:
-        """Duration in milliseconds between this event and ``end`` (waits for ``end``).
+        """Measure the duration between this event and another one, after waiting for the latter.
 
-        :raises UnigpuError: if the events are not recorded, cannot time, or
-            do not belong to the same device.
+        :param end: event reached last.
+        :return: duration in milliseconds.
+        :raises UnigpuError: if the events are not recorded, cannot time, or do not belong to the
+            same device.
         """
         if not (self.timing and end.timing):
             raise UnigpuError("events created with timing=False: no duration measurement")
@@ -88,7 +103,10 @@ class Event(ABC, Generic[StreamManagerT, StreamT]):
 
     @abstractmethod
     def _record(self, stream: StreamT) -> None:
-        """Record the event in the stream."""
+        """Record the event in the queue of the backend.
+
+        :param stream: stream to mark.
+        """
 
     @abstractmethod
     def synchronize(self) -> None:
@@ -96,15 +114,25 @@ class Event(ABC, Generic[StreamManagerT, StreamT]):
 
     @abstractmethod
     def query(self) -> bool:
-        """True if the event is reached (without waiting)."""
+        """Tell whether the event is reached, without waiting.
+
+        :return: true if it is.
+        """
 
     @abstractmethod
     def wait(self, stream: Any = 0) -> None:
-        """Make ``stream`` wait until the event is reached."""
+        """Make ``stream`` wait until the event is reached.
+
+        :param stream: stream that waits (0: default stream).
+        """
 
     @abstractmethod
     def _elapsed_ms(self: EventT, end: EventT) -> float:
-        """Duration (ms) between two reached events."""
+        """Measure the duration between two reached events.
+
+        :param end: event reached last.
+        :return: duration in milliseconds.
+        """
 
 
 class TimestampEvent(Event[StreamManagerT, StreamT]):
@@ -112,9 +140,13 @@ class TimestampEvent(Event[StreamManagerT, StreamT]):
 
     @abstractmethod
     def timestamp_ns(self) -> int:
-        """Timestamp of the event (ns), once reached."""
+        """Give the instant of the event, once reached.
+
+        :return: timestamp in nanoseconds, from any origin.
+        """
 
     def _elapsed_ms(self: _Timestamped, end: _Timestamped) -> float:
+        """Subtract the two timestamps."""
         return (end.timestamp_ns() - self.timestamp_ns()) / NANOSECONDS_PER_MILLISECOND
 
 
@@ -123,13 +155,18 @@ class HostTimestampEvent(TimestampEvent[StreamManagerT, StreamT]):
 
     Used when the driver gives no GPU timestamp (simulator, Metal):
     :meth:`record` waits for the stream's commands, then reads the clock.
+
+    :param driver: stream manager that created it.
+    :param timing: is the event used to measure durations?
     """
 
     def __init__(self, driver: StreamManagerT, timing: bool = True):
+        """Create the event, without any timestamp yet."""
         super().__init__(driver, timing)
         self._timestamp: Optional[int] = None
 
     def _record(self, stream: StreamT) -> None:
+        """Wait for the commands of the stream, then read the clock of the host."""
         stream.synchronize()
         self._timestamp = time.perf_counter_ns()
 
@@ -137,17 +174,24 @@ class HostTimestampEvent(TimestampEvent[StreamManagerT, StreamT]):
         """Nothing to wait for: the event is reached as soon as it is recorded."""
 
     def query(self) -> bool:
+        """Reached as soon as it is recorded."""
         return self.recorded
 
     def wait(self, stream: Any = 0) -> None:
         """Nothing to wait for: the event is reached as soon as it is recorded."""
 
     def timestamp_ns(self) -> int:
+        """Give the time read by :meth:`record`, or raise an error if the event is not recorded."""
         if self._timestamp is None:
             raise UnigpuError("event not recorded")
         return self._timestamp
 
 
 def event_elapsed_time(start: EventT, end: EventT) -> float:
-    """Duration in milliseconds between two events (``cuda.event_elapsed_time``)."""
+    """Measure the duration between two events (``cuda.event_elapsed_time``).
+
+    :param start: event reached first.
+    :param end: event reached last.
+    :return: duration in milliseconds.
+    """
     return start.elapsed_time(end)

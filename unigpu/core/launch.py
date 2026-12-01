@@ -35,6 +35,7 @@ class LaunchConfig(ABC):
     def check(self, info: DeviceInfo) -> None:
         """Check the configuration against the device's limits.
 
+        :param info: characteristics of the device.
         :raises LaunchError: if a block is too large or asks for too much shared memory.
         """
 
@@ -54,6 +55,9 @@ class LaunchParameters(LaunchConfig):
         """Validate and normalize a configuration.
 
         :param dims: sizes of the grid and of a block.
+        :param stream: stream of the launch (``0``: default stream).
+        :param sharedmem: bytes of dynamic shared memory per block.
+        :return: the validated parameters.
         :raises LaunchError: invalid dimensions or shared memory size.
         """
         if not isinstance(sharedmem, int) or isinstance(sharedmem, bool) or sharedmem < 0:
@@ -65,34 +69,54 @@ class LaunchParameters(LaunchConfig):
 
     @property
     def threads_per_block(self) -> int:
+        """Product of the dimensions of the block."""
         return self.blockdim.size
 
     def check(self, info: DeviceInfo) -> None:
+        """Check the number of threads, then each dimension, then the shared memory."""
         self._check_threads(info)
         self._check_extents(info)
         self._check_shared_memory(info)
 
     def _check_threads(self, info: DeviceInfo) -> None:
+        """Check the number of threads of a block.
+
+        :param info: characteristics of the device.
+        :raises LaunchError: if a block has too many threads.
+        """
         if self.threads_per_block > info.max_threads_per_block:
             raise LaunchError(
                 f"block {tuple(self.blockdim)} too large for {info.name}: at most "
                 f"{info.max_threads_per_block} threads per block")
 
     def _check_extents(self, info: DeviceInfo) -> None:
+        """Check each dimension of a block.
+
+        :param info: characteristics of the device.
+        :raises LaunchError: if a block is too large along an axis.
+        """
         for axis, (extent, limit) in enumerate(zip(self.blockdim, info.max_block_dims)):
             if extent > limit:
                 raise LaunchError(f"block too large along axis {'xyz'[axis]}: {extent} > "
                                   f"{limit} for {info.name}")
 
     def _check_shared_memory(self, info: DeviceInfo) -> None:
+        """Check the dynamic shared memory, when the device gives its limit.
+
+        :param info: characteristics of the device.
+        :raises LaunchError: if a block asks for too much shared memory.
+        """
         if info.shared_memory_per_block and self.sharedmem > info.shared_memory_per_block:
             raise LaunchError(f"{self.sharedmem} bytes of shared memory requested, "
                               f"{info.shared_memory_per_block} available per block")
 
 def forall_dims(ntasks: int, tpb: int, max_threads_per_block: int) -> Tuple[Dim3, Dim3]:
-    """1D grid covering ``ntasks`` tasks (numba's ``kernel.forall``).
+    """Choose a 1D grid covering a number of tasks (numba's ``kernel.forall``).
 
+    :param ntasks: number of tasks, one per thread; the last block can have threads left over.
     :param tpb: threads per block (0: automatic choice).
+    :param max_threads_per_block: limit of the device, for the automatic choice.
+    :return: size of the grid (at least one block), then size of a block.
     :raises LaunchError: if ``ntasks`` or ``tpb`` is invalid.
     """
     if ntasks < 0 or tpb < 0:

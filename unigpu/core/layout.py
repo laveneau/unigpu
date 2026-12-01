@@ -44,15 +44,19 @@ class ArrayLayout(ABC):
 
     @abstractmethod
     def reshaped(self, shape: Any) -> ArrayLayout:
-        """Same elements, another shape (a ``-1`` dimension is inferred).
+        """Give another shape to the same elements.
 
+        :param shape: an integer or a tuple; a ``-1`` dimension is inferred.
+        :return: the new layout (this one does not change).
         :raises ValueError: if the number of elements differs.
         """
 
     @abstractmethod
     def viewed_as(self, dtype: Any) -> ArrayLayout:
-        """Same bytes, another type of element (the last dimension adapts).
+        """Give another type to the same bytes (the last dimension adapts).
 
+        :param dtype: any NumPy type.
+        :return: the new layout (this one does not change).
         :raises ValueError: if the last dimension does not hold whole elements.
         """
 
@@ -66,8 +70,11 @@ class CLayout(ArrayLayout):
 
     @classmethod
     def create(cls, shape: Any, dtype: Any) -> CLayout:
-        """Layout of ``shape`` (an integer or a tuple) and ``dtype`` (any NumPy type).
+        """Build a layout from the values given by the user.
 
+        :param shape: an integer or a tuple of integers.
+        :param dtype: any NumPy type.
+        :return: the normalized layout.
         :raises ValueError: for a negative dimension.
         """
         layout = cls(_as_shape(shape), np.dtype(dtype))
@@ -77,22 +84,27 @@ class CLayout(ArrayLayout):
 
     @property
     def ndim(self) -> int:
+        """Length of the shape."""
         return len(self.shape)
 
     @property
     def size(self) -> int:
+        """Product of the dimensions (1 without any dimension), in 64 bits."""
         return int(np.prod(self.shape, dtype=np.int64))
 
     @property
     def itemsize(self) -> int:
+        """Size given by the NumPy type, in bytes."""
         return self.dtype.itemsize
 
     @property
     def nbytes(self) -> int:
+        """Number of elements times the size of one, in bytes."""
         return self.size * self.itemsize
 
     @property
     def strides(self) -> Tuple[int, ...]:
+        """Products of the size of an element and of the dimensions that follow each one."""
         if not self.shape:
             return ()
         steps = itertools.accumulate(reversed(self.shape[1:]), operator.mul,
@@ -100,9 +112,11 @@ class CLayout(ArrayLayout):
         return tuple(reversed(list(steps)))
 
     def reshaped(self, shape: Any) -> ArrayLayout:
+        """Keep the type; the new shape must hold exactly the same number of elements."""
         return CLayout(_resolved(_as_shape(shape), self.size), self.dtype)
 
     def viewed_as(self, dtype: Any) -> ArrayLayout:
+        """Change the last dimension only; an array without any dimension gets one."""
         dtype = np.dtype(dtype)
         last = self.shape[-1] * self.itemsize if self.shape else self.itemsize
         if last % dtype.itemsize:
@@ -111,13 +125,24 @@ class CLayout(ArrayLayout):
 
 
 def _as_shape(shape: Any) -> Tuple[int, ...]:
+    """Convert a shape given by the user to a tuple.
+
+    :param shape: an integer or a sequence of integers.
+    :return: the dimensions, as Python integers.
+    """
     if isinstance(shape, (int, np.integer)):
         return (int(shape),)
     return tuple(int(s) for s in shape)
 
 
 def _resolved(shape: Tuple[int, ...], size: int) -> Tuple[int, ...]:
-    """``shape``, its possible ``-1`` dimension replaced, holding ``size`` elements."""
+    """Replace the possible ``-1`` dimension of a shape.
+
+    :param shape: dimensions, at most one of which is ``-1``.
+    :param size: number of elements to hold.
+    :return: the shape, holding exactly ``size`` elements.
+    :raises ValueError: if no such shape exists, or if several dimensions are ``-1``.
+    """
     unknown = [axis for axis, extent in enumerate(shape) if extent == -1]
     if len(unknown) > 1:
         raise ValueError("only one dimension can be -1")
@@ -129,7 +154,14 @@ def _resolved(shape: Tuple[int, ...], size: int) -> Tuple[int, ...]:
 
 
 def _inferred(shape: Tuple[int, ...], axis: int, size: int) -> Tuple[int, ...]:
-    """``shape`` whose dimension ``axis`` (``-1``) holds the rest of ``size`` elements."""
+    """Compute the dimension that holds the rest of the elements.
+
+    :param shape: dimensions, only one of which is ``-1``.
+    :param axis: rank of this dimension.
+    :param size: number of elements to hold.
+    :return: the shape with this dimension replaced.
+    :raises ValueError: if the other dimensions do not divide ``size``.
+    """
     known = int(np.prod([e for e in shape if e != -1], dtype=np.int64))
     if known == 0 or size % known:
         raise ValueError(f"cannot reshape {size} elements into shape {shape}")

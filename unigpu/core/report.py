@@ -13,7 +13,12 @@ __all__ = ["describe", "describe_device", "describe_platform", "format_bytes"]
 
 
 def describe_device(device: Device, number: int) -> List[str]:
-    """Lines describing a device."""
+    """Describe a device.
+
+    :param device: device to describe.
+    :param number: rank of the device, as :meth:`PlatformRegistry.find` expects it.
+    :return: lines of text: the device, then its characteristics.
+    """
     info = device.info
     details = _characteristics(info) + _optional_characteristics(info)
     return [f"    [{number}] {info.name} — {info.device_type.label} ({device.key})",
@@ -21,7 +26,11 @@ def describe_device(device: Device, number: int) -> List[str]:
 
 
 def _characteristics(info: DeviceInfo) -> List[Tuple[str, str]]:
-    """What every device tells."""
+    """List what every device tells.
+
+    :param info: characteristics of the device.
+    :return: labels and formatted values.
+    """
     return [
         ("vendor", info.vendor),
         ("compute units", str(info.compute_units or "?")),
@@ -34,7 +43,11 @@ def _characteristics(info: DeviceInfo) -> List[Tuple[str, str]]:
 
 
 def _optional_characteristics(info: DeviceInfo) -> List[Tuple[str, str]]:
-    """What only some drivers tell."""
+    """List what only some drivers tell.
+
+    :param info: characteristics of the device.
+    :return: labels and formatted values of what is known.
+    """
     details = []
     if info.max_allocation:
         details.append(("largest array", format_bytes(info.max_allocation)))
@@ -47,19 +60,31 @@ def _optional_characteristics(info: DeviceInfo) -> List[Tuple[str, str]]:
 
 
 def describe_platform(platform: Platform) -> str:
-    """Header line of a platform."""
+    """Describe a platform, without its devices.
+
+    :param platform: platform to describe.
+    :return: a line of text.
+    """
     return (f"  Platform {platform.backend}:{platform.index} — {platform.name} "
             f"({platform.vendor}) {platform.version}")
 
 
 def describe(registry: PlatformRegistry) -> str:
-    """Complete report: platforms, devices and unavailable backends."""
+    """Write the complete report: platforms, devices and unavailable backends.
+
+    :param registry: platforms to describe.
+    :return: text to print.
+    """
     return "\n".join([f"Detected platforms and devices (unigpu {__version__}):",
                       *_platform_lines(registry), *_unavailable_lines(registry)])
 
 
 def _platform_lines(registry: PlatformRegistry) -> List[str]:
-    """Each platform, with its devices numbered across the platforms."""
+    """Describe each platform, with its devices numbered across the platforms.
+
+    :param registry: platforms to describe.
+    :return: lines of text.
+    """
     lines = []
     numbers = itertools.count()
     for platform in registry.get_platforms():
@@ -70,7 +95,11 @@ def _platform_lines(registry: PlatformRegistry) -> List[str]:
 
 
 def _unavailable_lines(registry: PlatformRegistry) -> List[str]:
-    """The backends without a platform, and why."""
+    """Describe the backends without a platform, and why they have none.
+
+    :param registry: platforms to describe.
+    :return: lines of text, none if every backend has a platform.
+    """
     missing = [p for p in registry.providers if not p.get_platforms()]
     if not missing:
         return []

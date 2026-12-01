@@ -57,6 +57,10 @@ class SourcePosition(SourceLocation):
     function: str
 
     def __str__(self) -> str:
+        """Format the position for the beginning of an error message.
+
+        :return: ``"file:line, in function()"``.
+        """
         return f"{self.filename}:{self.line}, in {self.function}()"
 
 
@@ -68,13 +72,18 @@ class TranslationError(UnigpuError):
     """
 
     def __init__(self, message: str, location: Optional[SourceLocation] = None):
+        """Keep the explanation and the position apart, for :meth:`with_location`."""
         self.message = message
         self.location = location
         super().__init__(f"[{location}] {message}" if location else message)
 
     def with_location(self, location: Optional[SourceLocation]) -> TranslationError:
-        """Return the error completed with ``location`` (if it had none, and if
-        ``location`` is known)."""
+        """Complete the error with the position of the construct.
+
+        :param location: position to add, when known.
+        :return: the error located there, or this error if it already had a position or if
+            ``location`` is unknown.
+        """
         if self.location is not None or location is None:
             return self
         return TranslationError(self.message, location)
@@ -84,9 +93,13 @@ class CompilationError(UnigpuError):
     """The driver's compiler (OpenCL, Metal) rejected the generated code.
 
     The generated code, with line numbers, is attached to the message to help diagnose.
+
+    :param message: explanation given by the compiler.
+    :param source: generated code, when known.
     """
 
     def __init__(self, message: str, source: Optional[str] = None):
+        """Append the numbered lines of the generated code to the message."""
         self.source = source
         if source:
             numbered = "\n".join(f"{n:4d} | {line}"

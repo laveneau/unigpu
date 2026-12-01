@@ -31,7 +31,10 @@ class JitOptions(ABC):
 
     @abstractmethod
     def changed(self) -> Dict[str, Any]:
-        """Options that differ from their default value (to pass to numba)."""
+        """Find the options to pass to numba.
+
+        :return: value of each option that differs from its default one, by name.
+        """
 
 
 @dataclass(frozen=True)
@@ -55,6 +58,8 @@ class JitSettings(JitOptions):
     def from_kwargs(cls, kwargs: Mapping[str, Any]) -> JitSettings:
         """Build the options from the keyword arguments of ``@jit``.
 
+        :param kwargs: option names and values.
+        :return: the options, with their default value where none is given.
         :raises TypeError: for an unknown option.
         """
         known = {f.name for f in fields(cls)}
@@ -68,6 +73,7 @@ class JitSettings(JitOptions):
         return cls(**values)
 
     def changed(self) -> Dict[str, Any]:
+        """Compare each field with that of settings built without any argument."""
         default = JitSettings()
         return {f.name: getattr(self, f.name) for f in fields(self)
                 if getattr(self, f.name) != getattr(default, f.name)}

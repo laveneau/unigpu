@@ -210,16 +210,24 @@ Array in device memory (numba's ``DeviceNDArray``), with the properties of NumPy
 * `nbytes` — Size of the elements, in bytes.
 * `strides` — Bytes between two consecutive elements of each dimension.
 * `device` — Owning device.
-* `is_c_contiguous()` — Are the elements contiguous, in C order?
-* `copy_to_host(ary=None, stream=0)` — Device → host copy.
+* `is_c_contiguous()` — Tell whether the elements are contiguous, in C order.
+    * Returns: true if they are.
+* `copy_to_host(ary=None, stream=0)` — Copy the array to the host.
     * `ary`: destination NumPy array (same shape and type), or ``None`` to allocate one.
     * `stream`: stream on which to copy (0: default stream).
-    * :returns: the filled host array.
-* `copy_to_device(ary, stream=0)` — Host → device copy (NumPy array) or device → device copy.
-    * Raises `ValueError`: if the shape or the type differs.
-* `reshape(*newshape)` — Same data, another shape (a ``-1`` dimension is inferred).
-* `ravel()` — One-dimensional view.
+    * Returns: the filled host array.
+* `copy_to_device(ary, stream=0)` — Fill the array, from the host (NumPy array) or from another array of the device.
+    * `ary`: source.
+    * `stream`: stream on which to copy (0: default stream).
+    * Raises `ValueError`: if the shape of a NumPy array, or the size of a device array, differs, or if the device array belongs to another device.
+* `reshape(*newshape)` — See the same data with another shape.
+    * `newshape`: dimensions, or a single tuple; a ``-1`` dimension is inferred.
+    * Returns: array that shares the buffer of this one.
+* `ravel()` — See the same data with a single dimension.
+    * Returns: array that shares the buffer of this one.
 * `view(dtype)` — Reinterpret the bytes with another type (the last dimension adapts).
+    * `dtype`: any NumPy type.
+    * Returns: array that shares the buffer of this one.
 
 ### `synchronize()`
 
@@ -241,7 +249,11 @@ Create an event (to synchronize or to time).
 
 ### `event_elapsed_time(start, end)`
 
-Duration in milliseconds between two events (``cuda.event_elapsed_time``).
+Measure the duration between two events (``cuda.event_elapsed_time``).
+
+* `start`: event reached first.
+* `end`: event reached last.
+* Returns: duration in milliseconds.
 
 ### `Stream`
 
@@ -250,7 +262,8 @@ Command queue of a device.
 * `driver`: stream manager that created it.
 
 * `synchronize()` — Wait until every command of the stream has completed.
-* `auto_synchronize()` — Context manager that synchronizes the stream on exit (as numba does).
+* `auto_synchronize()` — Synchronize the stream at the end of a ``with`` block (as numba does), even after an error.
+    * Returns: context manager that gives the stream.
 
 ### `Event`
 
@@ -260,11 +273,16 @@ Marker in a stream.
 * `timing`: is the event used to measure durations?
 
 * `record(stream=0)` — Place the event after the current commands of ``stream``.
-* `elapsed_time(end)` — Duration in milliseconds between this event and ``end`` (waits for ``end``).
+    * `stream`: stream to mark (0: default stream).
+* `elapsed_time(end)` — Measure the duration between this event and another one, after waiting for the latter.
+    * `end`: event reached last.
+    * Returns: duration in milliseconds.
     * Raises `UnigpuError`: if the events are not recorded, cannot time, or do not belong to the same device.
 * `synchronize()` — Wait until the event is reached.
-* `query()` — True if the event is reached (without waiting).
+* `query()` — Tell whether the event is reached, without waiting.
+    * Returns: true if it is.
 * `wait(stream=0)` — Make ``stream`` wait until the event is reached.
+    * `stream`: stream that waits (0: default stream).
 
 ## Platforms and devices
 
@@ -321,20 +339,28 @@ A vendor's implementation, grouping devices.
 * `index`: rank of the platform within its backend.
 * `description`: name, vendor and version of the platform.
 
-* `get_devices(device_type=DeviceType.ALL)` — Devices of the platform, filtered by type (like ``clGetDeviceIDs``).
+* `get_devices(device_type=DeviceType.ALL)` — List the devices of the platform (like ``clGetDeviceIDs``), discovered once.
+    * `device_type`: types to keep.
+    * Returns: devices of these types, in the order of the driver.
 
 ### `Device`
 
 Compute device (``with gpus[1]:`` makes it current: :class:`DeviceScope`).
 
+* `platform`: platform of the device.
+* `index`: rank of the device on its platform.
+* `info`: characteristics of the device.
+
 * `id` — Rank of the device within its platform (numba's ``device.id``).
-* `name`
-* `device_type`
-* `backend`
+* `name` — Name of the device, given by its driver.
+* `device_type` — Type of the device.
+* `backend` — Name of the backend of the platform.
 * `key` — Identifier ``backend:platform:device`` (e.g. ``"opencl:0:1"``).
 * `create_driver()` — Create the driver (execution context) of this device.
-* `check_allocation(nbytes)`
-    * Raises `DeviceMemoryError`: if the driver refuses buffers of ``nbytes`` bytes. OpenCL drivers often limit a buffer to a quarter of the memory of the GPU (``CL_DEVICE_MAX_MEM_ALLOC_SIZE``), Metal to ``maxBufferLength``.
+    * Returns: a new driver at each call (the session keeps one per device).
+* `check_allocation(nbytes)` — Check that the driver accepts buffers of a given size.
+    * `nbytes`: size of the buffer, in bytes.
+    * Raises `DeviceMemoryError`: if the driver refuses buffers of this size.
 
 ### `DeviceInfo`
 
@@ -383,13 +409,18 @@ The kernel uses a Python construct that is not supported on GPUs.
 * `message`: explanation of the problem.
 * `location`: position in the source code, when known.
 
-* `with_location(location)` — Return the error completed with ``location`` (if it had none, and if ``location`` is known).
+* `with_location(location)` — Complete the error with the position of the construct.
+    * `location`: position to add, when known.
+    * Returns: the error located there, or this error if it already had a position or if ``location`` is unknown.
 
 ### `CompilationError(message, source=None)`
 
 The driver's compiler (OpenCL, Metal) rejected the generated code.
 
 The generated code, with line numbers, is attached to the message to help diagnose.
+
+* `message`: explanation given by the compiler.
+* `source`: generated code, when known.
 
 
 ### `DivergentBarrierError`

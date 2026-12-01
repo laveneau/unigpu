@@ -41,7 +41,12 @@ class KernelSpec(Protocol):
     raw_signatures: Tuple[str, ...]
 
     def argument_types(self, args: Sequence[Any], default_float: Any) -> Tuple[Any, ...]:
-        """Argument types (declared signature or inferred types)."""
+        """Find the types of the arguments of a launch.
+
+        :param args: arguments ready for the driver.
+        :param default_float: type given to the Python floats.
+        :return: types of the declared signature, or the inferred ones.
+        """
 
 
 class DeviceContext(ABC, Generic[StreamT]):
@@ -55,7 +60,12 @@ class DeviceContext(ABC, Generic[StreamT]):
 
     @abstractmethod
     def resolve_stream(self, stream: Any) -> StreamT:
-        """Stream designated by ``stream`` (``0`` or ``None``: default stream)."""
+        """Find the stream that a value designates.
+
+        :param stream: a stream, or ``0`` or ``None`` for the default stream.
+        :return: the stream of this driver.
+        :raises UnigpuError: if it does not belong to this driver.
+        """
 
 
 class MemoryManager(DeviceContext[StreamT], Generic[BufferT, StreamT]):
@@ -63,12 +73,18 @@ class MemoryManager(DeviceContext[StreamT], Generic[BufferT, StreamT]):
 
     @abstractmethod
     def allocate(self, nbytes: int) -> BufferT:
-        """Allocate a buffer of at least ``nbytes`` bytes."""
+        """Allocate a buffer.
+
+        :param nbytes: minimum size, in bytes.
+        :return: the buffer, whose content is undefined.
+        """
 
     def own(self, array: DeviceArray[Any, Any]) -> DeviceArray[BufferT, StreamT]:
-        """``array``, if this manager allocated it (its buffer is then one of ours).
+        """Check that this manager allocated an array: its buffer is then one of ours.
 
-        :raises UnigpuError: otherwise.
+        :param array: device array of any backend.
+        :return: the same array.
+        :raises UnigpuError: if another manager allocated it.
         """
         if array.driver is not self:
             raise UnigpuError(f"this array was allocated on {array.driver.device.key}, not on "
@@ -76,13 +92,23 @@ class MemoryManager(DeviceContext[StreamT], Generic[BufferT, StreamT]):
         return cast("DeviceArray[BufferT, StreamT]", array)
 
     def device_array(self, shape: Any, dtype: Any = np.float64) -> DeviceArray[BufferT, StreamT]:
-        """Uninitialized array (``cuda.device_array``)."""
+        """Allocate an uninitialized array (``cuda.device_array``).
+
+        :param shape: an integer or a tuple of integers.
+        :param dtype: any NumPy type.
+        :return: the array, in C order.
+        """
         layout = CLayout.create(shape, dtype)
         buffer = self.allocate(max(layout.nbytes, MIN_ALLOCATION))
         return ContiguousDeviceArray(self, buffer, layout)
 
     def to_device(self, ary: Any, stream: Any = 0) -> DeviceArray[BufferT, StreamT]:
-        """Allocate an array and copy ``ary`` into it (``cuda.to_device``)."""
+        """Allocate an array and copy host data into it (``cuda.to_device``).
+
+        :param ary: NumPy array, or anything that NumPy converts to an array.
+        :param stream: stream on which to copy (0: default stream).
+        :return: the array, with the same shape and type.
+        """
         host = np.ascontiguousarray(ary)
         array = self.device_array(host.shape, host.dtype)
         array.copy_to_device(host, stream)
@@ -99,11 +125,18 @@ class StreamManager(DeviceContext[StreamT], Generic[StreamT, EventT]):
 
     @abstractmethod
     def create_stream(self) -> StreamT:
-        """New stream."""
+        """Create a stream.
+
+        :return: a stream independent from the default one.
+        """
 
     @abstractmethod
     def create_event(self, timing: bool = True) -> EventT:
-        """New event."""
+        """Create an event.
+
+        :param timing: is the event used to measure durations?
+        :return: the event, not recorded yet.
+        """
 
     def synchronize(self) -> None:
         """Wait until every command of the device has completed."""
@@ -115,24 +148,40 @@ class KernelExecutor(ABC):
 
     @abstractmethod
     def launch(self, kernel: KernelSpec, config: LaunchConfig, args: Sequence[Any]) -> None:
-        """Launch ``kernel`` (arguments already transferred: DeviceArray or scalars)."""
+        """Launch ``kernel`` (arguments already transferred: DeviceArray or scalars).
+
+        :param kernel: kernel to run.
+        :param config: grid, block, stream and shared memory of the launch.
+        :param args: arguments of the kernel.
+        """
 
     @abstractmethod
     def inspect(self, kernel: KernelSpec, args: Sequence[Any]) -> str:
-        """Code generated for these arguments (OpenCL C, Metal, PTX, Python source...)."""
+        """Generate the code of a kernel without running it.
+
+        :param kernel: kernel to inspect.
+        :param args: arguments that decide the types.
+        :return: OpenCL C, Metal, PTX, Python source...
+        """
 
 
 class Driver(MemoryManager[BufferT, StreamT], StreamManager[StreamT, EventT], KernelExecutor):
-    """Complete driver of a device."""
+    """Complete driver of a device.
+
+    :param device: device of the driver.
+    """
 
     def __init__(self, device: Device[Any]):
+        """Keep the device; each backend then opens its own context."""
         self._device = device
 
     @property
     def device(self) -> Device[Any]:
+        """Device given to the constructor."""
         return self._device
 
     def resolve_stream(self, stream: Any) -> StreamT:
+        """Accept ``0``, ``None`` and the streams that this driver created."""
         if stream is None or (isinstance(stream, int) and stream == 0):
             return self.default_stream
         if not isinstance(stream, Stream) or stream.driver is not self:
@@ -141,5 +190,9 @@ class Driver(MemoryManager[BufferT, StreamT], StreamManager[StreamT, EventT], Ke
         return cast(StreamT, stream)  # created by this driver: one of its streams
 
     def __repr__(self) -> str:
+        """Show the class of the driver and the identifier of its device.
+
+        :return: text between angle brackets.
+        """
         return f"<{type(self).__name__} {self.device.key}>"
 

@@ -28,7 +28,11 @@ _UNITS = ("B", "KiB", "MiB", "GiB", "TiB")
 
 
 def format_bytes(nbytes: int) -> str:
-    """Readable memory size (``3.4 GiB``); ``?`` if unknown."""
+    """Format a memory size to be read.
+
+    :param nbytes: size in bytes.
+    :return: for example ``"3.4 GiB"``, or ``"?"`` if the size is unknown (zero or less).
+    """
     if nbytes <= 0:
         return "?"
     value, unit = float(nbytes), 0
@@ -112,27 +116,44 @@ class Platform(ABC):
     version: str
 
     def __init__(self, backend: str, index: int, description: Tuple[str, str, str]):
+        """Describe the platform; its devices are only discovered when they are asked for."""
         self.backend = backend
         self.index = index
         self.name, self.vendor, self.version = description
         self._devices: Optional[List[Device[Any]]] = None
 
     def get_devices(self, device_type: DeviceType = DeviceType.ALL) -> List[Device[Any]]:
-        """Devices of the platform, filtered by type (like ``clGetDeviceIDs``)."""
+        """List the devices of the platform (like ``clGetDeviceIDs``), discovered once.
+
+        :param device_type: types to keep.
+        :return: devices of these types, in the order of the driver.
+        """
         if self._devices is None:
             self._devices = list(self._discover_devices())
         return [d for d in self._devices if d.device_type & device_type]
 
     @abstractmethod
     def _discover_devices(self) -> Sequence[Device[Any]]:
-        """Ask the driver for the list of devices."""
+        """Ask the driver for the list of devices.
+
+        :return: every device of the platform, whatever its type.
+        """
 
     def __repr__(self) -> str:
+        """Show the identifier, the name and the version of the platform.
+
+        :return: text between angle brackets.
+        """
         return f"<Platform {self.backend}:{self.index} {self.name!r} ({self.version})>"
 
 
 class Device(ABC, Generic[PlatformT]):
-    """Compute device (``with gpus[1]:`` makes it current: :class:`DeviceScope`)."""
+    """Compute device (``with gpus[1]:`` makes it current: :class:`DeviceScope`).
+
+    :param platform: platform of the device.
+    :param index: rank of the device on its platform.
+    :param info: characteristics of the device.
+    """
 
     #: platform of the device.
     platform: PlatformT
@@ -142,6 +163,7 @@ class Device(ABC, Generic[PlatformT]):
     info: DeviceInfo
 
     def __init__(self, platform: PlatformT, index: int, info: DeviceInfo):
+        """Describe the device; its driver is only created by :meth:`create_driver`."""
         self.platform = platform
         self.index = index
         self.info = info
@@ -153,14 +175,17 @@ class Device(ABC, Generic[PlatformT]):
 
     @property
     def name(self) -> str:
+        """Name of the device, given by its driver."""
         return self.info.name
 
     @property
     def device_type(self) -> DeviceType:
+        """Type of the device."""
         return self.info.device_type
 
     @property
     def backend(self) -> str:
+        """Name of the backend of the platform."""
         return self.platform.backend
 
     @property
@@ -170,13 +195,19 @@ class Device(ABC, Generic[PlatformT]):
 
     @abstractmethod
     def create_driver(self) -> Driver[Any, Any, Any]:
-        """Create the driver (execution context) of this device."""
+        """Create the driver (execution context) of this device.
+
+        :return: a new driver at each call (the session keeps one per device).
+        """
 
     def check_allocation(self, nbytes: int) -> None:
-        """:raises DeviceMemoryError: if the driver refuses buffers of ``nbytes`` bytes.
+        """Check that the driver accepts buffers of a given size.
 
-        OpenCL drivers often limit a buffer to a quarter of the memory of the
-        GPU (``CL_DEVICE_MAX_MEM_ALLOC_SIZE``), Metal to ``maxBufferLength``.
+        OpenCL drivers often limit a buffer to a quarter of the memory of the GPU
+        (``CL_DEVICE_MAX_MEM_ALLOC_SIZE``), Metal to ``maxBufferLength``.
+
+        :param nbytes: size of the buffer, in bytes.
+        :raises DeviceMemoryError: if the driver refuses buffers of this size.
         """
         limit = self.info.max_allocation
         if limit and nbytes > limit:
@@ -185,4 +216,8 @@ class Device(ABC, Generic[PlatformT]):
                 f"at most {format_bytes(limit)} per array")
 
     def __repr__(self) -> str:
+        """Show the identifier, the name and the type of the device.
+
+        :return: text between angle brackets.
+        """
         return f"<Device {self.key} {self.name!r} ({self.device_type.label})>"

@@ -30,17 +30,24 @@ class PlatformProvider(ABC):
     unavailable_reason: Optional[str]
 
     def __init__(self) -> None:
+        """Wait for the first request before discovering anything."""
         self._platforms: Optional[List[Platform]] = None
         self.unavailable_reason: Optional[str] = None
 
     def get_platforms(self) -> List[Platform]:
-        """Platforms of this backend (empty list if the backend is unavailable)."""
+        """List the platforms whose devices can be read, discovered once.
+
+        :return: a new list, empty if the backend is unavailable.
+        """
         if self._platforms is None:
             self._platforms = [p for p in self._found_platforms() if self._devices_readable(p)]
         return list(self._platforms)
 
     def _found_platforms(self) -> Sequence[Platform]:
-        """Platforms given by the driver; none, with the reason, if it fails."""
+        """Discover the platforms, and remember the reason if the driver fails.
+
+        :return: platforms given by the driver, none if it fails.
+        """
         try:
             return self._discover_platforms()
         except BackendUnavailableError as reason:
@@ -50,7 +57,12 @@ class PlatformProvider(ABC):
         return []
 
     def _devices_readable(self, platform: Platform) -> bool:
-        """True if the driver can enumerate the devices of ``platform``."""
+        """Tell whether the driver can enumerate the devices of a platform, and remember the reason
+        if it cannot.
+
+        :param platform: platform to try.
+        :return: false if the driver fails.
+        """
         try:
             platform.get_devices()
         except Exception as error:
@@ -60,15 +72,24 @@ class PlatformProvider(ABC):
 
     @abstractmethod
     def _discover_platforms(self) -> Sequence[Platform]:
-        """Ask the driver.
+        """Ask the driver for its platforms.
 
+        :return: every platform, even without any device.
         :raises BackendUnavailableError: if the backend cannot be used.
         """
 
     def __repr__(self) -> str:
+        """Show the class of the provider and the name of its backend.
+
+        :return: text between angle brackets.
+        """
         return f"<{type(self).__name__} {self.backend}>"
 
 
 def _describe(error: Exception) -> str:
-    """Format as "TypeError: message": the type helps to diagnose remotely."""
+    """Format an error with its type, which helps to diagnose remotely.
+
+    :param error: error raised by a driver.
+    :return: ``"TypeError: message"``.
+    """
     return f"{type(error).__name__}: {error}"

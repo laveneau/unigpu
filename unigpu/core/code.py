@@ -16,7 +16,11 @@ _LOAD_INSTRUCTIONS = frozenset({"LOAD_GLOBAL", "LOAD_NAME", "LOAD_DEREF", "LOAD_
 
 
 def nested_codes(function: Callable[..., Any]) -> Iterator[CodeType]:
-    """Code of ``function`` and of the code nested in it (comprehensions, lambdas...)."""
+    """Walk through the code of a function and the code nested in it (comprehensions, lambdas...).
+
+    :param function: Python function.
+    :return: its code object first, then the nested ones.
+    """
     codes = [function.__code__]
     while codes:
         code = codes.pop()
@@ -25,19 +29,32 @@ def nested_codes(function: Callable[..., Any]) -> Iterator[CodeType]:
 
 
 def code_names(function: Callable[..., Any]) -> Set[str]:
-    """Global names and attributes used by ``function`` (``gpu``, ``threadIdx``, ``x``...)."""
+    """Find the names that a function uses (``gpu``, ``threadIdx``, ``x``...).
+
+    :param function: Python function.
+    :return: its global names and attributes, and those of the nested code.
+    """
     return {name for code in nested_codes(function) for name in code.co_names}
 
 
 def loaded_names(function: Callable[..., Any]) -> Set[str]:
-    """Global and closure variables read by ``function`` (not the attributes)."""
+    """Find the variables that a function reads outside its own.
+
+    :param function: Python function.
+    :return: names of the global and closure variables (not the attributes).
+    """
     return {instruction.argval for code in nested_codes(function)
             for instruction in dis.get_instructions(code)
             if instruction.opname in _LOAD_INSTRUCTIONS}
 
 
 def referenced(function: Callable[..., Any], name: str) -> Any:
-    """Value of the closure or global variable ``name`` of ``function`` (``None`` if absent)."""
+    """Look up a variable of a function outside its own.
+
+    :param function: Python function.
+    :param name: name of a closure or global variable.
+    :return: its current value (``None`` if it does not exist or is not assigned yet).
+    """
     code = function.__code__
     if name in code.co_freevars:
         try:
@@ -49,8 +66,12 @@ def referenced(function: Callable[..., Any], name: str) -> Any:
 
 def names_with_callees(function: Callable[..., Any],
                        seen: Optional[Set[int]] = None) -> Set[str]:
-    """:func:`code_names` and closure variables of ``function`` and of the device
-    functions it calls, recursively."""
+    """Find the names that a function and the device functions it calls use, recursively.
+
+    :param function: Python function.
+    :param seen: identities of the functions already visited (completed by the search).
+    :return: their :func:`code_names` and closure variables.
+    """
     seen = set() if seen is None else seen
     if id(function) in seen:
         return set()
