@@ -9,7 +9,7 @@
 | iPad, **Pythonista**                            | Metal (through `objc_util`) + simulator | Apple M4 GPU        | not tried yet |
 | iPad, **Pyto, a-Shell**                         | Metal (through rubicon-objc) + simulator | Apple M4 GPU       | not tried yet |
 | iPad, WebAssembly apps (Pyodios...)             | simulator only                      | CPU                     | no Metal (no access to Objective-C) |
-| iPad → Safari → **Google Colab**                | CUDA (+ OpenCL on the NVIDIA GPU)   | NVIDIA GPU (T4...)      | notebooks provided, to run |
+| iPad → Safari → **Google Colab**                | CUDA (+ OpenCL on the NVIDIA GPU)   | NVIDIA GPU (T4...)      | **worked** (earlier version, not tried again since) |
 
 Everything is installed with pip, from PyPI, and the examples and notebooks
 come from the [documentation site](https://laveneau.github.io/unigpu/):
