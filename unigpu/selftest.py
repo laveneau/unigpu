@@ -42,6 +42,12 @@ BINS = 8
 
 @jit
 def vector_add(a, b, out):
+    """Add two vectors, one element per thread.
+
+    :param a: first vector.
+    :param b: second vector.
+    :param out: their sum.
+    """
     i = grid(1)
     if i < out.size:
         out[i] = a[i] + b[i]
@@ -49,6 +55,10 @@ def vector_add(a, b, out):
 
 @jit
 def grid_2d(out):
+    """Write the coordinates of each element, as ``y * 100 + x``.
+
+    :param out: array with two dimensions.
+    """
     x, y = grid(2)
     if y < out.shape[0] and x < out.shape[1]:
         out[y, x] = y * 100 + x
@@ -56,7 +66,11 @@ def grid_2d(out):
 
 @jit(device=True)
 def sum_in_block(cache, tid):
-    """Add the values of the block up into ``cache[0]``, by halves."""
+    """Add the values of the block up into ``cache[0]``, by halves.
+
+    :param cache: shared array, with one value per thread, modified by the sum.
+    :param tid: index of the thread in its block.
+    """
     step = BLOCK // 2
     while step > 0:
         if tid < step:
@@ -67,6 +81,11 @@ def sum_in_block(cache, tid):
 
 @jit
 def block_sum(a, partial):
+    """Add the values of each block up, in shared memory.
+
+    :param a: values to add.
+    :param partial: sum of each block.
+    """
     cache = shared.array(BLOCK, float32)
     tid = threadIdx.x
     i = grid(1)
@@ -79,12 +98,22 @@ def block_sum(a, partial):
 
 @jit
 def histogram(data, hist):
+    """Count the values; each thread goes through the data with a stride.
+
+    :param data: values, which are indices of ``hist``.
+    :param hist: number of occurrences of each value, to which the kernel adds.
+    """
     for i in range(grid(1), data.size, gridsize(1)):
         atomic.add(hist, data[i], 1)
 
 
 @jit
 def float_sum(values, total):
+    """Add all the values up, one element per thread.
+
+    :param values: values to add.
+    :param total: array of one element, to which the kernel adds.
+    """
     i = grid(1)
     if i < values.size:
         atomic.add(total, 0, values[i])
@@ -92,11 +121,21 @@ def float_sum(values, total):
 
 @jit(device=True)
 def squared(x):
+    """Compute the square of a number.
+
+    :param x: the number.
+    :return: its square.
+    """
     return x * x
 
 
 @jit
 def device_call(a, out):
+    """Compute ``a² + 1``, with a device function.
+
+    :param a: the values.
+    :param out: the results.
+    """
     i = grid(1)
     if i < a.size:
         out[i] = squared(a[i]) + 1
@@ -104,6 +143,11 @@ def device_call(a, out):
 
 @jit
 def dynamic_reverse(a, out):
+    """Reverse the values of each block, through dynamic shared memory.
+
+    :param a: values, as many as threads.
+    :param out: values in the reverse order within each block.
+    """
     buffer = shared.array(0, float32)
     tid = threadIdx.x
     buffer[tid] = a[grid(1)]
@@ -113,6 +157,11 @@ def dynamic_reverse(a, out):
 
 @jit
 def smooth(a, out):
+    """Compute the weighted mean of each element and its neighbors, except at both ends.
+
+    :param a: values to smooth.
+    :param out: the results.
+    """
     w = const.array_like(WEIGHTS)
     i = grid(1)
     if 0 < i < a.size - 1:
@@ -121,6 +170,11 @@ def smooth(a, out):
 
 @jit
 def vote(values, counts):
+    """Count the positive values of each block.
+
+    :param values: values, as many as threads.
+    :param counts: number of positive values of each block.
+    """
     positive = int(values[grid(1)] > 0)
     total = syncthreads_count(positive)
     if threadIdx.x == 0:
@@ -129,12 +183,23 @@ def vote(values, counts):
 
 @jit
 def maths(x, out):
+    """Compute ``sqrt(x) + exp(-x) + sin(x)``.
+
+    :param x: the values, not negative.
+    :param out: the results.
+    """
     i = grid(1)
     if i < x.size:
         out[i] = math.sqrt(x[i]) + math.exp(-x[i]) + math.sin(x[i])
 
 
 def _random(n: int, seed: int = 7) -> np.ndarray:
+    """Create random data, the same at each call.
+
+    :param n: number of values.
+    :param seed: seed of the generator.
+    :return: ``float32`` values between 0 and 1.
+    """
     # RandomState rather than default_rng: available in every NumPy version.
     return np.random.RandomState(seed).random_sample(n).astype(np.float32)
 
@@ -268,17 +333,29 @@ class TimedCheck(CheckResult):
 
     @property
     def ok(self) -> bool:
+        """True if there is no error."""
         return self.error is None
 
 
 def _describe_failure(error: BaseException) -> str:
+    """Describe the error of a check, without its traceback.
+
+    :param error: the error.
+    :return: its type and its message.
+    """
     lines = traceback.format_exception_only(type(error), error)
     return "".join(lines).strip()
 
 
 def run_checks(device: Device, checks: Sequence[Callable[[], None]] = CHECKS,
                out: Callable[[str], None] = print) -> List[CheckResult]:
-    """Run ``checks`` on ``device`` and print one line per check."""
+    """Run checks on a device and print one line per check, with the error of those that fail.
+
+    :param device: device to check.
+    :param checks: the checks, in order; the first line of their docstring is their title.
+    :param out: prints a text.
+    :return: result of each check.
+    """
     out(f"Self-test of {device.name} [{device.key}]")
     with api.device_scope(device):
         results = [_run_check(check, out) for check in checks]
@@ -288,6 +365,12 @@ def run_checks(device: Device, checks: Sequence[Callable[[], None]] = CHECKS,
 
 
 def _run_check(check: Callable[[], None], out: Callable[[str], None]) -> CheckResult:
+    """Run a check and print its result.
+
+    :param check: the check; the first line of its docstring is its title.
+    :param out: prints a text.
+    :return: its result.
+    """
     title = (check.__doc__ or check.__name__).strip().splitlines()[0].replace("``", "")
     result = _timed(check, title)
     out(f"  [{'OK  ' if result.ok else 'FAIL'}] {title} ({result.seconds:.2f} s)")
@@ -297,6 +380,12 @@ def _run_check(check: Callable[[], None], out: Callable[[str], None]) -> CheckRe
 
 
 def _timed(check: Callable[[], None], title: str) -> CheckResult:
+    """Run a check, and catch its error.
+
+    :param check: the check.
+    :param title: name of the check in the result.
+    :return: its result, with its duration.
+    """
     begin = time.perf_counter()
     try:
         check()
@@ -307,22 +396,34 @@ def _timed(check: Callable[[], None], title: str) -> CheckResult:
 
 
 def describe_environment() -> str:
-    """Python, NumPy, system and machine: to attach to any problem report.
+    """Describe Python, NumPy, the system and the machine: to attach to any problem report.
 
     On an iPad, ``platform.machine()`` often gives the model (for instance "iPad16,3").
+
+    :return: one line of text.
     """
     return (f"unigpu {__version__} — Python {platform.python_version()} "
             f"({sys.platform}, {platform.machine()}) — NumPy {np.__version__}")
 
 
 def _devices(spec: Optional[str]) -> List[Device]:
+    """Find the devices to check.
+
+    :param spec: ``"all"``, a device as for :func:`select_device`, or ``None`` for the current
+        one.
+    :return: the devices.
+    """
     if spec == "all":
         return api.list_devices()
     return [api.get_current_device() if spec is None else api.select_device(spec)]
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    """Entry point; returns 0 if every check passes."""
+    """Check the requested devices: entry point of ``python -m unigpu.selftest``.
+
+    :param argv: arguments of the command (those of the process by default).
+    :return: exit status: 0 if every check passes, 1 otherwise.
+    """
     argv = list(sys.argv[1:] if argv is None else argv)
     spec = argv[0] if argv else None
     print(describe_environment())
