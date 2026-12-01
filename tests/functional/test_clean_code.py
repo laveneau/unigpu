@@ -1,5 +1,6 @@
 """The checker of the rules of clean code (tests/tools/check_clean_code.py)."""
 
+import json
 import sys
 import textwrap
 from pathlib import Path
@@ -8,6 +9,17 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import check_clean_code as checker
+
+#: Module that follows every rule.
+DOCUMENTED = '''"""Module."""
+def small(a):
+    """Function.
+
+    :param a: any value.
+    :return: the same one.
+    """
+    return a
+'''
 
 
 def report_of(tmp_path, source):
@@ -128,16 +140,47 @@ def test_parameters_are_counted_without_self_and_cls(tmp_path):
 @pytest.mark.parametrize("strict, expected", [(False, 0), (True, 1)])
 def test_strict_mode_fails_when_a_rule_is_broken(tmp_path, capsys, strict, expected):
     path = tmp_path / "module.py"
-    path.write_text("class Alone: ...\n", encoding="utf-8")
+    path.write_text('"""Module."""\nclass Alone:\n    """Class."""\n', encoding="utf-8")
     assert checker.main([str(path), *(["--strict"] if strict else [])]) == expected
     assert capsys.readouterr().err.strip() == "1 without_interface"
 
 
 def test_clean_code_passes_in_strict_mode(tmp_path, capsys):
     path = tmp_path / "module.py"
-    path.write_text("def small(a):\n    return a\n", encoding="utf-8")
+    path.write_text(DOCUMENTED, encoding="utf-8")
     assert checker.main([str(path), "--strict"]) == 0
     assert capsys.readouterr().err.strip() == "clean"
+
+
+def test_the_rules_of_the_docstrings_are_checked_too(tmp_path):
+    report = report_of(tmp_path, '''
+        """Module."""
+        def undocumented(): ...
+
+        def undescribed(a):
+            """Function.
+
+            :param b: unknown.
+            """
+    ''')
+    assert {rule: names(found) for rule, found in report.items() if found} == {
+        "undocumented": ["undocumented"], "undescribed": ["undescribed (a)"],
+        "unknown_parameters": ["undescribed (b)"]}
+    assert report["undocumented"][0].endswith("module.py:3 undocumented")
+
+
+def test_the_rules_of_the_docstrings_can_be_checked_alone(tmp_path, capsys):
+    path = tmp_path / "module.py"
+    path.write_text('"""Module."""\nclass Alone: ...\n', encoding="utf-8")
+    assert checker.main([str(path), "--strict", "--docstrings-only"]) == 1
+    output = capsys.readouterr()
+    assert output.err.strip() == "1 undocumented"
+    assert tuple(json.loads(output.out)) == ("undocumented", "undescribed", "unknown_parameters")
+
+
+def test_the_examples_follow_the_rules_of_the_docstrings():
+    report = checker.check([checker.ROOT / "examples"], checker.DOCSTRING_RULES)
+    assert not any(report.values()), report
 
 
 def test_errors_and_enumerations_follow_the_language(tmp_path):

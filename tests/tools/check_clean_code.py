@@ -3,7 +3,8 @@
 Reports, as JSON on standard output::
 
     {"without_interface": [...], "long_classes": [...], "long_functions": [...],
-     "many_parameters": [...]}
+     "many_parameters": [...], "undocumented": [...], "undescribed": [...],
+     "unknown_parameters": [...]}
 
 each entry being ``"path:line name (measure)"``:
 
@@ -18,11 +19,14 @@ each entry being ``"path:line name (measure)"``:
   ``MAX_FUNCTION_LINES`` lines;
 * the functions with more than ``MAX_PARAMETERS`` parameters (``self`` and
   ``cls`` excluded), except the functions of numba-cuda's API (``NUMBA_API``)
-  whose body is a single line that delegates.
+  whose body is a single line that delegates;
+* the docstrings that are missing, incomplete or wrong about the parameters
+  (see ``docstring_rules.py``).
 
-    python tests/tools/check_clean_code.py [--strict] [paths...]
+    python tests/tools/check_clean_code.py [--strict] [--docstrings-only] [paths...]
 
-``--strict`` (CI): exit code 1 if a rule is broken.
+``--strict`` (CI): exit code 1 if a rule is broken. ``--docstrings-only``
+(CI, for the examples): only the rules of the docstrings.
 """
 
 import argparse
@@ -36,6 +40,8 @@ import json
 import numbers
 import sys
 from pathlib import Path
+
+import docstring_rules
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -153,19 +159,28 @@ def parameters(node):
     return [name for name in names if name not in ("self", "cls")]
 
 
-RULES = ("without_interface", "long_classes", "long_functions", "many_parameters")
+DOCSTRING_RULES = docstring_rules.RULES
+RULES = ("without_interface", "long_classes", "long_functions", "many_parameters",
+         *DOCSTRING_RULES)
 
 
-def check(paths):
-    """Report of the rules broken in ``paths``."""
+def check(paths, rules=RULES):
+    """Report of the ``rules`` broken in ``paths``."""
     trees = parse(paths)
+    report = {rule: [] for rule in rules}
+    for rule, location, finding in (*_code_findings(trees), *docstring_rules.findings(trees)):
+        if rule in report:
+            report[rule].append(f"{location} {finding}")
+    return report
+
+
+def _code_findings(trees):
+    """``(rule, "path:line", description)`` of each broken rule, the docstrings excluded."""
     classes = classes_of(trees)
-    report = {rule: [] for rule in RULES}
     for path, tree in trees.items():
         for node in ast.walk(tree):
             for rule, finding in findings(node, classes, NUMBA_API.get(path, ())):
-                report[rule].append(f"{path}:{node.lineno} {finding}")
-    return report
+                yield rule, f"{path}:{node.lineno}", finding
 
 
 def findings(node, classes, numba_api):
@@ -200,8 +215,10 @@ def main(argv=None) -> int:
     parser.add_argument("paths", nargs="*", default=[str(ROOT / "unigpu")])
     parser.add_argument("--strict", action="store_true",
                         help="exit code 1 if a rule is broken")
+    parser.add_argument("--docstrings-only", action="store_true",
+                        help="only the rules of the docstrings")
     options = parser.parse_args(argv)
-    report = check(options.paths)
+    report = check(options.paths, DOCSTRING_RULES if options.docstrings_only else RULES)
     print(json.dumps(report, indent=1))
     print(summary(report), file=sys.stderr)
     return 1 if options.strict and any(report.values()) else 0

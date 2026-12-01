@@ -275,11 +275,23 @@ The rules of *Clean Code* (Robert C. Martin), single responsibility first:
   holds; no abbreviation, no comment to explain a name.
 * **No duplication** (see DRY above), no dead code, no commented code.
 * **Comments** say why, never what: the code says what.
+* **Docstrings**: every module, class, method and function has one, the
+  private, special and nested ones included (the examples too, not the
+  tests). `:param name:` describes each parameter, `:return:` the value,
+  `:raises Error:` the errors worth knowing. This is written only once:
+    * a method that overrides another one says what is particular to it, and
+      leaves the parameters and the value to the interface;
+    * a constructor leaves its parameters to the docstring of its class;
+    * the docstring of a property is the description of its value.
 * **Errors**: exceptions of unigpu (`UnigpuError` and its subclasses) with a
   message that says what to do, never a return code.
 
 `tests/tools/check_clean_code.py` measures the classes without an interface,
-the length of the classes and functions, and their parameters.
+the length of the classes and functions, and their parameters. It also finds
+the missing docstrings, the parameters and values without a description, and
+the descriptions of parameters that do not exist
+(`tests/tools/docstring_rules.py`). It cannot judge the texts, nor find a
+missing `:raises:`: the review does.
 
 ### Three kinds of tests
 
@@ -309,7 +321,8 @@ code and its tests.
 |-------|---------|--------|
 | Style and errors | `ruff check .` | no error (reached) |
 | Types | `mypy unigpu` | no error (reached) |
-| Clean code | `python tests/tools/check_clean_code.py --strict` | no class without an interface, no class nor function too long, no function with too many parameters (reached) |
+| Clean code | `python tests/tools/check_clean_code.py --strict` | no class without an interface, no class nor function too long, no function with too many parameters, no missing or incomplete docstring (reached) |
+| Docstrings of the examples | `python tests/tools/check_clean_code.py --strict --docstrings-only examples` | no missing or incomplete docstring (reached) |
 | Unit tests alone | `pytest tests/unit --cov=unigpu --cov-branch` | 100 % of the lines and branches (reached) |
 | Whole suite | `pytest` | every test passes (reached) |
 
@@ -329,8 +342,8 @@ expressions, the intrinsics, the translated functions and the rewriters of
 syntax trees.
 
 `mypy unigpu` reports no error, and `check_clean_code.py` reports nothing:
-every class realizes an interface, and the classes, the functions and their
-parameters stay within their limits. The `typing` and `clean-code` jobs of the
+every class realizes an interface, the classes, the functions and their
+parameters stay within their limits, and everything is documented. The `typing` and `clean-code` jobs of the
 CI keep it so: they fail at the first error.
 
 ## Tests

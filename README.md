@@ -417,15 +417,15 @@ pip install -e ".[dev,opencl-cpu]"
 pytest --cov=unigpu            # unit + functional tests, on each detected device
 ruff check .
 mypy unigpu                    # types
-python tests/tools/check_clean_code.py   # rules of clean code
+python tests/tools/check_clean_code.py   # rules of clean code and of the docstrings
 ```
 
 Every change follows the rules of
 [`docs/architecture.md`](https://laveneau.github.io/unigpu/docs/architecture.html#software-engineering-rules):
 every class behind an interface, its collaborators injected, small classes
-and functions (*Clean Code*), unit tests of each class with its
-collaborators mocked, test-driven development. The same page says where
-the code stands.
+and functions (*Clean Code*), a docstring for each of them, unit tests of
+each class with its collaborators mocked, test-driven development. The same
+page says where the code stands.
 
 * The functional tests run each kernel on every detected device. The CUDA
   backend is tested by default with numba's simulator
