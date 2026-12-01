@@ -12,17 +12,30 @@ from ..core.device import Device, DeviceType
 
 
 def fetch_last(*arrays: Any) -> np.ndarray:
-    """Default result: the last array, copied to the host."""
+    """Copy the last array to the host: default way to get the result.
+
+    :param arrays: arguments of the launch, on the device.
+    :return: copy of the last one.
+    """
     return arrays[-1].copy_to_host()
 
 
 def close_enough(result: Any, expected: Any) -> bool:
-    """Default check: equality up to ``float32`` rounding errors."""
+    """Compare up to ``float32`` rounding errors: default check of a result.
+
+    :param result: what the device computed.
+    :param expected: what NumPy computed.
+    :return: true if the values are close.
+    """
     return bool(np.allclose(result, expected, rtol=1e-4, atol=1e-5))
 
 
 def format_count(size: int) -> str:
-    """Readable size: ``1,048,576``."""
+    """Write a size with separators: default label of a size.
+
+    :param size: the size.
+    :return: for example ``1,048,576``.
+    """
     return f"{size:,}"
 
 
@@ -44,7 +57,12 @@ class Experiment(ABC):
 
     @abstractmethod
     def sizes_for(self, device: Device, limit: Optional[int] = None) -> List[int]:
-        """Sizes suited to ``device`` (the first ``limit`` ones, if given)."""
+        """Choose the sizes suited to a device.
+
+        :param device: device to measure.
+        :param limit: number of sizes to keep, from the first one (all of them by default).
+        :return: the sizes.
+        """
 
 
 @dataclass(frozen=True)
@@ -81,6 +99,7 @@ class Case(Experiment):
     flops: Optional[Callable[[int], float]] = None
 
     def sizes_for(self, device: Device, limit: Optional[int] = None) -> List[int]:
+        """Tell the simulator from the real devices."""
         sizes = self.simulator_sizes if device.device_type == DeviceType.SIMULATOR else self.sizes
         return list(sizes)[:limit]
 
@@ -139,18 +158,22 @@ class CaseTiming(Measurement):
 
     @property
     def total_ms(self) -> float:
+        """Sum of the two durations."""
         return self.kernel_ms + self.transfer_ms
 
     @property
     def speedup(self) -> float:
+        """Ratio of the durations, even if that of the kernel is too short to be measured."""
         return self.numpy_ms / positive(self.kernel_ms)
 
     @property
     def speedup_with_transfers(self) -> float:
+        """Ratio of the durations, even if they are too short to be measured."""
         return self.numpy_ms / positive(self.total_ms)
 
     @property
     def rate(self) -> Optional[Tuple[float, str]]:
+        """Computed from the operations if they are known, otherwise from the bytes."""
         if self.flops is not None:
             return self.flops / positive(self.kernel_ms) / 1e6, "GFLOP/s"
         if self.bytes_moved is not None:
@@ -159,11 +182,21 @@ class CaseTiming(Measurement):
 
 
 def positive(milliseconds: float) -> float:
+    """Make a divisor from a duration, which can be zero if it is too short to be measured.
+
+    :param milliseconds: the duration.
+    :return: the duration, or one nanosecond if it is shorter.
+    """
     return max(milliseconds, 1e-6)
 
 
 def grouped(items: Sequence[Measurement], key: Callable[[Measurement], Any]) -> list:
-    """Group ``items`` by key, in order of first appearance."""
+    """Group measurements, in order of first appearance.
+
+    :param items: the measurements.
+    :param key: gives the key of a measurement.
+    :return: each key with the list of its measurements.
+    """
     groups: dict = {}
     for item in items:
         groups.setdefault(key(item), []).append(item)

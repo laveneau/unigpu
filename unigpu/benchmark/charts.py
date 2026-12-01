@@ -26,11 +26,14 @@ Y_LABELS = ("duration (ms)", "speedup over NumPy")
 def plot(measurements: Sequence[Measurement], title: Optional[str] = None):
     """Chart of a case's measurements: durations (left) and speedup (right).
 
-    With a single device: the kernel, the kernel with its transfers, and NumPy.
-    With several: the kernel on each device, and NumPy. Both axes are
-    logarithmic. The table of :func:`format_table` gives the values.
+    With a single device: the kernel, the kernel with its transfers, and NumPy. With several: the
+    kernel on each device, and NumPy. Both axes are logarithmic. The table of
+    :func:`format_table` gives the values.
 
-    :returns: the matplotlib figure (displayed by the notebook).
+    :param measurements: measurements of one case.
+    :param title: title of the figure (by default the case, with its device if there is only
+        one).
+    :return: the matplotlib figure (displayed by the notebook).
     :raises ValueError: if there is no measurement.
     :raises ImportError: if matplotlib is not installed.
     """
@@ -47,7 +50,10 @@ def plot(measurements: Sequence[Measurement], title: Optional[str] = None):
 
 
 def _figure():
-    """The figure, with its two charts side by side."""
+    """Create the figure, with its two charts side by side.
+
+    :return: the figure, then the axes of the durations and those of the speedups.
+    """
     from matplotlib.figure import Figure
 
     figure = Figure(figsize=(10.5, 3.9), facecolor=SURFACE, layout="constrained")
@@ -56,7 +62,12 @@ def _figure():
 
 
 def _set_title(figure, measurements: Sequence[Measurement], title: Optional[str]) -> None:
-    """The given title, otherwise the case (and its device, if there is only one)."""
+    """Write the title of the figure.
+
+    :param figure: the figure.
+    :param measurements: measurements of one case.
+    :param title: the title (by default the case, with its device if there is only one).
+    """
     first = measurements[0]
     devices = sorted({m.device for m in measurements})
     text = title or (f"{first.case} — {devices[0]}" if len(devices) == 1 else first.case)
@@ -64,7 +75,11 @@ def _set_title(figure, measurements: Sequence[Measurement], title: Optional[str]
 
 
 def _series(measurements: Sequence[Measurement]) -> Tuple[List[Curve], List[Curve]]:
-    """Curves of the durations and of the speedups."""
+    """Make the curves of both charts; those of NumPy are only in the first one.
+
+    :param measurements: measurements of one case.
+    :return: curves of the durations and of the speedups.
+    """
     devices = grouped(measurements, lambda m: m.device)
     numpy_times = ("NumPy (CPU)", _points(sorted(measurements, key=lambda m: m.size),
                                           lambda m: m.numpy_ms))
@@ -77,7 +92,11 @@ def _series(measurements: Sequence[Measurement]) -> Tuple[List[Curve], List[Curv
 
 
 def _series_of_one_device(rows: Sequence[Measurement]) -> Tuple[List[Curve], List[Curve]]:
-    """The kernel alone and with its transfers: durations, then speedups."""
+    """Make the curves of a device: the kernel alone, then with its transfers.
+
+    :param rows: measurements of the device.
+    :return: curves of the durations and of the speedups.
+    """
     times = [("kernel", _points(rows, lambda m: m.kernel_ms)),
              ("kernel and transfers", _points(rows, lambda m: m.total_ms))]
     ratios = [("kernel", _points(rows, lambda m: m.speedup)),
@@ -86,12 +105,22 @@ def _series_of_one_device(rows: Sequence[Measurement]) -> Tuple[List[Curve], Lis
 
 
 def _points(rows: Sequence[Measurement], value: Callable[[Measurement], float]) -> Points:
+    """Make the points of a curve.
+
+    :param rows: measurements of one curve.
+    :param value: gives the value of a measurement.
+    :return: points sorted by size, the last one for each size.
+    """
     unique = {m.size: value(m) for m in rows}
     return sorted(unique.items())
 
 
 def _draw(axes, curves: Sequence[Curve]) -> None:
-    """One line per curve, of the colors and markers of the series, in this order."""
+    """Draw one line per curve, with the colors and the markers of the series, in this order.
+
+    :param axes: axes of the chart.
+    :param curves: curves of the chart.
+    """
     for slot, (name, points) in enumerate(curves):
         sizes, values = zip(*points)
         axes.plot(sizes, values, label=name, color=SERIES_COLORS[slot % len(SERIES_COLORS)],
@@ -101,14 +130,21 @@ def _draw(axes, curves: Sequence[Curve]) -> None:
 
 
 def _mark_numpy(speedups) -> None:
-    """The line of the speedups equal to 1."""
+    """Draw the line of the speedups equal to 1.
+
+    :param speedups: axes of the speedups.
+    """
     speedups.axhline(1, color=INK_MUTED, linewidth=0.8, zorder=1)
     speedups.annotate("as fast as NumPy", (0, 1), xycoords=("axes fraction", "data"),
                       xytext=(4, 4), textcoords="offset points", color=INK_MUTED, fontsize=8)
 
 
 def _legend(figure, axes) -> None:
-    """One legend for both charts (same colors), below the figure."""
+    """Write one legend for both charts (same colors), below the figure.
+
+    :param figure: the figure.
+    :param axes: axes of the chart that has all the curves.
+    """
     handles, labels = axes.get_legend_handles_labels()
     options = {"frameon": False, "fontsize": 8, "labelcolor": INK_SECONDARY,
                "ncol": min(len(labels), 4)}
@@ -119,6 +155,12 @@ def _legend(figure, axes) -> None:
 
 
 def _style(axes, ylabel: str, measurements: Sequence[Measurement]) -> None:
+    """Set the axes of a chart and their titles.
+
+    :param axes: axes of the chart.
+    :param ylabel: title of the vertical axis.
+    :param measurements: measurements of the chart.
+    """
     _scales(axes, sorted({m.size for m in measurements}))
     _frame(axes)
     axes.set_xlabel(measurements[0].size_name, color=INK_SECONDARY, fontsize=9)
@@ -126,7 +168,11 @@ def _style(axes, ylabel: str, measurements: Sequence[Measurement]) -> None:
 
 
 def _scales(axes, sizes: Sequence[int]) -> None:
-    """Logarithmic axes, a tick and a grid line per size."""
+    """Set logarithmic axes, with a tick and a grid line per size.
+
+    :param axes: axes of the chart.
+    :param sizes: all the sizes, sorted.
+    """
     axes.set_xscale("log", base=2)
     axes.set_yscale("log")
     axes.set_xticks(sizes, [_tick(size, sizes) for size in sizes])
@@ -136,7 +182,10 @@ def _scales(axes, sizes: Sequence[int]) -> None:
 
 
 def _frame(axes) -> None:
-    """The surface, the left and bottom axes only, muted ticks."""
+    """Color the surface, hide the top and right sides, and mute the ticks.
+
+    :param axes: axes of the chart.
+    """
     axes.set_facecolor(SURFACE)
     for side in ("top", "right"):
         axes.spines[side].set_visible(False)
@@ -146,6 +195,12 @@ def _frame(axes) -> None:
 
 
 def _tick(size: int, sizes: Sequence[int]) -> str:
-    """Tick label: ``2¹⁶`` for large powers of two, otherwise the value."""
+    """Write the label of a size.
+
+    :param size: the size.
+    :param sizes: all the sizes.
+    :return: a power of two (``2¹⁶``) if all the sizes are, and if one reaches 2¹⁴; the
+        value otherwise.
+    """
     powers = all(s & (s - 1) == 0 for s in sizes) and max(sizes) >= 1 << 14
     return f"$2^{{{size.bit_length() - 1}}}$" if powers else format_count(size)
