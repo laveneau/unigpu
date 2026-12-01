@@ -95,6 +95,20 @@ def empty():
         f"too_long ({checker.MAX_FUNCTION_LINES + 1} lines)"]
 
 
+def test_the_docstrings_of_the_nested_functions_are_not_measured_either(tmp_path):
+    lines = "\n".join(f"    a{i} = {i}" for i in range(checker.MAX_FUNCTION_LINES - 2))
+    report = report_of(tmp_path, f'''
+def fits():
+    """A docstring."""
+    def nested():
+        """A docstring
+        on two lines."""
+        return 0
+{lines}
+''')
+    assert report["long_functions"] == []
+
+
 def test_parameters_are_counted_without_self_and_cls(tmp_path):
     report = report_of(tmp_path, """
         class A:

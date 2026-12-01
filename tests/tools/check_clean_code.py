@@ -14,7 +14,7 @@ each entry being ``"path:line name (measure)"``:
   base class;
 * the classes longer than ``MAX_CLASS_LINES`` lines (their docstrings and
   those of their methods excluded);
-* the functions whose body (docstring excluded) is longer than
+* the functions whose body (docstrings excluded) is longer than
   ``MAX_FUNCTION_LINES`` lines;
 * the functions with more than ``MAX_PARAMETERS`` parameters (``self`` and
   ``cls`` excluded), except the functions of numba-cuda's API (``NUMBA_API``)
@@ -128,16 +128,22 @@ def _lines(first, last):
     return last.end_lineno - first.lineno + 1
 
 
+def _docstring_lines(node):
+    """Lines of the docstrings of ``node`` and of the definitions that it contains."""
+    docstrings = [item.body[0] for item in ast.walk(node) if _is_documented(item)]
+    return sum(_lines(text, text) for text in docstrings)
+
+
 def class_lines(node):
     """Lines of a class, its docstrings and those of its methods excluded."""
-    docstrings = [item.body[0] for item in ast.walk(node) if _is_documented(item)]
-    return _lines(node, node) - sum(_lines(text, text) for text in docstrings)
+    return _lines(node, node) - _docstring_lines(node)
 
 
 def body_lines(node):
-    """Lines of the body of a function, its docstring excluded."""
+    """Lines of the body of a function, its docstring and those of its nested
+    functions excluded."""
     body = node.body[1:] if _is_documented(node) else node.body
-    return _lines(body[0], body[-1]) if body else 0
+    return _lines(body[0], body[-1]) - sum(map(_docstring_lines, body)) if body else 0
 
 
 def parameters(node):
