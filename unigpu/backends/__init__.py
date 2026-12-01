@@ -14,7 +14,10 @@ from .sim import SimProvider
 
 
 def default_providers() -> List[PlatformProvider]:
-    """Platform providers used by default."""
+    """Create the providers used by default.
+
+    :return: a provider per backend, in the order of discovery.
+    """
     return [cuda_provider(), hip_provider(), MetalProvider(), OpenCLProvider(), SimProvider()]
 
 

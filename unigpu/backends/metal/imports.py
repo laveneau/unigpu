@@ -27,7 +27,10 @@ from typing import Iterable, List, Optional
 
 
 def install_directories() -> List[str]:
-    """Folders where pip installs pure-Python packages (every installation scheme)."""
+    """List the folders where pip installs pure-Python packages (every installation scheme).
+
+    :return: folders, each one once; some of them may not exist.
+    """
     directories = [site.getusersitepackages()]
     for scheme in sysconfig.get_scheme_names():
         try:
@@ -38,7 +41,12 @@ def install_directories() -> List[str]:
 
 
 def find_package(name: str, directories: Iterable[str]) -> Optional[str]:
-    """First folder of ``directories`` that contains the package ``name``."""
+    """Look for a package in folders.
+
+    :param name: name of the package.
+    :param directories: folders, in the order of the search.
+    :return: the first folder that contains the package, ``None`` if there is none.
+    """
     for directory in directories:
         if os.path.isdir(os.path.join(directory, name)):
             return directory
@@ -46,12 +54,14 @@ def find_package(name: str, directories: Iterable[str]) -> Optional[str]:
 
 
 def import_module(name: str) -> ModuleType:
-    """Like :func:`importlib.import_module`, but finds a package installed outside ``sys.path``.
+    """Import like :func:`importlib.import_module`, but find a package outside ``sys.path`` too.
 
     Only the package itself is found: its dependencies must be importable.
 
-    :raises ModuleNotFoundError: if the package is installed nowhere; the
-        message then lists the installation folders examined.
+    :param name: name of the module (``"rubicon.objc"``).
+    :return: the module.
+    :raises ModuleNotFoundError: if the package is installed nowhere; the message then lists the
+        installation folders examined.
     """
     try:
         return importlib.import_module(name)
@@ -65,8 +75,11 @@ def import_module(name: str) -> ModuleType:
 
 
 def _installed_outside_the_path(package: str, error: ModuleNotFoundError) -> str:
-    """Folder where ``package`` is installed, though it is not found from ``sys.path``.
+    """Find the folder of a package that Python does not import.
 
+    :param package: name of the package.
+    :param error: error of the import.
+    :return: folder that contains the package.
     :raises ModuleNotFoundError: ``error``, completed with the folders examined.
     """
     importlib.invalidate_caches()
@@ -80,14 +93,22 @@ def _installed_outside_the_path(package: str, error: ModuleNotFoundError) -> str
 
 
 def _register_package(name: str, path: str) -> None:
-    """Declare that the package ``name`` is in the folder ``path``."""
+    """Declare the folder of a package, so that Python imports its modules.
+
+    :param name: name of the package.
+    :param path: folder of the package itself.
+    """
     spec = importlib.machinery.ModuleSpec(name, None, is_package=True)
     spec.submodule_search_locations = [path]
     sys.modules[name] = importlib.util.module_from_spec(spec)
 
 
 def _abbreviate(path: str) -> str:
-    """``path`` with ``~`` instead of the home folder (very long paths on iPad)."""
+    """Shorten a path for a message (they are very long on iPad).
+
+    :param path: path of a folder.
+    :return: the same path, with ``~`` instead of the home folder.
+    """
     home = os.path.expanduser("~")
     inside = home not in ("", "~") and (path == home or path.startswith(home + os.sep))
     return "~" + path[len(home):] if inside else path

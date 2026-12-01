@@ -57,7 +57,13 @@ _SLOT_VALUES: Dict[SlotKind, Callable[[ParamSlot, Sequence[Any], int], Any]] = {
 
 def bind_arguments(slots: Sequence[ParamSlot], args: Sequence[Any],
                    sharedmem: int) -> List[BoundArgument]:
-    """Associate with each slot of the ABI the value taken from the launch's arguments."""
+    """Find the value of each slot of the ABI.
+
+    :param slots: slots of the translated kernel.
+    :param args: arguments of the launch, ready for the driver.
+    :param sharedmem: bytes of dynamic shared memory per block.
+    :return: value of each slot, in the same order.
+    """
     return [SlotValue(slot, _SLOT_VALUES[slot.kind](slot, args, sharedmem)) for slot in slots]
 
 
@@ -82,16 +88,20 @@ class BoundLaunch(KernelLaunch):
 class TranslatingDriver(Driver[BufferT, StreamT, EventT]):
     """Driver of a translated backend; subclasses provide compilation and submission.
 
+    :param device: device of the driver.
     :param translation: programs of the kernels, in the dialect of the device.
     """
 
     def __init__(self, device: Device[Any], translation: KernelTranslation):
+        """Start without any stream to wait for; the subclass then creates the default one."""
         super().__init__(device)
         self._translation = translation
         self._busy: Set[StreamT] = set()
 
     # -- template method of the launch ------------------------------------------------------
     def launch(self, kernel: KernelSpec, config: LaunchConfig, args: Sequence[Any]) -> None:
+        """Get the compiled program, order the streams, bind the arguments, then submit the kernel.
+        """
         stream = self.resolve_stream(config.stream)
         compiled = self._translation.compiled(
             kernel, args, lambda program: self._build(program, kernel.options))
@@ -100,24 +110,36 @@ class TranslatingDriver(Driver[BufferT, StreamT, EventT]):
         self._enqueue(BoundLaunch(compiled, config, arguments), stream)
 
     def inspect(self, kernel: KernelSpec, args: Sequence[Any]) -> str:
+        """Give the translated source, which the driver does not compile."""
         return self._translation.source(kernel, args)
 
     @abstractmethod
     def _build(self, program: TranslatedProgram, options: JitOptions) -> Any:
-        """Compile the source with the driver's compiler.
+        """Compile a program with the compiler of the driver.
 
+        :param program: translated program.
+        :param options: options of the kernel.
+        :return: what the backend needs to launch the kernel.
         :raises CompilationError: if the driver rejects the code.
         """
 
     @abstractmethod
     def _enqueue(self, launch: KernelLaunch, stream: StreamT) -> None:
-        """Submit the kernel to ``stream``."""
+        """Submit a kernel, without waiting for its end.
+
+        :param launch: compiled program, configuration and arguments.
+        :param stream: stream of the launch.
+        :raises LaunchError: if the launch exceeds the limits of the compiled kernel.
+        """
 
     # -- semantics of the default stream (CUDA's "legacy default stream") ---------------------
     def order_with_default_stream(self, stream: StreamT) -> None:
-        """Order the streams as CUDA does before ``stream`` is given commands: the default
-        stream waits for the other streams, and the other streams wait for the default
-        stream. The other streams are kept until waited for, even if the user drops them."""
+        """Order the streams as CUDA does: the default stream waits for the other streams, and the
+        other streams wait for the default stream. The other streams are kept until waited for,
+        even if the user drops them.
+
+        :param stream: stream that will be given commands.
+        """
         if stream is self.default_stream:
             self._wait_for_busy_streams()
         else:
@@ -130,5 +152,6 @@ class TranslatingDriver(Driver[BufferT, StreamT, EventT]):
             self._busy.pop().synchronize()
 
     def synchronize(self) -> None:
+        """Wait for the other streams that were given commands, then for the default one."""
         self._wait_for_busy_streams()
         self.default_stream.synchronize()

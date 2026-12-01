@@ -23,13 +23,16 @@ STORAGE_MODE_SHARED = 0
 
 
 def objc_send(obj: Any, selector: str) -> Any:
-    """Send ``obj`` the message ``selector``, which has no arguments; return the result.
+    """Send a message without any argument to an object.
 
-    PyObjC and objc_util present these messages as methods to call
-    (``buffer.contents()``). rubicon-objc turns them into properties whose
-    value is already there (``buffer.contents``) as soon as the class, often a
-    private Apple class, declares them so: this cannot be known in advance.
-    This function works in both cases; the message is sent once.
+    PyObjC and objc_util present these messages as methods to call (``buffer.contents()``).
+    rubicon-objc turns them into properties whose value is already there (``buffer.contents``) as
+    soon as the class, often a private Apple class, declares them so: this cannot be known in
+    advance. This function works in both cases; the message is sent once.
+
+    :param obj: Objective-C object.
+    :param selector: name of the message.
+    :return: result of the message.
     """
     value = getattr(obj, selector)
     return value() if callable(value) else value
@@ -40,11 +43,14 @@ objc_property = objc_send
 
 
 def array_length(array: Any) -> int:
-    """Number of elements of an ``NSArray``.
+    """Count the elements of an ``NSArray``.
 
-    ``len()`` first: rubicon-objc presents an ``NSArray`` as a Python list,
-    whose ``count`` attribute is the method ``list.count(value)`` and not the
-    Objective-C property. Otherwise (``objc_util``...), the ``count`` property.
+    ``len()`` first: rubicon-objc presents an ``NSArray`` as a Python list, whose ``count``
+    attribute is the method ``list.count(value)`` and not the Objective-C property. Otherwise
+    (``objc_util``...), the ``count`` property.
+
+    :param array: the ``NSArray``.
+    :return: number of elements.
     """
     try:
         return len(array)
@@ -53,7 +59,11 @@ def array_length(array: Any) -> int:
 
 
 def size_tuple(value: Any) -> Tuple[int, int, int]:
-    """Components ``(width, height, depth)`` of an ``MTLSize``."""
+    """Read an ``MTLSize``, as an object with named attributes or as a ctypes structure.
+
+    :param value: the size, given by any bridge.
+    :return: components ``(width, height, depth)``.
+    """
     if hasattr(value, "width"):
         return int(value.width), int(value.height), int(value.depth)
     width, height, depth = (int(getattr(value, field[0])) for field in value._fields_[:3])
@@ -61,7 +71,11 @@ def size_tuple(value: Any) -> Tuple[int, int, int]:
 
 
 def describe_error(error: Any) -> Optional[str]:
-    """Text of an ``NSError`` (``None`` if there is no error)."""
+    """Read the text of an ``NSError``.
+
+    :param error: the error, ``None`` if there is none.
+    :return: its localized description, ``None`` if there is no error.
+    """
     return None if error is None else str(objc_property(error, "localizedDescription"))
 
 
@@ -73,26 +87,54 @@ class ObjCBridge(ABC):
 
     @abstractmethod
     def devices(self) -> List[Any]:
-        """Available Metal GPUs."""
+        """List the available Metal GPUs.
+
+        :return: an ``MTLDevice`` per GPU.
+        """
 
     @abstractmethod
     def compile_options(self) -> Any:
-        """New ``MTLCompileOptions`` object."""
+        """Create compilation options.
+
+        :return: new ``MTLCompileOptions`` object.
+        """
 
     @abstractmethod
     def new_library(self, device: Any, source: str, options: Any) -> Tuple[Any, Optional[str]]:
-        """Compile Metal Shading Language: ``(library or None, error)``."""
+        """Compile Metal Shading Language.
+
+        :param device: the ``MTLDevice``.
+        :param source: code to compile.
+        :param options: the ``MTLCompileOptions``.
+        :return: the ``MTLLibrary`` (``None`` if it fails), and the text of the error or the
+            warning, if there is one.
+        """
 
     @abstractmethod
     def new_pipeline(self, device: Any, function: Any) -> Tuple[Any, Optional[str]]:
-        """Create a compute pipeline: ``(pipeline or None, error)``."""
+        """Create a compute pipeline.
+
+        :param device: the ``MTLDevice``.
+        :param function: the ``MTLFunction`` of the kernel.
+        :return: the pipeline (``None`` if it fails), and the text of the error, if there is one.
+        """
 
     @abstractmethod
     def host_view(self, buffer: Any) -> np.ndarray:
-        """Bytes of an ``MTLBuffer`` seen from the host (writable view, no copy)."""
+        """See the bytes of a buffer from the host.
+
+        :param buffer: ``MTLBuffer`` in shared storage.
+        :return: writable view (no copy).
+        """
 
     def size(self, width: int, height: int, depth: int) -> Any:
-        """``MTLSize`` value (a tuple is enough for both libraries)."""
+        """Make an ``MTLSize`` value (a tuple is enough for the libraries built on ctypes).
+
+        :param width: size along x.
+        :param height: size along y.
+        :param depth: size along z.
+        :return: value to give to the messages.
+        """
         return (width, height, depth)
 
 
@@ -105,9 +147,11 @@ class PyObjCBridge(ObjCBridge):
     name = "PyObjC"
 
     def __init__(self, metal: Any):
+        """Keep the module, which gives the C functions and the classes."""
         self.metal = metal
 
     def devices(self) -> List[Any]:
+        """Ask for all the GPUs, or only for the default one if the list is missing or empty."""
         copy_all = getattr(self.metal, "MTLCopyAllDevices", None)
         devices = list(copy_all()) if copy_all else []
         if not devices:
@@ -116,21 +160,26 @@ class PyObjCBridge(ObjCBridge):
         return devices
 
     def compile_options(self) -> Any:
+        """Create the object from its class."""
         return self.metal.MTLCompileOptions.new()
 
     def new_library(self, device, source, options):
+        """PyObjC returns the error after the library."""
         library, error = device.newLibraryWithSource_options_error_(source, options, None)
         return library, describe_error(error)
 
     def new_pipeline(self, device, function):
+        """PyObjC returns the error after the pipeline."""
         pipeline, error = device.newComputePipelineStateWithFunction_error_(function, None)
         return pipeline, describe_error(error)
 
     def host_view(self, buffer) -> np.ndarray:
+        """Use the Python buffer that PyObjC makes from the address."""
         length = objc_property(buffer, "length")
         return np.frombuffer(buffer.contents().as_buffer(length), dtype=np.uint8)
 
     def size(self, width, height, depth):
+        """Make a real ``MTLSize``."""
         return self.metal.MTLSizeMake(width, height, depth)
 
 
@@ -173,6 +222,7 @@ class CtypesBridge(ObjCBridge):
     """
 
     def __init__(self, runtime: ObjCRuntime, symbols: Any):
+        """Find the C functions of Metal, and give them their types."""
         self.name = runtime.name
         self._class = runtime.objc_class
         self._wrap = runtime.objc_instance
@@ -180,9 +230,15 @@ class CtypesBridge(ObjCBridge):
         self._functions = _device_functions(symbols, runtime.pointer_type)
 
     def _instance(self, pointer: Any) -> Any:
+        """Wrap the pointer of an object.
+
+        :param pointer: pointer given by a C function or an error parameter.
+        :return: the Objective-C object, ``None`` for a null pointer.
+        """
         return self._wrap(pointer) if pointer else None
 
     def devices(self) -> List[Any]:
+        """Ask for all the GPUs, or only for the default one if the list is missing or empty."""
         copy_all = self._functions.get("MTLCopyAllDevices")
         array = self._instance(copy_all()) if copy_all else None
         devices = ([array.objectAtIndex_(i) for i in range(array_length(array))]
@@ -193,22 +249,32 @@ class CtypesBridge(ObjCBridge):
         return devices
 
     def compile_options(self) -> Any:
+        """Create the object from its class."""
         return objc_send(self._class("MTLCompileOptions"), "new")
 
     def _call_with_error(self, method: Any, *args: Any) -> Tuple[Any, Optional[str]]:
+        """Call a method whose last parameter receives an error.
+
+        :param method: method of an Objective-C object.
+        :param args: its other arguments.
+        :return: the result, and the text of the error, if there is one.
+        """
         error = self._pointer()
         result = method(*args, ctypes.byref(error))
         return result, describe_error(self._instance(error) if error.value else None)
 
     def new_library(self, device, source, options):
+        """Pass a pointer, where Metal writes the error."""
         return self._call_with_error(device.newLibraryWithSource_options_error_, source,
                                      options)
 
     def new_pipeline(self, device, function):
+        """Pass a pointer, where Metal writes the error."""
         return self._call_with_error(device.newComputePipelineStateWithFunction_error_,
                                      function)
 
     def host_view(self, buffer) -> np.ndarray:
+        """Make a ctypes array at the address of the buffer."""
         length = objc_property(buffer, "length")
         address = objc_send(buffer, "contents")  # a property for rubicon on iPad
         memory = (ctypes.c_uint8 * length).from_address(getattr(address, "value", address))
@@ -216,7 +282,12 @@ class CtypesBridge(ObjCBridge):
 
 
 def _device_functions(symbols: Any, pointer_type: Any) -> Dict[str, Any]:
-    """The functions of :data:`DEVICE_FUNCTIONS` found in ``symbols``, typed for ctypes."""
+    """Find the functions of :data:`DEVICE_FUNCTIONS`, and give them their types for ctypes.
+
+    :param symbols: object giving access to the C functions.
+    :param pointer_type: ctypes type of an object pointer.
+    :return: the functions found, by name.
+    """
     functions = {}
     for symbol in DEVICE_FUNCTIONS:
         function = getattr(symbols, symbol, None)
@@ -227,11 +298,12 @@ def _device_functions(symbols: Any, pointer_type: Any) -> Dict[str, Any]:
 
 
 def rubicon_bridge() -> CtypesBridge:
-    """rubicon-objc bridge (``pip install rubicon-objc``, pure Python).
+    """Create the rubicon-objc bridge (``pip install rubicon-objc``, pure Python).
 
-    rubicon-objc is found even when Python does not see its installation
-    folder yet (see :mod:`.imports`).
+    rubicon-objc is found even when Python does not see its installation folder yet (see
+    :mod:`.imports`).
 
+    :return: the bridge.
     :raises ImportError: if rubicon-objc is not installed, or if Python has no ``ctypes``.
     """
     objc = import_module("rubicon.objc")
@@ -241,8 +313,9 @@ def rubicon_bridge() -> CtypesBridge:
 
 
 def pythonista_bridge() -> CtypesBridge:
-    """``objc_util`` bridge, shipped with Pythonista (iPadOS, iOS).
+    """Create the ``objc_util`` bridge, shipped with Pythonista (iPadOS, iOS).
 
+    :return: the bridge.
     :raises ImportError: outside Pythonista.
     """
     import objc_util

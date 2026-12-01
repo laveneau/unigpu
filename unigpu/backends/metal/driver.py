@@ -35,6 +35,12 @@ DEFAULT_THREADGROUP = Extent3(1024, 1024, 1024)
 
 
 def _round_up(value: int, alignment: int) -> int:
+    """Round a size up.
+
+    :param value: size to round.
+    :param alignment: number that must divide the result.
+    :return: the smallest multiple of ``alignment`` that is not less than ``value``.
+    """
     return -(-value // alignment) * alignment
 
 
@@ -46,7 +52,10 @@ MOBILE_SYSTEMS = {"iPad": "iPadOS", "iPhone": "iOS"}
 
 
 def _system_version() -> str:
-    """Readable host system: "macOS 15.1", "iPadOS 18.1"..."""
+    """Name the host system and its version, for a person to read.
+
+    :return: for example ``"macOS 15.1"`` or ``"iPadOS 18.1"``.
+    """
     if platform.system() in MOBILE_SYSTEMS.values():
         return f"{platform.system()} {platform.release()}"
     release = platform.mac_ver()[0]
@@ -57,7 +66,12 @@ def _system_version() -> str:
 
 
 def _optional_size(mtl_device: Any, name: str) -> int:
-    """Size property that older systems lack (``recommendedMaxWorkingSetSize``...); 0 then."""
+    """Read a size property that older systems lack (``recommendedMaxWorkingSetSize``...).
+
+    :param mtl_device: the ``MTLDevice``.
+    :param name: name of the property.
+    :return: size in bytes, 0 if the property does not exist.
+    """
     try:
         return int(objc_property(mtl_device, name))
     except AttributeError:
@@ -65,11 +79,13 @@ def _optional_size(mtl_device: Any, name: str) -> int:
 
 
 def _max_threadgroup(mtl_device: Any) -> Dim3:
-    """Maximum size of a threadgroup.
+    """Read the maximum size of a threadgroup.
 
-    Some bridges (``objc_util``) cannot always return a C structure: the value
-    of Apple GPUs is then used. The real limit of each kernel is checked by
-    its pipeline at launch anyway.
+    Some bridges (``objc_util``) cannot always return a C structure: the value of Apple GPUs is
+    then used. The real limit of each kernel is checked by its pipeline at launch anyway.
+
+    :param mtl_device: the ``MTLDevice``.
+    :return: maximum number of threads along each axis.
     """
     try:
         return Extent3(*size_tuple(objc_property(mtl_device, "maxThreadsPerThreadgroup")))
@@ -78,7 +94,11 @@ def _max_threadgroup(mtl_device: Any) -> Dim3:
 
 
 def device_info(mtl_device: Any) -> DeviceInfo:
-    """Characteristics of an ``MTLDevice``."""
+    """Read the characteristics of a GPU.
+
+    :param mtl_device: the ``MTLDevice``.
+    :return: characteristics, without any ``float64`` nor number of compute units.
+    """
     block = _max_threadgroup(mtl_device)
     return DeviceSpecs(
         name=str(objc_property(mtl_device, "name")), vendor="Apple",
@@ -91,49 +111,71 @@ def device_info(mtl_device: Any) -> DeviceInfo:
 
 
 class MetalDevice(Device["MetalPlatform"]):
-    """GPU Metal."""
+    """Metal GPU.
+
+    :param platform_: platform of the GPU.
+    :param index: rank of the GPU on its platform.
+    :param mtl_device: the ``MTLDevice`` of the GPU.
+    """
 
     #: the ``MTLDevice`` of the GPU.
     mtl_device: Any
 
     def __init__(self, platform_: MetalPlatform, index: int, mtl_device: Any):
+        """Read the characteristics of the GPU."""
         super().__init__(platform_, index, device_info(mtl_device))
         self.mtl_device = mtl_device
 
     def create_driver(self) -> MetalDriver:
+        """Create a driver that translates the kernels to Metal, with its own cache."""
         return MetalDriver(self, self.platform.bridge, translation_in(MetalDialect()))
 
 
 class MetalPlatform(Platform):
-    """Apple Metal platform."""
+    """Apple Metal platform.
+
+    :param bridge: the bridge to Objective-C.
+    """
 
     #: the bridge to Objective-C.
     bridge: ObjCBridge
 
     def __init__(self, bridge: ObjCBridge):
+        """Give the name of the bridge in place of a version."""
         super().__init__("metal", 0, ("Apple Metal", "Apple", f"via {bridge.name}"))
         self.bridge = bridge
 
     def _discover_devices(self) -> List[MetalDevice]:
+        """Ask the bridge for the GPUs."""
         return [MetalDevice(self, i, d) for i, d in enumerate(self.bridge.devices())]
 
 
 class MetalStream(Stream["MetalDriver"]):
-    """Metal stream = ``MTLCommandQueue``; the command buffers in flight are kept."""
+    """Metal stream = ``MTLCommandQueue``; the command buffers in flight are kept.
+
+    :param driver: driver that created it.
+    :param queue: the ``MTLCommandQueue``.
+    """
 
     queue: Any
 
     def __init__(self, driver: MetalDriver, queue: Any):
+        """Start without any command buffer in flight."""
         super().__init__(driver)
         self.queue = queue
         self._pending: List[Any] = []
 
     def submit(self, command_buffer: Any) -> None:
-        """Commit a command buffer and remember it until synchronization."""
+        """Commit a command buffer and remember it until synchronization.
+
+        :param command_buffer: the ``MTLCommandBuffer``, whose commands are encoded.
+        """
         objc_send(command_buffer, "commit")
         self._pending.append(command_buffer)
 
     def synchronize(self) -> None:
+        """Wait for the command buffers; the first one that failed raises an error, and the next
+        ones are forgotten."""
         pending, self._pending = self._pending, []
         for command_buffer in pending:
             objc_send(command_buffer, "waitUntilCompleted")
@@ -144,12 +186,17 @@ class MetalStream(Stream["MetalDriver"]):
 
 
 class MetalBuffer(Buffer[MetalStream]):
-    """``MTLBuffer`` in storage shared by CPU and GPU."""
+    """``MTLBuffer`` in storage shared by CPU and GPU.
+
+    :param driver: driver of the GPU.
+    :param nbytes: size in bytes.
+    """
 
     driver: MetalDriver
     handle: Any
 
     def __init__(self, driver: MetalDriver, nbytes: int):
+        """Allocate the memory, or raise :class:`DeviceMemoryError` if it is impossible."""
         super().__init__(nbytes)
         driver.device.check_allocation(nbytes)
         self.driver = driver
@@ -160,18 +207,24 @@ class MetalBuffer(Buffer[MetalStream]):
                                     f"{driver.device.name}: not enough memory")
 
     def host_view(self) -> np.ndarray:
-        """Useful bytes of the buffer, seen from the host (no copy)."""
+        """See the useful bytes of the buffer from the host.
+
+        :return: writable view (no copy).
+        """
         return self.driver.bridge.host_view(self.handle)[:self.nbytes]
 
     def write(self, data: np.ndarray, stream: MetalStream) -> None:
+        """Wait for all the streams, then copy the bytes in the shared memory."""
         self.driver.synchronize()
         self.host_view()[:data.size] = data
 
     def read(self, out: np.ndarray, stream: MetalStream) -> None:
+        """Wait for all the streams, then copy the bytes from the shared memory."""
         self.driver.synchronize()
         out[:] = self.host_view()[:out.size]
 
     def copy_from(self, other: MetalBuffer, stream: MetalStream) -> None:
+        """Wait for all the streams, then copy the bytes on the host."""
         self.driver.synchronize()
         self.host_view()[:other.nbytes] = other.host_view()[:other.nbytes]
 
@@ -181,32 +234,43 @@ MetalEvent = HostTimestampEvent["MetalDriver", MetalStream]
 
 
 class MetalDriver(TranslatingDriver[MetalBuffer, MetalStream, MetalEvent]):
-    """Metal driver."""
+    """Metal driver.
+
+    :param device: GPU of the driver.
+    :param bridge: the bridge to Objective-C.
+    :param translation: programs of the kernels, in Metal.
+    """
 
     #: the bridge to Objective-C, and the ``MTLDevice``.
     bridge: ObjCBridge
     mtl_device: Any
 
     def __init__(self, device: MetalDevice, bridge: ObjCBridge, translation: KernelTranslation):
+        """Create the command queue of the default stream."""
         super().__init__(device, translation)
         self.bridge = bridge
         self.mtl_device = device.mtl_device
         self._default = MetalStream(self, objc_send(self.mtl_device, "newCommandQueue"))
 
     def allocate(self, nbytes: int) -> MetalBuffer:
+        """Allocate memory shared by the CPU and the GPU."""
         return MetalBuffer(self, nbytes)
 
     @property
     def default_stream(self) -> MetalStream:
+        """Stream created with the driver."""
         return self._default
 
     def create_stream(self) -> MetalStream:
+        """Create a stream with its own command queue."""
         return MetalStream(self, objc_send(self.mtl_device, "newCommandQueue"))
 
     def create_event(self, timing: bool = True) -> MetalEvent:
+        """Create an event timestamped by the host."""
         return MetalEvent(self, timing)
 
     def _build(self, program: TranslatedProgram, options: JitOptions) -> Any:
+        """Compile the source, then create the compute pipeline of the kernel."""
         function = self._library(program, options).newFunctionWithName_(program.kernel_name)
         pipeline, error = self.bridge.new_pipeline(self.mtl_device, function)
         if pipeline is None:
@@ -215,8 +279,11 @@ class MetalDriver(TranslatingDriver[MetalBuffer, MetalStream, MetalEvent]):
         return pipeline
 
     def _library(self, program: TranslatedProgram, options: JitOptions) -> Any:
-        """The ``MTLLibrary`` of the source.
+        """Compile the source of a program.
 
+        :param program: translated program.
+        :param options: options of the kernel (``fastmath`` only).
+        :return: its ``MTLLibrary``.
         :raises CompilationError: if the Metal compiler rejects the source.
         """
         compile_options = self.bridge.compile_options()
@@ -229,13 +296,18 @@ class MetalDriver(TranslatingDriver[MetalBuffer, MetalStream, MetalEvent]):
         return library
 
     def _enqueue(self, launch: KernelLaunch, stream: MetalStream) -> None:
+        """Check the limits of the pipeline, then submit a command buffer with this only kernel."""
         self._check_pipeline_limits(launch)
         command_buffer = objc_send(stream.queue, "commandBuffer")
         self._encode(objc_send(command_buffer, "computeCommandEncoder"), launch)
         stream.submit(command_buffer)
 
     def _encode(self, encoder: Any, launch: KernelLaunch) -> None:
-        """The pipeline, the arguments and the grid of ``launch``, in ``encoder``."""
+        """Encode the pipeline, the arguments and the grid of a launch.
+
+        :param encoder: ``MTLComputeCommandEncoder``, ended by this method.
+        :param launch: launch to encode.
+        """
         config = launch.config
         encoder.setComputePipelineState_(launch.compiled.handle)
         for argument in launch.arguments:
@@ -246,6 +318,12 @@ class MetalDriver(TranslatingDriver[MetalBuffer, MetalStream, MetalEvent]):
 
     @staticmethod
     def _bind(encoder: Any, argument: BoundArgument) -> None:
+        """Bind an argument to its slot: a buffer, a size of threadgroup memory or the bytes of a
+        scalar.
+
+        :param encoder: the ``MTLComputeCommandEncoder``.
+        :param argument: value and slot.
+        """
         slot, value = argument.slot, argument.value
         if slot.kind is SlotKind.BUFFER:
             encoder.setBuffer_offset_atIndex_(value.handle, 0, slot.binding)
@@ -257,6 +335,12 @@ class MetalDriver(TranslatingDriver[MetalBuffer, MetalStream, MetalEvent]):
             encoder.setBytes_length_atIndex_(data, len(data), slot.binding)
 
     def _check_pipeline_limits(self, launch: KernelLaunch) -> None:
+        """Check a launch against the limits of its compiled kernel.
+
+        :param launch: launch to check.
+        :raises LaunchError: if it has too many threads per block, too many arguments or not
+            enough threadgroup memory.
+        """
         pipeline, config = launch.compiled.handle, launch.config
         limit = objc_property(pipeline, "maxTotalThreadsPerThreadgroup")
         if config.threads_per_block > limit:
@@ -266,6 +350,12 @@ class MetalDriver(TranslatingDriver[MetalBuffer, MetalStream, MetalEvent]):
         self._check_threadgroup_memory(pipeline, config)
 
     def _check_threadgroup_memory(self, pipeline: Any, config: LaunchConfig) -> None:
+        """Check the threadgroup memory of a launch, the static and the dynamic one together.
+
+        :param pipeline: compiled kernel.
+        :param config: parameters of the launch.
+        :raises LaunchError: if it exceeds the memory of the device.
+        """
         static = objc_property(pipeline, "staticThreadgroupMemoryLength")
         available = self.device.info.shared_memory_per_block
         if static + config.sharedmem > available:
@@ -274,7 +364,12 @@ class MetalDriver(TranslatingDriver[MetalBuffer, MetalStream, MetalEvent]):
 
 
 def _check_bindings(arguments: List[BoundArgument]) -> None:
-    """:raises LaunchError: beyond the buffers that Metal binds to a kernel."""
+    """Check the number of buffers of a launch: a scalar takes one, and an array takes one more than
+    its number of dimensions.
+
+    :param arguments: arguments bound to their slots.
+    :raises LaunchError: beyond the buffers that Metal binds to a kernel.
+    """
     buffers = sum(a.slot.kind is not SlotKind.DYNAMIC_SHARED for a in arguments)
     if buffers > MAX_BUFFER_BINDINGS:
         raise LaunchError(f"too many arguments for Metal: {buffers} > "

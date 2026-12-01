@@ -19,9 +19,11 @@ INTEL_EXTENSION = "cl_intel_subgroups"
 
 
 def warps_of(cl_device: Any, error: Type[Exception]) -> WarpSyntax:
-    """Warps of a ``pyopencl.Device``.
+    """Choose how to write the warps for a device.
 
+    :param cl_device: the ``pyopencl.Device``.
     :param error: ``pyopencl.Error``, raised by a device that cannot give an information.
+    :return: the syntax of its subgroups, or the one that refuses the warps if it has none.
     """
     extensions = cl_device.extensions.split()
     if _has_feature(cl_device, error):
@@ -34,7 +36,12 @@ def warps_of(cl_device: Any, error: Type[Exception]) -> WarpSyntax:
 
 
 def _has_feature(cl_device: Any, error: Type[Exception]) -> bool:
-    """Does the OpenCL C 3.0 compiler of the device have subgroups?"""
+    """Tell whether the OpenCL C 3.0 compiler of a device has subgroups.
+
+    :param cl_device: the ``pyopencl.Device``.
+    :param error: ``pyopencl.Error``, raised by a device that cannot give an information.
+    :return: true if it has them, false if the device cannot tell (before OpenCL 3.0).
+    """
     try:
         features = cl_device.opencl_c_features
     except (AttributeError, error):  # before OpenCL 3.0, or PyOpenCL built without it
