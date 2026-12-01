@@ -17,7 +17,11 @@ _INTEGERS = ("warpsize", "laneid")
 
 
 def is_cuda_simulator(module: Any) -> bool:
-    """True if ``module`` is numba's simulator (``NUMBA_ENABLE_CUDASIM=1``)."""
+    """Recognize numba's simulator (``NUMBA_ENABLE_CUDASIM=1``).
+
+    :param module: the numba module.
+    :return: true if the simulator replaces numba-cuda.
+    """
     return hasattr(module, "FakeCUDAKernel")
 
 
@@ -33,21 +37,34 @@ class SimulatorScalarType(ABC):
 
     @abstractmethod
     def __call__(self, *args: Any) -> Any:
-        """Value of this type (``gpu.float32(x)``)."""
+        """Make a value of this type (``gpu.float32(x)``).
+
+        :param args: arguments of the NumPy type.
+        :return: the NumPy value.
+        """
 
 
 class CallableScalarType(SimulatorScalarType):
-    """Scalar type made from a NumPy scalar type, which it calls."""
+    """Scalar type made from a NumPy scalar type, which it calls.
+
+    :param np_type: the NumPy type (``np.float32``).
+    """
 
     def __init__(self, np_type: Any):
+        """Read the dtype of the NumPy type and its size."""
         self._np_type = np_type
         self.dtype = np.dtype(np_type)
         self.itemsize = self.dtype.itemsize
 
     def __call__(self, *args: Any) -> Any:
+        """Call the NumPy type."""
         return self._np_type(*args)
 
     def __repr__(self) -> str:
+        """Name the type for the messages.
+
+        :return: for example ``<simulation type float32>``.
+        """
         return f"<simulation type {self.dtype}>"
 
 
@@ -60,33 +77,57 @@ class SimulatorPrimitive(ABC):
 
     @abstractmethod
     def __getattr__(self, attribute: str) -> Any:
-        """Attribute of the primitive (``threadIdx.x``)."""
+        """Read an attribute of the primitive (``threadIdx.x``).
+
+        :param attribute: name of the attribute.
+        :return: its value for the running thread.
+        """
 
     @abstractmethod
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
-        """Call of the primitive (``grid(1)``)."""
+        """Call the primitive (``grid(1)``).
+
+        :param args: arguments of the call.
+        :param kwargs: named arguments of the call.
+        :return: result of the primitive for the running thread.
+        """
 
 
 def _in_kernel_context(name: str) -> Any:
-    """Primitive ``name`` in the context of the running kernel."""
+    """Find a primitive in the context of the running kernel.
+
+    :param name: name of the primitive.
+    :return: the primitive, or its value for an integer.
+    """
     from numba.cuda.simulator.kernel import _get_kernel_context
     return getattr(_get_kernel_context(), name)
 
 
 class KernelContextProxy(SimulatorPrimitive):
-    """Proxy that fetches the primitive in the context of the running kernel."""
+    """Proxy that fetches the primitive in the context of the running kernel.
+
+    :param name: name of the primitive.
+    """
 
     def __init__(self, name: str):
+        """Keep the name: the primitive does not exist outside a kernel."""
         self._name = name
 
     def __getattr__(self, attribute: str) -> Any:
+        """Fetch the primitive, then read its attribute."""
         return getattr(_in_kernel_context(self._name), attribute)
 
     def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        """Fetch the primitive, then call it."""
         return _in_kernel_context(self._name)(*args, **kwargs)
 
 
 def simulator_objects() -> Dict[int, Any]:
+    """Create what replaces the objects of unigpu in numba's simulator: proxies of the primitives,
+    integers read when they are used, and scalar types.
+
+    :return: identity of an object of unigpu → its equivalent.
+    """
     objects: Dict[int, Any] = {id(getattr(lang, name)): KernelContextProxy(name)
                                for name in lang.PRIMITIVE_NAMES if name not in _INTEGERS}
     objects.update({id(getattr(lang, name)): DeferredInteger(name,
@@ -102,6 +143,8 @@ def add_missing_types(module: Any) -> None:
 
     A kernel writes ``gpu.float16`` like ``gpu.float32``, which becomes
     ``cuda.float16``: numba-cuda however exports ``float32`` but not ``float16``.
+
+    :param module: numba module, completed by this function.
     """
     try:
         from numba import types as numba_types
@@ -117,6 +160,8 @@ def patch_cuda_simulator(module: Any) -> None:
 
     The simulator does not expose them, and its dynamic shared memory requires
     a type with ``itemsize``: :class:`SimulatorScalarType` satisfies both.
+
+    :param module: numba's simulator.
     """
     from numba.cuda.simulator import kernelapi
 

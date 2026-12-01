@@ -8,6 +8,7 @@ from ...core.provider import BackendUnavailableError
 def import_numba_cuda():
     """Import ``numba.cuda`` (NVIDIA's numba-cuda package).
 
+    :return: the module.
     :raises BackendUnavailableError: if numba-cuda or the CUDA libraries are missing.
     """
     try:
@@ -23,6 +24,7 @@ def import_numba_cuda():
 def import_numba_hip():
     """Import ``numba.hip`` (AMD's numba-hip package).
 
+    :return: the module.
     :raises BackendUnavailableError: if numba-hip or ROCm are missing.
     """
     try:
@@ -40,7 +42,11 @@ _REMOVED_NUMPY_FUNCTIONS = ("row_stack",)
 
 
 def _explain(error: Exception) -> str:
-    """Import error message, with the solution for the known incompatibilities."""
+    """Explain why a package cannot be imported.
+
+    :param error: error of the import.
+    :return: its message, with the solution for the known incompatibilities.
+    """
     message = str(error)
     if isinstance(error, AttributeError) and any(f in message for f in _REMOVED_NUMPY_FUNCTIONS):
         return (f"{message} — numba-cuda is not compatible with this NumPy version: "

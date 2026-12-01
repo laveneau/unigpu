@@ -24,7 +24,11 @@ class Limitations(ABC):
 
     @abstractmethod
     def check(self, kernel: KernelSpec) -> None:
-        """:raises CompilationError: if ``kernel`` (or a device function) uses one of them."""
+        """Refuse a kernel that uses, itself or through a device function, a missing feature.
+
+        :param kernel: kernel to examine, before its compilation.
+        :raises CompilationError: if it uses one; the message gives them all.
+        """
 
 
 @dataclass(frozen=True)
@@ -34,15 +38,18 @@ class PackageLimitations(Limitations):
     :param library: name of the package, for the messages.
     :param features: name revealing the feature in a kernel → description.
     :param advice: what to do instead.
+    :param dynamic_shared: description of dynamic shared memory, if the package does not provide
+        it.
     """
 
     library: str = ""
     features: Mapping[str, str] = field(default_factory=dict)
     advice: str = ""
-    #: description of dynamic shared memory, if the package does not provide it
     dynamic_shared: str = ""
 
     def check(self, kernel: KernelSpec) -> None:
+        """Look for the names of the features, then for dynamic shared memory, which has no name of
+        its own."""
         used = names_with_callees(kernel.py_func)
         missing = [text for name, text in self.features.items() if name in used]
         if self.dynamic_shared and uses_dynamic_shared(kernel.py_func):
@@ -72,11 +79,13 @@ HIP_LIMITATIONS = PackageLimitations(
 
 def uses_dynamic_shared(function: Callable[..., Any], seen: Optional[Set[int]] = None,
                         sources: SourceReader = ParsedSource) -> bool:
-    """True if ``function``, or a device function it calls, declares dynamic shared
-    memory (``shared.array(0, dtype)``). A function without source code counts as not.
+    """Look for dynamic shared memory (``shared.array(0, dtype)``) in a function and in the device
+    functions it calls.
 
+    :param function: function to examine.
     :param seen: the functions already examined (by their ``id``).
     :param sources: reading of the source of a function.
+    :return: true if one of them declares it; those without source code count as not.
     """
     seen = set() if seen is None else seen
     if id(function) in seen:
@@ -87,7 +96,12 @@ def uses_dynamic_shared(function: Callable[..., Any], seen: Optional[Set[int]] =
 
 
 def _declares_dynamic_shared(function: Callable[..., Any], sources: SourceReader) -> bool:
-    """The source of ``function`` itself declares dynamic shared memory."""
+    """Look for dynamic shared memory in the source of a function, without those it calls.
+
+    :param function: function to examine.
+    :param sources: reading of the source of a function.
+    :return: true if it declares it, false without source code.
+    """
     try:
         source = sources(function)
     except UnigpuError:
@@ -96,14 +110,23 @@ def _declares_dynamic_shared(function: Callable[..., Any], sources: SourceReader
 
 
 def _device_callees(function: Callable[..., Any]) -> Iterator[Any]:
-    """The device functions that ``function`` refers to."""
+    """Find the device functions that a function refers to.
+
+    :param function: function to examine.
+    :return: the device functions, as objects of unigpu.
+    """
     names = code_names(function) | set(function.__code__.co_freevars)
     callees = (referenced(function, name) for name in names)
     return (callee for callee in callees if getattr(callee, "__unigpu_device__", False))
 
 
 def _is_dynamic_shared(node: ast.AST, source: FunctionSource) -> bool:
-    """``node`` is ``shared.array(0, ...)`` (or ``gpu.shared.array(shape=0, ...)``)."""
+    """Recognize ``shared.array(0, ...)`` (or ``gpu.shared.array(shape=0, ...)``).
+
+    :param node: node of the source.
+    :param source: source that contains the node.
+    :return: true for such a call.
+    """
     if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
             and node.func.attr == "array" and _value(node.func.value, source) is lang.shared):
         return False
@@ -113,7 +136,12 @@ def _is_dynamic_shared(node: ast.AST, source: FunctionSource) -> bool:
 
 
 def _value(node: ast.AST, source: FunctionSource) -> Any:
-    """Value of a global name or of an attribute of one (``gpu.shared``), else ``None``."""
+    """Find the value of a global name or of an attribute of one (``gpu.shared``).
+
+    :param node: node of the source.
+    :param source: source that contains the node.
+    :return: the value, ``None`` for anything else.
+    """
     if isinstance(node, ast.Name):
         value = source.lookup(node.id)
         return None if source.is_missing(value) else value

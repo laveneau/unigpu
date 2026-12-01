@@ -29,23 +29,46 @@ class KernelRebinder(ABC):
 
     @abstractmethod
     def kernel(self, kernel: KernelSpec) -> Any:
-        """numba dispatcher of the kernel."""
+        """Hand a kernel to numba.
+
+        :param kernel: kernel to prepare.
+        :return: its numba dispatcher, new at each call.
+        """
 
     @abstractmethod
     def device_function(self, function: Any) -> Any:
-        """numba device function (compiled once per function)."""
+        """Hand a device function to numba, once per function.
+
+        :param function: device function of unigpu.
+        :return: the numba device function.
+        :raises UnigpuError: if device functions call one another recursively.
+        """
 
     @abstractmethod
     def rebind(self, py_func: Callable[..., Any]) -> Callable[..., Any]:
-        """Copy of ``py_func`` whose globals in use point to numba."""
+        """Copy a function, and make the globals it uses point to numba.
+
+        :param py_func: function written for unigpu, left as it is.
+        :return: the copy.
+        :raises UnigpuError: if it must be rewritten and its source is unavailable.
+        """
 
     @abstractmethod
     def replacement(self, value: Any) -> Any:
-        """numba equivalent of an object referenced by a kernel."""
+        """Find what replaces an object in a kernel.
+
+        :param value: object that the kernel refers to.
+        :return: its numba equivalent, ``value`` itself if it has none.
+        """
 
 
 def rebinder_for(module: Any) -> KernelRebinder:
-    """Rebinder to ``module``: ``numba.cuda``, ``numba.hip`` or numba's simulator."""
+    """Assemble the rebinder to a numba module.
+
+    :param module: ``numba.cuda``, ``numba.hip`` (which are given their missing types) or numba's
+        simulator.
+    :return: the rebinder.
+    """
     if is_cuda_simulator(module):
         return NumbaRebinder(module, ObjectEquivalents(simulator_objects()))
     add_missing_types(module)
@@ -62,6 +85,7 @@ class NumbaRebinder(KernelRebinder):
 
     def __init__(self, module: Any, equivalents: NumbaEquivalents,
                  sources: SourceReader = ParsedSource):
+        """Start without any device function."""
         self._module = module
         self._equivalents = equivalents
         self._sources = sources
@@ -69,10 +93,13 @@ class NumbaRebinder(KernelRebinder):
         self._in_progress: Set[int] = set()
 
     def kernel(self, kernel: KernelSpec) -> Any:
+        """Compile with ``jit`` of the numba module; only the options changed by the user are given.
+        """
         decorator = self._module.jit(*_signatures(kernel), **kernel.options.changed())
         return decorator(self.rebind(kernel.py_func))
 
     def device_function(self, function: Any) -> Any:
+        """Remember the functions being compiled, to recognize a recursion."""
         if id(function) in self._in_progress:
             raise UnigpuError(f"recursion between device functions ({function.py_func.__name__})")
         self._in_progress.add(id(function))
@@ -83,17 +110,29 @@ class NumbaRebinder(KernelRebinder):
             self._in_progress.discard(id(function))
 
     def _compile_device_function(self, function: Any) -> Any:
+        """Compile a device function with ``jit`` of the numba module.
+
+        :param function: device function of unigpu.
+        :return: the numba device function.
+        """
         decorator = self._module.jit(*_signatures(function), device=True,
                                      **function.options.changed())
         return decorator(self.rebind(function.py_func))
 
     def rebind(self, py_func: Callable[..., Any]) -> Callable[..., Any]:
+        """Replace the values of the globals, or rewrite the source if this is not enough for numba.
+        """
         namespaces = self._equivalents.namespaces_on_their_own(py_func)
         rebound = (self._rewrite(py_func, namespaces) if namespaces
                    else self._with_replaced_globals(py_func))
         return _with_metadata(rebound, py_func)
 
     def _with_replaced_globals(self, py_func: Callable[..., Any]) -> Callable[..., Any]:
+        """Copy a function with the same bytecode, but with other globals and another closure.
+
+        :param py_func: function written for unigpu.
+        :return: the copy, which refers to numba.
+        """
         environment = dict(py_func.__globals__)
         for name in code_names(py_func) & environment.keys():
             environment[name] = self.replacement(environment[name])
@@ -106,10 +145,14 @@ class NumbaRebinder(KernelRebinder):
 
     def _rewrite(self, py_func: Callable[..., Any], namespaces: Dict[str, str]
                  ) -> Callable[..., Any]:
-        """Version of ``py_func`` where ``shared.array`` becomes ``cuda.shared.array``...
+        """Write ``cuda.shared.array`` instead of ``shared.array``...
 
-        numba only types these primitives as attributes of its module: on
-        their own, it refuses them (``Untyped global name 'shared'``).
+        numba only types these primitives as attributes of its module: on their own, it refuses
+        them (``Untyped global name 'shared'``).
+
+        :param py_func: function written for unigpu.
+        :param namespaces: names to rewrite (``{name: primitive}``).
+        :return: function made from the rewritten source, which refers to numba.
         """
         source = self._source(py_func, namespaces)
         namespace = dict(source.environment)
@@ -122,6 +165,13 @@ class NumbaRebinder(KernelRebinder):
 
     def _source(self, py_func: Callable[..., Any], namespaces: Dict[str, str]
                 ) -> FunctionSource:
+        """Read the source of a function that must be rewritten.
+
+        :param py_func: function written for unigpu.
+        :param namespaces: names to rewrite, for the message of the error.
+        :return: its source.
+        :raises UnigpuError: if it is unavailable; the message says how to avoid the rewriting.
+        """
         try:
             return self._sources(py_func)
         except UnigpuError as error:
@@ -132,6 +182,7 @@ class NumbaRebinder(KernelRebinder):
             ) from None
 
     def replacement(self, value: Any) -> Any:
+        """Replace the modules of unigpu and its device functions, then ask the equivalents."""
         if isinstance(value, types.ModuleType) and value.__name__ in _UNIGPU_MODULES:
             return self._module
         if getattr(value, "__unigpu_device__", False):
@@ -140,7 +191,11 @@ class NumbaRebinder(KernelRebinder):
 
 
 def _signatures(function: Any) -> List[Any]:
-    """Signatures given to ``numba.jit``: one, or the list of several."""
+    """Prepare the signatures for ``numba.jit``.
+
+    :param function: kernel or device function of unigpu.
+    :return: arguments of ``jit``: a list with several signatures counts as one argument.
+    """
     raw = list(function.raw_signatures)
     return [raw] if len(raw) > 1 else raw
 
@@ -152,9 +207,15 @@ class NamespaceRewriter(ast.NodeTransformer, TreeRewriter):
     """
 
     def __init__(self, names: Dict[str, str]):
+        """Keep the names to rewrite."""
         self._names = names
 
     def visit_Name(self, node: ast.Name) -> ast.AST:
+        """Replace a name by the attribute of the numba module, where its value is read.
+
+        :param node: the name.
+        :return: the attribute, or the same node if the name is not to be rewritten.
+        """
         primitive = self._names.get(node.id)
         if primitive is None or not isinstance(node.ctx, ast.Load):
             return node
@@ -164,6 +225,12 @@ class NamespaceRewriter(ast.NodeTransformer, TreeRewriter):
 
 def _with_metadata(rebound: Callable[..., Any], py_func: Callable[..., Any]
                    ) -> Callable[..., Any]:
+    """Name a copy like its original, for the messages of numba.
+
+    :param rebound: copy, modified by this function.
+    :param py_func: original function.
+    :return: the copy.
+    """
     rebound.__qualname__ = py_func.__qualname__
     rebound.__module__ = py_func.__module__
     rebound.__doc__ = py_func.__doc__

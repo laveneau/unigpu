@@ -24,11 +24,22 @@ DEFAULT_SHARED_MEMORY = 48 * 1024
 
 
 def _text(value: Any) -> str:
+    """Read a text that some bindings give as bytes.
+
+    :param value: the text, as ``str`` or ``bytes``.
+    :return: the same text, as ``str``.
+    """
     return value.decode() if isinstance(value, bytes) else str(value)
 
 
 def device_info(module: Any, raw: Any, vendor: str) -> DeviceInfo:
-    """Characteristics of a numba device (missing attributes → default values)."""
+    """Read the characteristics of a device; default values replace those that are missing.
+
+    :param module: the numba module.
+    :param raw: device given by numba.
+    :param vendor: vendor of the device.
+    :return: its characteristics.
+    """
     read = functools.partial(_attribute, raw)
     return DeviceSpecs(
         name=_text(read("name", f"GPU {read('id', 0)}")), vendor=vendor,
@@ -41,7 +52,13 @@ def device_info(module: Any, raw: Any, vendor: str) -> DeviceInfo:
 
 
 def _attribute(raw: Any, name: str, default: Any) -> Any:
-    """Attribute ``name`` of the device, ``default`` if the binding cannot give it."""
+    """Read an attribute of a device.
+
+    :param raw: device given by numba.
+    :param name: name of the attribute.
+    :param default: value used instead of a missing one.
+    :return: the value, ``default`` if the binding cannot give it.
+    """
     try:
         return getattr(raw, name)
     except Exception:  # unknown to the binding (AttributeError) or refused by the driver
@@ -49,17 +66,32 @@ def _attribute(raw: Any, name: str, default: Any) -> Any:
 
 
 def _block_dims(read: Callable[[str, Any], Any]) -> Extent3:
+    """Read the maximum dimensions of a block.
+
+    :param read: gives the value of an attribute of the device, or the default one.
+    :return: maximum number of threads along each axis.
+    """
     return Extent3(*(int(read(f"MAX_BLOCK_DIM_{axis}", default))
                      for axis, default in zip("XYZ", DEFAULT_BLOCK_DIMS)))
 
 
 def _compute_capability(read: Callable[[str, Any], Any]) -> Optional[Tuple[int, int]]:
+    """Read the compute capability.
+
+    :param read: gives the value of an attribute of the device, or the default one.
+    :return: major and minor numbers, ``None`` if the device has none.
+    """
     capability = read("compute_capability", None)
     return (int(capability[0]), int(capability[1])) if capability else None
 
 
 def _total_memory(module: Any, raw: Any) -> int:
-    """Total memory of the GPU (0 if the driver does not give it)."""
+    """Read the total memory of a GPU, from the device or otherwise from its context.
+
+    :param module: the numba module.
+    :param raw: device given by numba.
+    :return: size in bytes, 0 if the driver does not give it.
+    """
     try:
         if hasattr(raw, "get_memory_info"):
             return int(raw.get_memory_info()[1])
@@ -70,13 +102,20 @@ def _total_memory(module: Any, raw: Any) -> int:
 
 
 class NumbaDevice(Device["NumbaPlatform"]):
-    """GPU driven by numba."""
+    """GPU driven by numba.
+
+    :param platform_: platform of the GPU.
+    :param index: rank of the GPU on its platform.
+    :param raw: device given by numba.
+    """
 
     def __init__(self, platform_: NumbaPlatform, index: int, raw: Any):
+        """Read the characteristics of the GPU."""
         super().__init__(platform_, index, device_info(platform_.module, raw, platform_.vendor))
         self.raw = raw
 
     def create_driver(self) -> NumbaDriver:
+        """Create a driver with the limitations of the platform."""
         return NumbaDriver(self, self.platform.module, self.platform.limitations)
 
 
@@ -127,6 +166,7 @@ class NumbaPlatform(Platform):
     limitations: Limitations
 
     def __init__(self, package: NumbaPackage, module: Any):
+        """Choose the limitations, those of the package or of numba's simulator."""
         super().__init__(package.backend, 0, (package.platform_name, package.vendor,
                                               _runtime_version(module)))
         self.module = module
@@ -134,10 +174,17 @@ class NumbaPlatform(Platform):
                             else package.limitations)
 
     def _discover_devices(self) -> List[NumbaDevice]:
+        """Ask numba for the devices."""
         return [NumbaDevice(self, i, d) for i, d in enumerate(self.module.list_devices())]
 
 
 def _runtime_version(module: Any) -> str:
+    """Read the version of the CUDA or HIP runtime.
+
+    :param module: the numba module.
+    :return: for example ``"12.4"``, ``"simulator"`` for numba's simulator, or ``"?"`` if the
+        version cannot be read.
+    """
     try:
         return ".".join(str(v) for v in module.runtime.get_version())
     except Exception:
@@ -152,12 +199,15 @@ class NumbaProvider(PlatformProvider):
     """
 
     def __init__(self, package: NumbaPackage, loader: Callable[[], Any]):
+        """Keep the loader, called at the discovery."""
         super().__init__()
         self.backend, self.label = package.backend, package.label
         self._package = package
         self._loader = loader
 
     def _discover_platforms(self) -> List[NumbaPlatform]:
+        """Import the numba package, which gives one platform; numba's simulator is completed first.
+        """
         module = self._loader()
         if not module.is_available():
             raise BackendUnavailableError("no GPU detected by the driver")
@@ -167,10 +217,18 @@ class NumbaProvider(PlatformProvider):
 
 
 def cuda_provider(loader: Callable[[], Any] = import_numba_cuda) -> NumbaProvider:
-    """Provider of the NVIDIA CUDA platform."""
+    """Create the provider of the NVIDIA CUDA platform.
+
+    :param loader: function importing ``numba.cuda``.
+    :return: the provider, which imports nothing yet.
+    """
     return NumbaProvider(CUDA_PACKAGE, loader)
 
 
 def hip_provider(loader: Callable[[], Any] = import_numba_hip) -> NumbaProvider:
-    """Provider of the AMD ROCm (HIP) platform."""
+    """Create the provider of the AMD ROCm (HIP) platform.
+
+    :param loader: function importing ``numba.hip``.
+    :return: the provider, which imports nothing yet.
+    """
     return NumbaProvider(HIP_PACKAGE, loader)

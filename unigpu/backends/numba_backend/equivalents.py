@@ -20,13 +20,20 @@ class NumbaEquivalents(ABC):
 
     @abstractmethod
     def of(self, value: Any) -> Any:
-        """numba equivalent of a primitive or a type of unigpu (``value`` itself otherwise)."""
+        """Replace a primitive or a type of unigpu.
+
+        :param value: any object used by a kernel.
+        :return: its numba equivalent, ``value`` itself if it has none.
+        """
 
     @abstractmethod
     def namespaces_on_their_own(self, py_func: Callable[..., Any]) -> Dict[str, str]:
-        """Names read by ``py_func`` that designate ``threadIdx``, ``shared``,
-        ``syncthreads``... imported on their own (``from unigpu import shared``), which
-        numba only types as attributes of its module: ``{name: primitive}``."""
+        """Find the names that numba only types as attributes of its module, such as ``threadIdx``,
+        ``shared`` or ``syncthreads`` imported on their own (``from unigpu import shared``).
+
+        :param py_func: function whose names are examined.
+        :return: ``{name: primitive}``, for the names that ``py_func`` reads.
+        """
 
 
 class ObjectEquivalents(NumbaEquivalents):
@@ -39,12 +46,15 @@ class ObjectEquivalents(NumbaEquivalents):
     """
 
     def __init__(self, objects: Dict[int, Any]):
+        """Keep the equivalents."""
         self._objects = objects
 
     def of(self, value: Any) -> Any:
+        """Look for the identity of the object: it may have no hash, or be equal to another one."""
         return self._objects.get(id(value), value)
 
     def namespaces_on_their_own(self, py_func: Callable[..., Any]) -> Dict[str, str]:
+        """Nothing to rewrite for this module."""
         return {}
 
 
@@ -55,6 +65,8 @@ class ModuleEquivalents(ObjectEquivalents):
     """
 
     def __init__(self, module: Any):
+        """Associate each primitive with the attribute of the same name, and note those that only
+        work as attributes."""
         super().__init__({id(getattr(lang, name)): getattr(module, name)
                           for name in lang.PRIMITIVE_NAMES if hasattr(module, name)})
         # numba types its stubs (classes: cuda.syncthreads, hip.shared...) as
@@ -65,6 +77,7 @@ class ModuleEquivalents(ObjectEquivalents):
             or isinstance(getattr(module, name, None), type)}
 
     def namespaces_on_their_own(self, py_func: Callable[..., Any]) -> Dict[str, str]:
+        """Recognize the objects of unigpu themselves, even renamed (``shared as sh``)."""
         found = {}
         for name in loaded_names(py_func):
             value = referenced(py_func, name)
