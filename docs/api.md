@@ -32,13 +32,17 @@ Members: `gridDim.kind`, `gridDim.x`, `gridDim.y`, `gridDim.z`
 
 Global index of the thread: ``blockIdx * blockDim + threadIdx``.
 
-``grid(1)`` returns an integer; ``grid(2)`` and ``grid(3)`` a tuple ``(x, y[, z])``.
+* `ndim`: number of axes, from 1 to 3.
+* Returns: an integer for ``grid(1)``; a tuple ``(x, y[, z])`` for ``grid(2)`` and ``grid(3)``.
 
 ### `gridsize(ndim)`
 
 Total number of threads of the grid per axis: ``gridDim * blockDim``.
 
 Used by "grid-stride" loops: ``for i in range(grid(1), n, gridsize(1))``.
+
+* `ndim`: number of axes, from 1 to 3.
+* Returns: an integer for ``gridsize(1)``, otherwise a tuple ``(x, y[, z])``.
 
 ### `syncthreads()`
 
@@ -49,17 +53,25 @@ reached by *every* thread of the block (never in a divergent branch).
 
 ### `syncthreads_count(predicate)`
 
-Barrier that returns the number of threads of the block whose predicate is non-zero.
+Barrier that counts the threads of the block whose predicate is non-zero.
 
-As in numba-cuda, ``predicate`` is an integer: ``syncthreads_count(int(x > 0))``.
+* `predicate`: an integer, as in numba-cuda: ``syncthreads_count(int(x > 0))``.
+* Returns: the number of these threads, the same for the whole block.
 
 ### `syncthreads_and(predicate)`
 
-Barrier that returns 1 if the (integer) predicate is non-zero for every thread.
+Barrier that tells whether the predicate is non-zero for **every** thread of the block.
+
+* `predicate`: an integer, as in numba-cuda.
+* Returns: 1 if it is, otherwise 0: the same value for the whole block.
 
 ### `syncthreads_or(predicate)`
 
-Barrier that returns 1 if the (integer) predicate is non-zero for at least one thread.
+Barrier that tells whether the predicate is non-zero for **at least one** thread of the
+block.
+
+* `predicate`: an integer, as in numba-cuda.
+* Returns: 1 if it is, otherwise 0: the same value for the whole block.
 
 ### `syncwarp()`
 
@@ -137,6 +149,7 @@ Used like ``numba.cuda.jit`` ::
 * `func_or_sig`: the function, or a (list of) type signature(s).
 * `device`: ``True`` for a device function.
 * `options`: compilation options (``fastmath``, ``debug``, ``lineinfo``...).
+* Returns: the kernel or the device function, or a decorator that makes it if ``func_or_sig`` is not a function.
 * Raises `TypeError`: for an unknown option.
 
 ### `Kernel`
@@ -150,9 +163,23 @@ Launched with a configuration, exactly as with numba-cuda ::
     kernel[griddim, blockdim, stream, sharedmem](args)
     kernel.forall(ntasks)(args)
 
-* `configure(griddim, blockdim, stream=0, sharedmem=0)` — Configured kernel, ready to be called.
-* `forall(ntasks, tpb=0, stream=0, sharedmem=0)` — 1D configuration covering ``ntasks`` tasks.
-* `inspect_code(*args, device=None)` — Code generated for these arguments on the current device (or ``device``).
+* `configure(griddim, blockdim, stream=0, sharedmem=0)` — Configure the kernel, like ``kernel[griddim, blockdim, stream, sharedmem]``.
+    * `griddim`: number of blocks, an integer or a tuple of 1 to 3 integers.
+    * `blockdim`: number of threads per block, an integer or a tuple of 1 to 3 integers.
+    * `stream`: stream of the launch (0: default stream).
+    * `sharedmem`: bytes of dynamic shared memory per block.
+    * Returns: the kernel, ready to be called with its arguments.
+    * Raises `LaunchError`: if a size is invalid.
+* `forall(ntasks, tpb=0, stream=0, sharedmem=0)` — Configure a 1D launch covering a number of tasks.
+    * `ntasks`: number of tasks, one per thread.
+    * `tpb`: threads per block (0: automatic choice).
+    * `stream`: stream of the launch (0: default stream).
+    * `sharedmem`: bytes of dynamic shared memory per block.
+    * Returns: the launch, ready to be called with the arguments of the kernel.
+* `inspect_code(*args, device=None)` — Generate the code of the kernel without launching it.
+    * `args`: arguments that decide the types.
+    * `device`: device, or a value that designates it as in ``select_device()`` (the current device by default).
+    * Returns: the generated code.
 
 ### `ConfiguredKernel`
 
@@ -168,12 +195,19 @@ Called from Python, it simply runs on the CPU (handy to test it).
 
 ### `translate(kernel, *args, target='opencl')`
 
-OpenCL C or Metal code of a kernel, **without any device**.
+Translate a kernel to OpenCL C or Metal, **without any device**.
 
-The arguments only serve to determine the types (NumPy arrays or
-scalars); without arguments, the first declared signature is used ::
+The arguments only serve to determine the types (NumPy arrays or scalars); without arguments,
+the first declared signature is used ::
 
     print(unigpu.translate(addition, a, b, c, target="metal"))
+
+* `kernel`: kernel made by ``@jit``.
+* `args`: example arguments.
+* `target`: ``"opencl"`` or ``"metal"``.
+* Returns: the generated code.
+* Raises `ValueError`: for another target.
+* Raises `UnigpuError`: without example arguments nor declared signature.
 
 ## Memory
 
@@ -181,8 +215,11 @@ scalars); without arguments, the first declared signature is used ::
 
 Copy a NumPy array to device memory (``cudaMemcpy`` host → GPU).
 
+* `obj`: NumPy array, or anything that NumPy converts to an array.
+* `stream`: stream on which to copy (0: default stream).
 * `copy`: if false, only allocate an array of the same shape and type.
 * `to`: existing device array to copy into.
+* Returns: the new device array, or ``to``.
 
 ### `device_array(shape, dtype=np.float64, strides=None, order='C', stream=0)`
 
@@ -191,9 +228,21 @@ Allocate an uninitialized array on the device (``cudaMalloc``).
 As in numba, the default type is ``float64``; only C order is
 supported.
 
+* `shape`: an integer or a tuple of integers.
+* `dtype`: any NumPy type.
+* `strides`: must stay ``None``.
+* `order`: must stay ``"C"``.
+* `stream`: accepted for compatibility with numba and ignored.
+* Returns: the new device array.
+* Raises `UnigpuError`: for another order, or if ``strides`` is given.
+
 ### `device_array_like(ary, stream=0)`
 
-Allocate an array with the same shape and type as ``ary``.
+Allocate an uninitialized array with the same shape and type as another one.
+
+* `ary`: array, on the host or on the device.
+* `stream`: accepted for compatibility with numba and ignored.
+* Returns: the new device array.
 
 ### `DeviceArray`
 
@@ -239,13 +288,20 @@ Wait until every command of the current device has completed.
 
 Create a new stream (command queue) on the current device.
 
+* Returns: the new stream, to use with the arrays of this device only.
+
 ### `default_stream()`
 
-Default stream of the current device.
+Give the default stream of the current device.
+
+* Returns: the stream that ``0`` designates.
 
 ### `event(timing=True)`
 
 Create an event (to synchronize or to time).
+
+* `timing`: is the event used to measure durations?
+* Returns: the new event, to record with ``record()``.
 
 ### `event_elapsed_time(start, end)`
 
@@ -288,23 +344,31 @@ Marker in a stream.
 
 ### `get_platforms()`
 
-Platforms available on this machine (``clGetPlatformIDs``).
+List the platforms available on this machine (``clGetPlatformIDs``).
+
+* Returns: platforms, grouped by backend.
 
 ### `list_devices(device_type=DeviceType.ALL)`
 
-Available devices, across all platforms.
+List the available devices, across all platforms.
+
+* `device_type`: types to keep.
+* Returns: devices of these types, in the order of the platforms.
 
 ### `select_device(spec)`
 
 Choose the current device.
 
-``spec``: a :class:`Device`, its rank in :func:`list_devices`, a
-
-* :class:`DeviceType`, or a string ``"opencl"``, ``"cuda:1"``, ``"opencl:0:1"``, ``"sim"``...
+* `spec`: a ``Device``, its rank in ``list_devices()``, a ``DeviceType``, or a string ``"opencl"``, ``"cuda:1"``, ``"opencl:0:1"``, ``"sim"``...
+* Returns: the chosen device.
+* Raises `DeviceNotFoundError`: if no device matches.
 
 ### `get_current_device()`
 
-Current device (chosen automatically on first use).
+Give the current device (chosen automatically on first use).
+
+* Returns: the device that the kernels and the new arrays use.
+* Raises `DeviceNotFoundError`: if no device is available.
 
 ### `gpus`
 
@@ -317,15 +381,22 @@ Members: `gpus.count`, `gpus.current`, `gpus.index`
 
 ### `device_scope(device)`
 
-``with device_scope(device):`` makes ``device`` current inside the block.
+Make a device current inside a ``with device_scope(device):`` block.
+
+* `device`: device of the block.
+* Returns: context manager that gives the device.
 
 ### `detect()`
 
-Print the detected platforms and devices; true if there is at least one.
+Print the detected platforms and devices.
+
+* Returns: true if there is at least one device.
 
 ### `is_available()`
 
-True if a real device (other than the simulator) is available.
+Tell whether a real device (other than the simulator) is available.
+
+* Returns: true if there is at least one.
 
 ### `close()`
 

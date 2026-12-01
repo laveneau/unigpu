@@ -39,15 +39,25 @@ class KernelRuntime(ABC):
 
     @abstractmethod
     def geometry(self, kind: Geometry) -> Dim3:
-        """Value of ``threadIdx``, ``blockIdx``, ``blockDim`` or ``gridDim``."""
+        """Give the position of the thread, or the size of the blocks or of the grid.
+
+        :param kind: which one.
+        :return: value of ``threadIdx``, ``blockIdx``, ``blockDim`` or ``gridDim``.
+        """
 
     @abstractmethod
     def warpsize(self) -> int:
-        """Number of threads of a warp."""
+        """Give the size of the warps.
+
+        :return: number of threads of a warp.
+        """
 
     @abstractmethod
     def laneid(self) -> int:
-        """Index of the thread within its warp (0 ... ``warpsize() - 1``)."""
+        """Give the position of the thread within its warp.
+
+        :return: index from 0 to ``warpsize() - 1``.
+        """
 
     @abstractmethod
     def syncthreads(self) -> None:
@@ -59,31 +69,57 @@ class KernelRuntime(ABC):
 
     @abstractmethod
     def syncthreads_count(self, predicate: bool) -> int:
-        """Barrier returning the number of threads of the block for which ``predicate`` is true."""
+        """Barrier between the threads of the block, which counts some of them.
+
+        :param predicate: is this thread counted?
+        :return: number of threads of the block for which ``predicate`` is true.
+        """
 
     @abstractmethod
     def shared_array(self, shape: Tuple[int, ...], dtype: np.dtype, site: Any) -> np.ndarray:
-        """Array in shared memory, common to the block, identified by its call site."""
+        """Give an array of the shared memory, common to the threads of the block.
+
+        :param shape: dimensions of the array.
+        :param dtype: type of its elements.
+        :param site: identity of the call in the kernel: another call gives another array.
+        :return: the same array for every thread of the block.
+        """
 
     @abstractmethod
     def dynamic_shared_array(self, dtype: np.dtype) -> np.ndarray:
-        """Typed view of the dynamic shared memory (size set at launch)."""
+        """Give a typed view of the dynamic shared memory, whose size is set at launch.
+
+        :param dtype: type of the elements.
+        :return: one-dimensional array covering the whole memory.
+        """
 
     @abstractmethod
     def local_array(self, shape: Tuple[int, ...], dtype: np.dtype) -> np.ndarray:
-        """Array private to the thread."""
+        """Give an array private to the thread.
+
+        :param shape: dimensions of the array.
+        :param dtype: type of its elements.
+        :return: a new array.
+        """
 
     @abstractmethod
     def atomic_update(self, ary: np.ndarray, index: Any, update: AtomicUpdate) -> Any:
-        """Apply ``update`` to ``ary[index]`` atomically; return the old value."""
+        """Replace an element without any other atomic operation in between.
+
+        :param ary: array to update.
+        :param index: position of the element.
+        :param update: computes the new value from the old one.
+        :return: the old value.
+        """
 
 
 _state = threading.local()
 
 
 def current_runtime() -> KernelRuntime:
-    """Runtime of the current thread.
+    """Find the runtime of the current Python thread.
 
+    :return: the one that :func:`activated` installed.
     :raises KernelContextError: if called outside a kernel.
     """
     runtime = getattr(_state, "runtime", None)
@@ -96,7 +132,11 @@ def current_runtime() -> KernelRuntime:
 
 @contextmanager
 def activated(runtime: KernelRuntime) -> Iterator[KernelRuntime]:
-    """Install ``runtime`` for the current thread for the duration of the ``with`` block."""
+    """Install a runtime for the current Python thread, for the duration of a ``with`` block.
+
+    :param runtime: runtime to install; the previous one comes back at the end.
+    :return: context manager that gives the runtime.
+    """
     previous = getattr(_state, "runtime", None)
     _state.runtime = runtime
     try:
