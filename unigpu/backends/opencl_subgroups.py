@@ -1,8 +1,8 @@
 """Subgroups of an OpenCL device: they are its warps.
 
-The version of OpenCL is not enough: POCL announces OpenCL 3.0 without subgroups, and
-Intel gives some in OpenCL 1.2. ``opencl_c_version`` is not used: OpenCL 3.0 devices may
-give an older version there.
+The version of OpenCL is not enough: POCL 3.0 announces OpenCL 3.0 without subgroups
+(POCL 6.0 has some), and Intel gives some in OpenCL 1.2. ``opencl_c_version`` is not
+used: OpenCL 3.0 devices may give an older version there.
 """
 
 from __future__ import annotations

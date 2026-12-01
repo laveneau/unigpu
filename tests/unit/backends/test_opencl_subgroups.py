@@ -67,7 +67,7 @@ def test_the_subgroups_of_intel_need_no_other_version(subgroups, version):
 
 @pytest.mark.parametrize("version, extensions", [
     ("OpenCL 1.2 ", ""),                                # Apple
-    ("OpenCL 3.0 PoCL", "cl_khr_fp64"),                 # POCL of the tests
+    ("OpenCL 3.0 PoCL", "cl_khr_fp64"),                 # POCL 3.0 (pip)
     ("OpenCL 1.2 ", "cl_khr_subgroups"),                # an extension of OpenCL C 2.0
     ("OpenCL 2.0 ", "cl_intel_subgroups_short"),        # another extension
 ])
