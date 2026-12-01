@@ -25,7 +25,11 @@ from unigpu.benchmark import Case
 
 
 def _example(name):
-    """Module of an example; its name starts with a digit, hence ``importlib``."""
+    """Import an example; its name starts with a digit, hence ``importlib``.
+
+    :param name: name of its file, without ``.py``.
+    :return: its module.
+    """
     return importlib.import_module(name)
 
 
@@ -49,28 +53,61 @@ THREADS = 256
 
 
 def random_array(*shape):
-    """Pseudo-random ``float32`` array, always the same for a given shape."""
+    """Create a pseudo-random array, always the same for a given shape.
+
+    :param shape: its dimensions.
+    :return: ``float32`` values between 0 and 1.
+    """
     return np.random.RandomState(0).random_sample(shape).astype(np.float32)
 
 
 def blocks(n, threads=THREADS):
-    """Number of blocks needed to cover ``n`` elements."""
+    """Compute the number of blocks needed to cover some elements.
+
+    :param n: number of elements.
+    :param threads: number of threads per block.
+    :return: ``n / threads``, rounded up.
+    """
     return (n + threads - 1) // threads
 
 
 def square(n):
-    """How the size of a matrix, an image or a grid is written: ``512×512``."""
+    """Write the size of a matrix, an image or a grid.
+
+    :param n: number of rows, and of columns.
+    :return: for example ``512×512``.
+    """
     return f"{n}×{n}"
 
 
 def vector_case(name, *, arrays, launch, reference, bytes_per_element, **options):
-    """Benchmark on vectors of ``n`` elements (``bytes_per_element`` read and written)."""
+    """Create a benchmark on vectors.
+
+    :param name: displayed name.
+    :param arrays: ``arrays(n)``: arrays for vectors of ``n`` elements.
+    :param launch: ``launch(*arrays)``: launch of the kernel.
+    :param reference: ``reference(*arrays)``: same computation with NumPy.
+    :param bytes_per_element: bytes read and written by the kernel for each element.
+    :param options: other parameters of ``Case``.
+    :return: the benchmark.
+    """
     return Case(name, arrays, launch, reference, VECTORS, VECTORS_SIMULATOR,
                 bytes_moved=lambda n: bytes_per_element * n, **options)
 
 
 def square_case(name, *, arrays, launch, reference, sizes, simulator_sizes, what, **options):
-    """Benchmark on ``n×n`` arrays (matrices, images, grids)."""
+    """Create a benchmark on ``n×n`` arrays (matrices, images, grids).
+
+    :param name: displayed name.
+    :param arrays: ``arrays(n)``: arrays for the size ``n``.
+    :param launch: ``launch(*arrays)``: launch of the kernel.
+    :param reference: ``reference(*arrays)``: same computation with NumPy.
+    :param sizes: values of ``n`` on a real device.
+    :param simulator_sizes: values of ``n`` on the simulator.
+    :param what: what the arrays are, to name the sizes.
+    :param options: other parameters of ``Case``.
+    :return: the benchmark.
+    """
     return Case(name, arrays, launch, reference, sizes, simulator_sizes,
                 size_label=square, size_name=f"n ({what} n×n)", **options)
 
@@ -104,12 +141,23 @@ SAXPY_ONE_THREAD_PER_ELEMENT = vector_case(
 
 
 def _launch_matmul(kernel):
+    """Adapt a matrix multiplication to the parameters of ``Case``.
+
+    :param kernel: kernel of example 3.
+    :return: function that launches the kernel with enough blocks to cover the result.
+    """
     tpb = matmul.TPB
     return lambda A, B, C: kernel[(blocks(C.shape[1], tpb), blocks(C.shape[0], tpb)),
                                   (tpb, tpb)](A, B, C)
 
 
 def _matmul(name, kernel):
+    """Create the benchmark of a matrix multiplication.
+
+    :param name: displayed name.
+    :param kernel: kernel of example 3.
+    :return: the benchmark.
+    """
     return square_case(
         name, arrays=lambda n: (random_array(n, n), random_array(n, n),
                                 np.zeros((n, n), np.float32)),
@@ -127,7 +175,11 @@ MATMUL_TILED = _matmul("Tiled matrix multiplication, shared memory (example 3)",
 
 
 def _partial_sums(n):
-    """One partial sum per block, 256 blocks at most (grid-stride loop beyond)."""
+    """Create one partial sum per block, 256 blocks at most (grid-stride loop beyond).
+
+    :param n: number of values to add.
+    :return: array of zeros, with at least one element.
+    """
     return np.zeros(max(1, min(256, n // reduction.BLOCK)), np.float32)
 
 
@@ -144,10 +196,21 @@ REDUCTION = vector_case(
 
 
 def _bins(n):
+    """Draw values at random, always the same for a given size.
+
+    :param n: number of values.
+    :return: ``int32`` values, from 0 to ``NUM_BINS - 1``.
+    """
     return np.random.RandomState(0).randint(0, histogram.NUM_BINS, n).astype(np.int32)
 
 
 def _histogram(name, kernel):
+    """Create the benchmark of a histogram.
+
+    :param name: displayed name.
+    :param kernel: kernel of example 5.
+    :return: the benchmark.
+    """
     return vector_case(
         name, arrays=lambda n: (_bins(n), np.zeros(histogram.NUM_BINS, np.int32)),
         launch=lambda d, h: kernel[min(256, blocks(d.size, 128)), 128](d, h),
@@ -167,12 +230,22 @@ STEPS = 20
 
 
 def _hot_square(n):
+    """Create a cold grid with a hot square in the middle.
+
+    :param n: number of rows, and of columns.
+    :return: temperatures, 0 or 100.
+    """
     u = np.zeros((n, n), np.float32)
     u[n // 4: 3 * n // 4, n // 4: 3 * n // 4] = 100.0
     return u
 
 
 def _time_steps(u, v):
+    """Launch ``STEPS`` time steps, which swap both arrays after each one.
+
+    :param u: initial temperatures; also receives the result, as ``STEPS`` is even.
+    :param v: array of the same shape, with the same temperatures.
+    """
     grid = (blocks(u.shape[1], 16), blocks(u.shape[0], 16))
     for _ in range(STEPS):
         heat.time_step[grid, (16, 16)](u, v, np.float32(0.2))
@@ -196,13 +269,21 @@ WINDOW = (np.float32(-2.0), np.float32(1.0), np.float32(-1.5), np.float32(1.5))
 
 
 def _mandelbrot_gpu(image):
+    """Launch the kernel of example 7 on ``WINDOW``, with blocks of 16×16 threads.
+
+    :param image: array that receives the numbers of iterations, on the device.
+    """
     height, width = image.shape
     mandelbrot.mandelbrot[(blocks(width, 16), blocks(height, 16)), (16, 16)](
         image, *WINDOW, np.int32(MAX_ITER))
 
 
 def mandelbrot_numpy(image):
-    """The same computation with NumPy: every point advances together, iteration by iteration."""
+    """Compute the same image with NumPy: every point advances together, iteration by iteration.
+
+    :param image: array of the same shape as the result (its values are not used).
+    :return: number of iterations of each pixel.
+    """
     height, width = image.shape
     xmin, xmax, ymin, ymax = WINDOW
     cr = xmin + np.arange(width, dtype=np.float32) * (xmax - xmin) / np.float32(width)
@@ -241,6 +322,12 @@ TRANSFERS = vector_case(
 
 
 def _smooth(a, output, positives):
+    """Launch the kernel of example 10, with 4 bytes of dynamic shared memory per thread.
+
+    :param a: values to smooth, on the device.
+    :param output: array that receives the smoothed values.
+    :param positives: array that receives one number per block.
+    """
     smoothing.smooth[positives.size, THREADS, 0, THREADS * 4](a, output, positives)
 
 
@@ -257,7 +344,10 @@ ALL = (ADDITION, SAXPY_GRID_STRIDE, SAXPY_ONE_THREAD_PER_ELEMENT, MATMUL_NAIVE, 
 
 
 def main():
-    """Measure every benchmark on the chosen device; 0 if every result is correct."""
+    """Measure every benchmark on the chosen device.
+
+    :return: exit status: 0 if every result is correct, 1 otherwise.
+    """
     choose_device()
     limit = 1 if "--quick" in sys.argv[1:] else None
     all_correct = True

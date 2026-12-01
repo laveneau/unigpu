@@ -13,6 +13,12 @@ import unigpu as gpu
 
 @gpu.jit
 def addition(a, b, c):
+    """Add two vectors, one element per thread.
+
+    :param a: first vector.
+    :param b: second vector, of the same size.
+    :param c: their sum.
+    """
     # Each thread computes ONE element of the result.
     i = gpu.grid(1)          # = blockIdx.x * blockDim.x + threadIdx.x
     if i < c.size:           # the grid can be larger than the array

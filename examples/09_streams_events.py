@@ -17,6 +17,11 @@ import unigpu as gpu
 
 @gpu.jit
 def scale(a, factor):
+    """Multiply an array by a factor, one element per thread.
+
+    :param a: array, replaced by the result.
+    :param factor: the factor.
+    """
     i = gpu.grid(1)
     if i < a.size:
         a[i] = a[i] * factor

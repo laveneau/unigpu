@@ -16,12 +16,25 @@ import unigpu as gpu
 
 @gpu.jit("void(float32, float32[:], float32[:])")   # numba-style signature
 def saxpy(alpha, x, y):
+    """Compute ``y = alpha * x + y``, with any number of threads: each one computes several
+    elements.
+
+    :param alpha: the factor.
+    :param x: first vector.
+    :param y: second vector, replaced by the result.
+    """
     for i in range(gpu.grid(1), x.size, gpu.gridsize(1)):
         y[i] = alpha * x[i] + y[i]
 
 
 @gpu.jit
 def saxpy_simple(alpha, x, y):
+    """Compute ``y = alpha * x + y``, with one thread per element.
+
+    :param alpha: the factor.
+    :param x: first vector.
+    :param y: second vector, replaced by the result.
+    """
     i = gpu.grid(1)
     if i < x.size:
         y[i] = alpha * x[i] + y[i]

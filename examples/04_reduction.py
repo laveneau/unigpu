@@ -18,6 +18,11 @@ BLOCK = 256
 
 @gpu.jit
 def block_sum(a, partial_sums):
+    """Add up the part of the array that belongs to each block, in shared memory.
+
+    :param a: values to add.
+    :param partial_sums: sum computed by each block.
+    """
     cache = gpu.shared.array(BLOCK, gpu.float32)
     tid = gpu.threadIdx.x
     acc = gpu.float32(0)

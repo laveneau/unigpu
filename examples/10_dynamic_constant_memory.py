@@ -19,6 +19,12 @@ WEIGHTS = np.array([1, 4, 6, 4, 1], dtype=np.float32) / 16   # smoothing filter
 
 @gpu.jit
 def smooth(a, output, positives):
+    """Smooth each block on its own, and count its large values.
+
+    :param a: values to smooth, one per thread.
+    :param output: smoothed values.
+    :param positives: number of smoothed values above 0.5 in each block.
+    """
     cache = gpu.shared.array(0, gpu.float32)       # size set at launch
     w = gpu.const.array_like(WEIGHTS)              # constant memory
     tid = gpu.threadIdx.x
@@ -37,10 +43,14 @@ def smooth(a, output, positives):
 
 
 def smooth_numpy(a, block):
-    """The same smoothing with NumPy: block by block, neighbours outside the block are 0.
+    """Compute the same smoothing with NumPy: block by block, neighbours outside the block are 0.
 
-    Each value is the average of its neighbours weighted by WEIGHTS; it is obtained by
-    adding shifted copies of the array (like np.convolve, "same" mode).
+    Each value is the average of its neighbours weighted by WEIGHTS; it is obtained by adding
+    shifted copies of the array (like np.convolve, "same" mode).
+
+    :param a: values to smooth; their number is a multiple of ``block``.
+    :param block: number of threads per block.
+    :return: smoothed values.
     """
     blocks = np.pad(a.reshape(-1, block), ((0, 0), (2, 2)))
     return sum(WEIGHTS[k] * blocks[:, k: k + block] for k in range(5)).ravel()

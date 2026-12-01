@@ -16,6 +16,11 @@ BLOCK = 128
 
 @gpu.jit
 def block_sum(a, partial_sums):
+    """Add up one element per thread in each block, in shared memory.
+
+    :param a: values to add.
+    :param partial_sums: sum computed by each block.
+    """
     # CUDA C:
     #   __shared__ float cache[128];
     #   int tid = threadIdx.x;

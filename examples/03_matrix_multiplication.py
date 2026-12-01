@@ -19,6 +19,12 @@ TPB = 16  # threads per block in each dimension (compile-time constant)
 
 @gpu.jit
 def matmul_naive(A, B, C):
+    """Compute ``C = A @ B``, one element per thread, read from global memory only.
+
+    :param A: first matrix.
+    :param B: second matrix.
+    :param C: their product.
+    """
     col, row = gpu.grid(2)        # x = column: neighbouring threads -> neighbouring cells
     if row < C.shape[0] and col < C.shape[1]:
         acc = gpu.float32(0)
@@ -29,6 +35,12 @@ def matmul_naive(A, B, C):
 
 @gpu.jit
 def matmul_tiled(A, B, C):
+    """Compute ``C = A @ B``, one element per thread, with tiles in shared memory.
+
+    :param A: first matrix.
+    :param B: second matrix.
+    :param C: their product.
+    """
     sA = gpu.shared.array((TPB, TPB), gpu.float32)
     sB = gpu.shared.array((TPB, TPB), gpu.float32)
     col, row = gpu.grid(2)
@@ -54,7 +66,13 @@ def matmul_tiled(A, B, C):
 
 
 def time_kernel(kernel, grid, *arguments):
-    """Duration on the GPU, measured with events."""
+    """Measure a kernel on the GPU, with events, after a first launch that compiles it.
+
+    :param kernel: one of the two kernels.
+    :param grid: number of blocks in each dimension.
+    :param arguments: the matrices, on the device.
+    :return: duration of the second launch, in milliseconds.
+    """
     kernel[grid, (TPB, TPB)](*arguments)          # compilation
     start, end = gpu.event(), gpu.event()
     start.record()

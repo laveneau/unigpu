@@ -14,6 +14,12 @@ import unigpu as gpu
 
 @gpu.jit
 def time_step(u, v, alpha):
+    """Compute one time step, one cell per thread.
+
+    :param u: temperatures before the step.
+    :param v: temperatures after the step.
+    :param alpha: diffusion coefficient, at most 0.25 (the computation is unstable beyond).
+    """
     x, y = gpu.grid(2)
     ny, nx = u.shape
     if 0 < x < nx - 1 and 0 < y < ny - 1:
@@ -24,7 +30,13 @@ def time_step(u, v, alpha):
 
 
 def heat_numpy(u, steps, alpha=0.2):
-    """The same time steps with NumPy, on the whole array at once (reference)."""
+    """Compute the same time steps with NumPy, on the whole array at once (reference).
+
+    :param u: initial temperatures, left as they are.
+    :param steps: number of time steps.
+    :param alpha: diffusion coefficient.
+    :return: final temperatures.
+    """
     reference = u.copy()
     for _ in range(steps):
         following = reference.copy()

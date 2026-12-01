@@ -14,6 +14,13 @@ import unigpu as gpu
 
 @gpu.jit(device=True)
 def iterations(cr, ci, max_iter):
+    """Iterate ``z = z² + c`` from 0, until ``|z| > 2``.
+
+    :param cr: real part of ``c``.
+    :param ci: imaginary part of ``c``.
+    :param max_iter: maximum number of iterations.
+    :return: number of iterations done, ``max_iter`` if ``|z|`` never exceeds 2.
+    """
     zr = gpu.float32(0)
     zi = gpu.float32(0)
     for k in range(max_iter):
@@ -25,6 +32,15 @@ def iterations(cr, ci, max_iter):
 
 @gpu.jit
 def mandelbrot(image, xmin, xmax, ymin, ymax, max_iter):
+    """Compute the image of a window of the complex plane, one pixel per thread.
+
+    :param image: number of iterations of each pixel.
+    :param xmin: smallest real part.
+    :param xmax: largest real part, excluded.
+    :param ymin: smallest imaginary part.
+    :param ymax: largest imaginary part, excluded.
+    :param max_iter: maximum number of iterations.
+    """
     x, y = gpu.grid(2)
     h, w = image.shape
     if x < w and y < h:
