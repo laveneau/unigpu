@@ -28,6 +28,10 @@ SHARED_MEMORY_PER_BLOCK = 48 * 1024
 
 
 def _physical_memory() -> int:
+    """Ask the system for the size of the memory of the computer.
+
+    :return: size in bytes, 0 if the system does not give it (Windows).
+    """
     try:
         return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
     except (AttributeError, ValueError, OSError):
@@ -35,12 +39,20 @@ def _physical_memory() -> int:
 
 
 def thread_progress(memory: MemoryState) -> LoopsProgress:
-    """Progress of a thread that reads and writes ``memory``."""
+    """Make the progress of a thread, which compares its states at a growing pace.
+
+    :param memory: what the thread reads and writes.
+    :return: progress of a thread that has not started.
+    """
     return LoopsProgress(memory, RepeatedState, GrowingPace)
 
 
 def execution_planner() -> ExecutionPlanner:
-    """Choice of the way to run each kernel."""
+    """Assemble the choice of the way to run each kernel. The compiler that follows the loops comes
+    first; the other one only rewrites the barriers.
+
+    :return: the planner, with its own caches.
+    """
     strategies = {Execution.SEQUENTIAL: SequentialBlock(),
                   Execution.COOPERATIVE: CooperativeBlock(GeneratorThread, thread_progress,
                                                           RepeatedState),
@@ -50,7 +62,10 @@ def execution_planner() -> ExecutionPlanner:
 
 
 def grid_executor() -> GridExecutor:
-    """Execution of the grids by the simulator (its composition root)."""
+    """Assemble the execution of the grids by the simulator (its composition root).
+
+    :return: the executor.
+    """
     return GridExecutor(execution_planner())
 
 
@@ -58,6 +73,7 @@ class SimDevice(Device["SimPlatform"]):
     """The CPU, seen as a simulated GPU."""
 
     def create_driver(self) -> SimDriver:
+        """Create a driver with its own executor, and so its own caches."""
         return SimDriver(self, grid_executor())
 
 
@@ -65,9 +81,11 @@ class SimPlatform(Platform):
     """Platform of the simulator (a single device)."""
 
     def __init__(self):
+        """Describe the only platform of the simulator."""
         super().__init__("sim", 0, ("unigpu simulator", "unigpu", "Python"))
 
     def _discover_devices(self) -> List[SimDevice]:
+        """Describe the CPU with the limits of a common NVIDIA GPU."""
         info = DeviceSpecs(
             name="CPU simulator (Python)", vendor="unigpu",
             device_type=DeviceType.SIMULATOR, compute_units=os.cpu_count() or 1,
@@ -84,4 +102,5 @@ class SimProvider(PlatformProvider):
     label = "CPU simulator (pure Python, no dependency)"
 
     def _discover_platforms(self) -> List[SimPlatform]:
+        """Create the platform without asking any driver."""
         return [SimPlatform()]

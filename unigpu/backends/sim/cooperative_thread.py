@@ -46,7 +46,10 @@ class CooperativeThread(ABC):
 
     @abstractmethod
     def resume(self, reply: Optional[int] = None) -> None:
-        """Let the thread leave its stop, with the ``reply`` of its barrier."""
+        """Let the thread leave its stop; it only runs at the next :meth:`run`.
+
+        :param reply: reply of its barrier, if it has one.
+        """
 
     @abstractmethod
     def run(self) -> None:
@@ -55,8 +58,11 @@ class CooperativeThread(ABC):
 
     @abstractmethod
     def state(self) -> Hashable:
-        """What the thread does next depends only on this state, on the memory and on the
-        replies of the barriers. A state that cannot be compared is equal to no other."""
+        """Describe where the thread is. What it does next depends only on this state, on the memory
+        and on the replies of the barriers.
+
+        :return: the state; one that cannot be compared is equal to no other.
+        """
 
 
 class ThreadFactory(Protocol):
@@ -64,7 +70,13 @@ class ThreadFactory(Protocol):
 
     def __call__(self, runtime: ThreadRuntime, generator: KernelGenerator,
                  progress: ThreadProgress) -> CooperativeThread:
-        """Thread that runs ``generator`` in ``runtime``."""
+        """Make a thread, ready to start.
+
+        :param runtime: primitives of the thread.
+        :param generator: kernel called with its arguments.
+        :param progress: tells when the thread turns in a loop without any progress.
+        :return: the thread.
+        """
 
 
 class GeneratorThread(CooperativeThread):
@@ -77,6 +89,7 @@ class GeneratorThread(CooperativeThread):
 
     def __init__(self, runtime: ThreadRuntime, generator: KernelGenerator,
                  progress: ThreadProgress):
+        """Prepare the thread: the kernel starts at the first :meth:`run`."""
         self.runtime = runtime
         self.request = None
         self.ready = True
@@ -86,12 +99,16 @@ class GeneratorThread(CooperativeThread):
 
     @property
     def stuck(self) -> bool:
+        """Proved by the progress of the thread."""
         return self._progress.stuck
 
     def resume(self, reply: Optional[int] = None) -> None:
+        """Keep the reply, which the generator receives when the thread runs."""
         self._reply, self.ready = reply, True
 
     def run(self) -> None:
+        """Activate the primitives once, then cross the stops of the loops where the thread
+        progresses."""
         self.ready = False
         with activated(self.runtime):
             self._advance()
@@ -103,7 +120,10 @@ class GeneratorThread(CooperativeThread):
         self.request = self._next_request(self._answer())
 
     def _answer(self) -> Union[int, Turns, None]:
-        """What the thread gets when it leaves its stop, if it has started."""
+        """Choose what the generator receives when the thread leaves its stop.
+
+        :return: the next turns in a loop, the reply of a barrier, or ``None`` at the start.
+        """
         if self.request is None:
             return None
         if self.request.kind == LOOP:
@@ -112,10 +132,20 @@ class GeneratorThread(CooperativeThread):
         return self._reply
 
     def _progresses_in_a_loop(self) -> bool:
+        """Tell whether the thread can leave its stop without the others.
+
+        :return: true in a loop, unless its state has already been seen.
+        """
         return (self.request is not None and self.request.kind == LOOP
                 and not self._progress.stalled(self.request.line, self.state))
 
     def _next_request(self, reply: Union[int, Turns, None]) -> Optional[BarrierRequest]:
+        """Run the generator up to its next stop. An error receives a note that designates the
+        thread.
+
+        :param reply: what the generator receives.
+        :return: its request, or ``None`` at the end of the kernel.
+        """
         try:
             return self._generator.send(reply)
         except StopIteration:
@@ -125,6 +155,8 @@ class GeneratorThread(CooperativeThread):
             raise
 
     def state(self) -> Hashable:
+        """Give the contribution to the barrier, then the code, the position and the variables of
+        the kernel and of the device functions where it has stopped."""
         contribution = self.request.contribution if self.request else None
         return contribution, tuple(
             (called.gi_code, called.gi_frame.f_lasti,
@@ -135,28 +167,49 @@ class GeneratorThread(CooperativeThread):
 
 
 def _call_stack(generator: Any) -> Iterator[Any]:
-    """``generator``, the device function where it has stopped, the one that this calls..."""
+    """Follow the calls of a stopped generator.
+
+    :param generator: generator of the kernel.
+    :return: this one, the device function where it has stopped, the one that this calls...
+    """
     while generator is not None:
         yield generator
         generator = generator.gi_yieldfrom
 
 
 class _SameObject(Hashable):
-    """Object equal to itself only, kept so that no other one takes its identity."""
+    """Object equal to itself only, kept so that no other one takes its identity.
+
+    :param value: the object.
+    """
 
     def __init__(self, value: Any):
+        """Keep the object alive."""
         self._value = value
 
     def __eq__(self, other: object) -> bool:
+        """Compare the identities.
+
+        :param other: any value.
+        :return: true if it holds the same object.
+        """
         return isinstance(other, _SameObject) and other._value is self._value
 
     def __hash__(self) -> int:
+        """Use the identity, as :meth:`__eq__` does.
+
+        :return: identity of the object.
+        """
         return id(self._value)
 
 
 def _comparable(value: Any) -> Hashable:
-    """Equal for two identical values only (0.0 and -0.0 are different, 1 and 1.0 too), and
-    for none if the value may change without being replaced (a list...)."""
+    """Convert a value so that only identical ones are equal: 0.0 and -0.0 are different, 1 and 1.0
+    too. A value that may change without being replaced (a list...) is equal to no other.
+
+    :param value: value of a variable.
+    :return: what to compare in its place.
+    """
     kind = type(value)
     if kind in _EXACT_TYPES:
         return kind, value
@@ -168,7 +221,11 @@ def _comparable(value: Any) -> Hashable:
 
 
 def _encoded(value: Any) -> Optional[Tuple[type, Hashable]]:
-    """Type and exact content of a number or of a range; ``None`` for another value."""
+    """Encode a number or a range with its type and its exact content.
+
+    :param value: value of a variable.
+    :return: the type and the content, ``None`` for another value.
+    """
     if type(value) is float:
         return float, struct.pack("d", value)
     if isinstance(value, (np.number, np.bool_)):

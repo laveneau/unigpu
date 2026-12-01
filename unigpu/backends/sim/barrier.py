@@ -30,19 +30,27 @@ class BlockBarrier(ABC):
 
     @abstractmethod
     def wait(self, contribution: int = 0) -> int:
-        """Wait for every thread still active; return the sum of the contributions.
+        """Wait for every thread of the block that is still active.
 
+        :param contribution: value that the thread adds to the sum.
+        :return: the sum of the contributions.
         :raises BarrierAbortedError: if the barrier was broken by :meth:`abort`.
         :raises DivergentBarrierError: if no thread can advance any more.
         """
 
     @abstractmethod
     def wait_warp(self, warp: int) -> None:
-        """Wait for the threads of ``warp`` still active (same errors as :meth:`wait`)."""
+        """Wait for the threads of a warp that are still active (same errors as :meth:`wait`).
+
+        :param warp: index of the warp of the thread.
+        """
 
     @abstractmethod
     def leave(self, warp: int) -> None:
-        """Remove a thread of ``warp`` for good (end of the kernel)."""
+        """Remove a thread for good (end of the kernel).
+
+        :param warp: index of the warp of the thread.
+        """
 
     @abstractmethod
     def abort(self) -> None:
@@ -57,6 +65,7 @@ class ConditionBarrier(BlockBarrier):
     """
 
     def __init__(self, parties: int, warpsize: int):
+        """Count the active threads of each group: the block and its warps."""
         self._active = Counter(rank // warpsize for rank in range(parties))
         self._active[_BLOCK] = parties
         self._arrived: Counter[int] = Counter()
@@ -67,13 +76,20 @@ class ConditionBarrier(BlockBarrier):
         self._condition = threading.Condition()
 
     def wait(self, contribution: int = 0) -> int:
+        """Meet the threads of the whole block."""
         return self._meet(_BLOCK, contribution)
 
     def wait_warp(self, warp: int) -> None:
+        """Meet the threads of the warp, whose contributions are useless."""
         self._meet(warp, 0)
 
     def _meet(self, group: int, contribution: int) -> int:
-        """Wait for the active threads of ``group``; return the sum of their contributions."""
+        """Wait for the active threads of a group.
+
+        :param group: index of the warp, or ``_BLOCK``.
+        :param contribution: value that the thread adds to the sum.
+        :return: the sum of the contributions of the generation of the thread.
+        """
         with self._condition:
             generation = self._arrive(group, contribution)
             while generation == self._generation[group] and not self._stopped():
@@ -83,7 +99,12 @@ class ConditionBarrier(BlockBarrier):
             return self._sums[group, generation]
 
     def _arrive(self, group: int, contribution: int) -> int:
-        """Count the thread and its contribution in the current generation, returned."""
+        """Count the thread and its contribution in the current generation, which it may complete.
+
+        :param group: index of the warp, or ``_BLOCK``.
+        :param contribution: value that the thread adds to the sum.
+        :return: number of this generation.
+        """
         self._raise_if_stopped()
         generation = self._generation[group]
         self._sums[group, generation] = self._sums.get((group, generation), 0) + contribution
@@ -92,12 +113,14 @@ class ConditionBarrier(BlockBarrier):
         return generation
 
     def leave(self, warp: int) -> None:
+        """Release the threads that only waited for this one, or make them diverge."""
         with self._condition:
             self._active[warp] -= 1
             self._active[_BLOCK] -= 1
             self._release_or_diverge()
 
     def abort(self) -> None:
+        """Wake up every waiting thread, and refuse those that would arrive later."""
         with self._condition:
             self._broken = True
             self._condition.notify_all()
@@ -113,9 +136,18 @@ class ConditionBarrier(BlockBarrier):
             self._condition.notify_all()
 
     def _stopped(self) -> bool:
+        """Tell whether the barriers can no longer be used.
+
+        :return: true after :meth:`abort` or a divergence.
+        """
         return self._broken or self._diverged
 
     def _raise_if_stopped(self) -> None:
+        """Give its error to a thread of barriers that can no longer be used.
+
+        :raises DivergentBarrierError: if the threads have diverged.
+        :raises BarrierAbortedError: if another thread has failed.
+        """
         if self._diverged:
             raise DivergentBarrierError(
                 "divergent barrier: some threads wait at syncwarp(), others at a barrier of "

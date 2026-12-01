@@ -26,24 +26,37 @@ class ThreadProgress(ABC):
 
     @abstractmethod
     def leave_barrier(self) -> None:
-        """The thread leaves a barrier."""
+        """Take into account that the thread leaves a barrier."""
 
     @abstractmethod
     def stalled(self, line: int, capture: Callable[[], Any]) -> bool:
-        """Has the thread, stopped in the loop of ``line`` in the state given by
-        ``capture()``, already had this state since the last change of the memory?"""
+        """Tell whether the thread, stopped in a loop, has already had the same state since the last
+        change of the memory.
+
+        :param line: line of the loop.
+        :param capture: gives the current state, only when it is needed.
+        :return: true if the thread must let the others run.
+        """
 
 
     @abstractmethod
     def next_turns(self, line: int) -> Turns:
-        """Turns of the thread in the loop of ``line``, up to its next stop."""
+        """Choose the turns of the thread up to its next stop.
+
+        :param line: line of the loop.
+        :return: what the loop goes through, one item per turn.
+        """
 
 
 class ProgressFactory(Protocol):
     """Makes the progress of a thread of a launch that reads and writes a memory."""
 
     def __call__(self, memory: MemoryState) -> ThreadProgress:
-        """Progress of a thread that has not started."""
+        """Make the progress of a thread that has not started.
+
+        :param memory: what the thread reads and writes.
+        :return: the progress.
+        """
 
 
 class LoopsProgress(ThreadProgress):
@@ -57,6 +70,7 @@ class LoopsProgress(ThreadProgress):
     """
 
     def __init__(self, memory: MemoryState, watches: WatchFactory, paces: PaceFactory):
+        """Start the watch across the barriers; those of the loops start at their first stop."""
         self._memory = memory
         self._across_barriers = watches(memory)
         self._make_watch = watches
@@ -68,14 +82,18 @@ class LoopsProgress(ThreadProgress):
 
     @property
     def stuck(self) -> bool:
+        """True from the proof up to the next change of the memory."""
         return self._stuck_version == self._memory.version
 
     def leave_barrier(self) -> None:
+        """Forget the watches and the paces of the loops: what follows may depend on the barrier."""
         self._watches.clear()
         self._paces.clear()
         self._left_barrier = True
 
     def stalled(self, line: int, capture: Callable[[], Any]) -> bool:
+        """Use the watch across the barriers for the first stop that follows one, which proves
+        nothing for the thread alone, and that of the loop for the others."""
         if self._left_barrier:
             self._left_barrier = False
             return self._across_barriers.stalled(capture)
@@ -87,6 +105,7 @@ class LoopsProgress(ThreadProgress):
         return True
 
     def next_turns(self, line: int) -> Turns:
+        """Follow the pace of the loop, created at its first stop."""
         if line not in self._paces:
             self._paces[line] = self._make_pace(self._memory)
         return self._paces[line].next_turns()

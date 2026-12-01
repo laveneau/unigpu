@@ -38,13 +38,19 @@ class CooperativeBlock(BlockStrategy):
 
     def __init__(self, threads: ThreadFactory, progresses: ProgressFactory,
                  watches: WatchFactory):
+        """Keep what makes the threads, their progress and the watches of each block."""
         self._threads = threads
         self._progresses = progresses
         self._watches = watches
 
     def run(self, kernel: Callable[..., Any], args: Sequence[Any],
             runtimes: Sequence[ThreadRuntime]) -> None:
-        """Run the generator version ``kernel`` for each thread of the block."""
+        """Run the generator version ``kernel`` for each thread of the block.
+
+        :param kernel: generator version of the kernel.
+        :param args: arguments of the kernel.
+        :param runtimes: primitives of each thread, in the order of the block.
+        """
         threads = [self._threads(runtime, kernel(*args), self._progresses(runtime.block.memory))
                    for runtime in runtimes]
         if threads:
@@ -52,7 +58,13 @@ class CooperativeBlock(BlockStrategy):
 
 
 def _run_to_the_end(threads: Sequence[CooperativeThread], watch: ProgressWatch) -> None:
-    """Run the ``threads`` of a block up to the end of the kernel, ``watch`` being theirs."""
+    """Run the threads of a block up to the end of the kernel.
+
+    :param threads: threads of the block, in order.
+    :param watch: watch of the whole block.
+    :raises DivergentBarrierError: if they wait at different barriers.
+    :raises DeadlockError: if they can no longer progress.
+    """
     warps = [list(warp) for _, warp in itertools.groupby(threads, _warp_of)]
     waiting = _run_warps(warps)
     while waiting:
@@ -66,16 +78,29 @@ def _run_to_the_end(threads: Sequence[CooperativeThread], watch: ProgressWatch) 
 
 
 def _warp_of(thread: CooperativeThread) -> int:
+    """Give the warp of a thread, to group the threads.
+
+    :param thread: thread of the block.
+    :return: index of its warp.
+    """
     return thread.runtime.warp
 
 
 def _run_warps(warps: Sequence[Sequence[CooperativeThread]]) -> List[CooperativeThread]:
-    """Run each warp in turn; the threads that then wait."""
+    """Run each warp in turn, as far as it can go alone.
+
+    :param warps: threads of each warp of the block.
+    :return: the threads that then wait, at a barrier of the block or in a loop.
+    """
     return [thread for warp in warps for thread in _run_warp(warp)]
 
 
 def _run_warp(warp: Sequence[CooperativeThread]) -> List[CooperativeThread]:
-    """Run the threads of a warp past its own barriers; those that then wait."""
+    """Run the threads of a warp past its own barriers.
+
+    :param warp: threads of the warp.
+    :return: those that then wait.
+    """
     waiting = _run_ready(warp)
     while _at_warp_barrier(waiting):
         _resume(waiting)
@@ -84,7 +109,11 @@ def _run_warp(warp: Sequence[CooperativeThread]) -> List[CooperativeThread]:
 
 
 def _run_ready(warp: Sequence[CooperativeThread]) -> List[CooperativeThread]:
-    """Run the threads of a warp that can, up to their next stop; all those that then wait."""
+    """Run the threads of a warp that can, up to their next stop.
+
+    :param warp: threads of the warp.
+    :return: all those that then wait, those that could not run included.
+    """
     for thread in warp:
         if thread.ready:
             thread.run()
@@ -92,21 +121,37 @@ def _run_ready(warp: Sequence[CooperativeThread]) -> List[CooperativeThread]:
 
 
 def _resume(waiting: Sequence[CooperativeThread]) -> None:
+    """Let threads leave their stop, without any reply.
+
+    :param waiting: threads that wait.
+    """
     for thread in waiting:
         thread.resume()
 
 
 def _requests(waiting: Sequence[CooperativeThread]) -> List[BarrierRequest]:
+    """Collect what threads wait for.
+
+    :param waiting: threads that wait.
+    :return: their requests, in the same order.
+    """
     return [thread.request for thread in waiting if thread.request is not None]
 
 
 def _kinds(waiting: Sequence[CooperativeThread]) -> Set[str]:
+    """Find the kinds of stops where threads wait.
+
+    :param waiting: threads that wait.
+    :return: the different kinds.
+    """
     return {request.kind for request in _requests(waiting)}
 
 
 def _at_warp_barrier(waiting: Sequence[CooperativeThread]) -> bool:
-    """Do the threads of a warp, if any is left, all wait at the barrier of the warp?
+    """Tell whether the threads of a warp, if any is left, all wait at the barrier of the warp.
 
+    :param waiting: threads of the warp that wait.
+    :return: false if one of them waits elsewhere, or if none is left.
     :raises DivergentBarrierError: if they do, but not all at the same one.
     """
     if _kinds(waiting) != {WARP_BARRIER}:
@@ -116,7 +161,12 @@ def _at_warp_barrier(waiting: Sequence[CooperativeThread]) -> bool:
 
 
 def _release_block(waiting: Sequence[CooperativeThread], size: int) -> None:
-    """Give the reply of their barrier to the threads of a block of ``size`` threads."""
+    """Give the reply of their barrier to the threads of a block.
+
+    :param waiting: threads that wait at a barrier; the others have ended.
+    :param size: number of threads of the block, the ended ones included.
+    :raises DivergentBarrierError: if they wait at different barriers.
+    """
     requests = _requests(waiting)
     _check_convergence(requests, "block")
     count = sum(request.contribution for request in requests)
@@ -125,7 +175,12 @@ def _release_block(waiting: Sequence[CooperativeThread], size: int) -> None:
 
 
 def _check_convergence(requests: Sequence[BarrierRequest], group: str) -> None:
-    """:raises DivergentBarrierError: if the threads of ``group`` wait at different barriers."""
+    """Check that threads wait at the same barrier.
+
+    :param requests: request of each thread.
+    :param group: ``"warp"`` or ``"block"``, for the error message.
+    :raises DivergentBarrierError: if their kinds or their lines differ.
+    """
     sites = sorted({(request.line, request.kind) for request in requests})
     if len(sites) > 1:
         lines = ", ".join(f"line {line} ({kind})" for line, kind in sites)
@@ -137,8 +192,14 @@ def _check_convergence(requests: Sequence[BarrierRequest], group: str) -> None:
 
 def _check_progress(waiting: Sequence[CooperativeThread],
                     looping: Sequence[CooperativeThread], watch: ProgressWatch) -> None:
-    """:raises DeadlockError: if the ``waiting`` threads of the block can no longer progress;
-        its note designates the first of the ``looping`` ones, that turn in a loop."""
+    """Check that the threads of a block can still progress. The note of the error designates the
+    first thread that turns in a loop.
+
+    :param waiting: all the threads of the block that wait.
+    :param looping: those that turn in a loop.
+    :param watch: watch of the whole block.
+    :raises DeadlockError: if they can no longer progress.
+    """
     if (all(thread.stuck for thread in looping)
             or watch.stalled(lambda: tuple(thread.state() for thread in waiting))):
         error = DeadlockError(_deadlock_message(_requests(waiting)))
@@ -147,6 +208,11 @@ def _check_progress(waiting: Sequence[CooperativeThread],
 
 
 def _deadlock_message(requests: Sequence[BarrierRequest]) -> str:
+    """Describe a deadlock.
+
+    :param requests: request of each thread that waits.
+    :return: number of threads at each line, and what a real GPU would do.
+    """
     sites = Counter((request.line, request.kind) for request in requests)
     places = ", ".join(f"{count} thread{'s' if count > 1 else ''} at line {line} ({kind})"
                        for (line, kind), count in sorted(sites.items()))

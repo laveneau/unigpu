@@ -32,14 +32,21 @@ class TurnPace(ABC):
 
     @abstractmethod
     def next_turns(self) -> Turns:
-        """What the loop goes through up to its next stop, one item per turn."""
+        """Choose the number of turns up to the next stop.
+
+        :return: what the loop goes through, one item per turn.
+        """
 
 
 class PaceFactory(Protocol):
     """Makes the pace of a loop of a launch that reads and writes a memory."""
 
     def __call__(self, memory: MemoryState) -> TurnPace:
-        """Pace of a loop that starts."""
+        """Make the pace of a loop that starts.
+
+        :param memory: what the thread reads and writes.
+        :return: the pace, at its first stop.
+        """
 
 
 class GrowingPace(TurnPace):
@@ -49,11 +56,13 @@ class GrowingPace(TurnPace):
     """
 
     def __init__(self, memory: MemoryState):
+        """Start with the closest stops."""
         self._memory = memory
         self._version = memory.version
         self._stops = 0
 
     def next_turns(self) -> Turns:
+        """Go to the next group, or back to the first one if the memory has changed."""
         if self._version != self._memory.version:
             self._version, self._stops = self._memory.version, 0
         turns = _GROUPS[min(self._stops, len(_GROUPS) - 1)]

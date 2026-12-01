@@ -66,10 +66,16 @@ class BarrierRewriter(ast.NodeTransformer, TreeRewriter):
     """
 
     def __init__(self, source: FunctionSource, generator_name: Callable[[Any], Optional[str]]):
+        """Prepare the rewriting of a single function."""
         self._source = source
         self._generator_name = generator_name
 
     def visit_Call(self, node: ast.Call) -> ast.AST:
+        """Rewrite the arguments of a call, then the call itself if it can stop.
+
+        :param node: call of any function.
+        :return: a ``yield``, a ``yield from`` or the same call.
+        """
         self.generic_visit(node)
         target = self._resolve(node.func)
         barrier = _BARRIER_KINDS.get(id(target))
@@ -82,6 +88,12 @@ class BarrierRewriter(ast.NodeTransformer, TreeRewriter):
         return ast.copy_location(ast.YieldFrom(call), node)
 
     def _barrier(self, node: ast.Call, kind: str) -> ast.AST:
+        """Make the ``yield`` that replaces a barrier.
+
+        :param node: call of the primitive.
+        :param kind: name of the primitive.
+        :return: the ``yield`` of its request, at the same line.
+        """
         predicate = node.args[0] if node.args else ast.Constant(None)
         line = self._source.firstline + node.lineno - 1
         request = ast.Call(ast.Name(REQUEST_FUNCTION, ast.Load()),
@@ -89,7 +101,11 @@ class BarrierRewriter(ast.NodeTransformer, TreeRewriter):
         return ast.copy_location(ast.Yield(request), node)
 
     def _resolve(self, node: ast.AST) -> Any:
-        """Object designated by ``node`` if it is known without running the kernel."""
+        """Find the object that an expression designates, if it is known without running the kernel.
+
+        :param node: name, attribute or any other expression.
+        :return: the object, or ``_MISSING`` if it is not known.
+        """
         if isinstance(node, ast.Name):
             if node.id in self._source.assigned_names:
                 return _MISSING  # local variable
@@ -105,11 +121,13 @@ class BarrierCompiler(ABC):
 
     @abstractmethod
     def compile(self, py_func: Callable[..., Any]) -> Callable[..., Any]:
-        """Generator version of ``py_func``: each barrier becomes a ``yield``.
+        """Make the generator version of a function: each barrier becomes a ``yield``.
 
-        :raises CooperativeUnavailableError: if it never stops, if its source
-            cannot be found, if a barrier is in a construct where ``yield`` is
-            forbidden, if its loops cannot be rewritten, or in case of recursion.
+        :param py_func: Python function of the kernel.
+        :return: the generator function, with the same parameters.
+        :raises CooperativeUnavailableError: if it never stops, if its source cannot be found, if
+            a barrier is in a construct where ``yield`` is forbidden, if its loops cannot be
+            rewritten, or in case of recursion.
         """
 
 
@@ -117,7 +135,11 @@ class LoopRewriting(Protocol):
     """Makes the rewriter of the loops of a function (see ``loops.py``)."""
 
     def __call__(self, source: FunctionSource) -> TreeRewriter:
-        """Rewriter of the loops of ``source``, whose barriers are already rewritten."""
+        """Make the rewriter of the loops of a function, whose barriers are already rewritten.
+
+        :param source: source of the function.
+        :return: the rewriter, to apply to the tree that the barriers have left.
+        """
 
 
 class CooperativeCompiler(BarrierCompiler):
@@ -128,6 +150,7 @@ class CooperativeCompiler(BarrierCompiler):
     """
 
     def __init__(self, loops: LoopRewriting, sources: SourceReader = ParsedSource) -> None:
+        """Start without any result; a function no longer used disappears from the caches."""
         self._loops = loops
         self._sources = sources
         self._cache: weakref.WeakKeyDictionary[Callable, Callable] = \
@@ -136,6 +159,7 @@ class CooperativeCompiler(BarrierCompiler):
         self._in_progress: Set[int] = set()
 
     def compile(self, py_func: Callable[..., Any]) -> Callable[..., Any]:
+        """Remember the generator versions, and the reasons of the refusals too."""
         if py_func in self._refusals:
             raise CooperativeUnavailableError(self._refusals[py_func])
         cached = self._cache.get(py_func)
@@ -144,7 +168,13 @@ class CooperativeCompiler(BarrierCompiler):
         return cached
 
     def _built_once(self, py_func: Callable[..., Any]) -> Callable[..., Any]:
-        """Generator version of ``py_func``, refusing a recursion."""
+        """Build a generator version, refusing a recursion.
+
+        :param py_func: function that is not in the caches.
+        :return: its generator version.
+        :raises CooperativeUnavailableError: if it is already being built (recursion), or if it
+            cannot be built: the reason is then remembered.
+        """
         if id(py_func) in self._in_progress:
             raise CooperativeUnavailableError("recursion between functions with barriers")
         self._in_progress.add(id(py_func))
@@ -157,6 +187,12 @@ class CooperativeCompiler(BarrierCompiler):
             self._in_progress.discard(id(py_func))
 
     def _build(self, py_func: Callable[..., Any]) -> Callable[..., Any]:
+        """Rewrite the barriers, then the loops, and run the new source.
+
+        :param py_func: function to rewrite.
+        :return: its generator version.
+        :raises CooperativeUnavailableError: if it cannot be rewritten, or if it never stops.
+        """
         source = self._source_of(py_func)
         namespace: Dict[str, Any] = {**source.environment, REQUEST_FUNCTION: barrier_request}
         barriers = BarrierRewriter(source, functools.partial(self._device_generator,
@@ -168,13 +204,24 @@ class CooperativeCompiler(BarrierCompiler):
         return generator
 
     def _source_of(self, py_func: Callable[..., Any]) -> FunctionSource:
+        """Read the source of a function.
+
+        :param py_func: function to rewrite.
+        :return: its source.
+        :raises CooperativeUnavailableError: if it cannot be read.
+        """
         try:
             return self._sources(py_func)
         except _UNREADABLE as error:
             raise CooperativeUnavailableError(str(error)) from None
 
     def _device_generator(self, target: Any, namespace: Dict[str, Any]) -> Optional[str]:
-        """Name of the generator version of a device function that stops (else ``None``)."""
+        """Make the generator version of a device function available to the rewritten code.
+
+        :param target: object called by the kernel.
+        :param namespace: names of the rewritten code, to which the function is added.
+        :return: its name there, or ``None`` if the object can be called as it is.
+        """
         if not getattr(target, "__unigpu_device__", False):
             return None
         generator = self._device_version(target.py_func)
@@ -185,11 +232,13 @@ class CooperativeCompiler(BarrierCompiler):
         return name
 
     def _device_version(self, py_func: Callable[..., Any]) -> Optional[Callable[..., Any]]:
-        """Generator version of a device function; ``None`` if it can be called as it is.
+        """Make the generator version of a device function.
 
-        :raises CooperativeUnavailableError: if it cannot, because it uses a barrier, or
-            because it is recursive: its generator version, which has its name, would be
-            called in its place.
+        :param py_func: Python function of the device function.
+        :return: its generator version, or ``None`` if it can be called as it is.
+        :raises CooperativeUnavailableError: if it cannot, because it uses a barrier, or because
+            it is recursive: its generator version, which has its name, would be called in its
+            place.
         """
         try:
             return self.compile(py_func)
@@ -201,8 +250,12 @@ class CooperativeCompiler(BarrierCompiler):
 
 def _rebuilt(source: FunctionSource, tree: Any,
              namespace: Dict[str, Any]) -> Callable[..., Any]:
-    """Function of the rewritten ``tree``.
+    """Make a function from its rewritten tree.
 
+    :param source: source of the original function.
+    :param tree: its rewritten tree.
+    :param namespace: names that the new code uses.
+    :return: the new function.
     :raises CooperativeUnavailableError: where ``yield`` is forbidden (comprehension...).
     """
     try:

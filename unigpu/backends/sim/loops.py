@@ -57,12 +57,16 @@ _STOPS = (ast.Yield, ast.YieldFrom)
 
 
 class KeptLoops(TreeRewriter):
-    """Keep the loops as they are: their progress is not followed."""
+    """Keep the loops as they are: their progress is not followed.
+
+    :param source: source of the function, which does not matter here.
+    """
 
     def __init__(self, source: FunctionSource):
-        """Nothing to know about ``source``."""
+        """Ignore the source: there is nothing to know about it."""
 
     def visit(self, node: ast.AST) -> ast.AST:
+        """Change nothing."""
         return node
 
 
@@ -73,12 +77,17 @@ class LoopRewriter(ast.NodeTransformer, TreeRewriter):
     """
 
     def __init__(self, source: FunctionSource):
+        """Number the loops of the function from 0."""
         self._source = source
         self._numbers = itertools.count()
 
     def visit_FunctionDef(self, node: ast.FunctionDef) -> ast.AST:
-        """:raises CooperativeUnavailableError: if the variables of the function do not show
-            its whole state."""
+        """Rewrite the loops of the function, if its variables show its whole state.
+
+        :param node: definition of the function, whose barriers are already rewritten.
+        :return: the same definition, with its new body.
+        :raises CooperativeUnavailableError: if they do not, or if it is another function.
+        """
         if node.name != self._source.name or hasattr(self._source.py_func, "__wrapped__"):
             raise CooperativeUnavailableError("source of another function")
         _refuse_if(any(isinstance(child, _HIDING) for child in ast.walk(node)
@@ -88,8 +97,13 @@ class LoopRewriter(ast.NodeTransformer, TreeRewriter):
         return node
 
     def visit_While(self, node: ast.While) -> List[ast.stmt]:
-        """:raises CooperativeUnavailableError: if the loop has an ``else`` (as on GPUs): its
-            ``break`` would not leave the same loop."""
+        """Rewrite the inner loops, then make this one stop from time to time.
+
+        :param node: the loop.
+        :return: the statements that replace it.
+        :raises CooperativeUnavailableError: if the loop has an ``else`` (as on GPUs): its
+            ``break`` would not leave the same loop.
+        """
         _refuse_if(bool(node.orelse))
         number = next(self._numbers)
         self.generic_visit(node)
@@ -97,6 +111,12 @@ class LoopRewriter(ast.NodeTransformer, TreeRewriter):
         return _stopping_loop(node, number, f"{REQUEST_FUNCTION}({LOOP!r}, None, {line})")
 
     def visit_For(self, node: ast.For) -> Union[ast.stmt, List[ast.stmt]]:
+        """Rewrite the inner loops, then keep the range and the turn of this one in variables, if it
+        can stop.
+
+        :param node: the loop.
+        :return: the same loop, after the statements that create the variables if it can stop.
+        """
         self.generic_visit(node)
         if not _stops(node):
             return node
@@ -108,13 +128,23 @@ class LoopRewriter(ast.NodeTransformer, TreeRewriter):
 
 
 def _refuse_if(hidden: bool) -> None:
-    """:raises CooperativeUnavailableError: if a part of the state is ``hidden``."""
+    """Refuse a function whose variables would not show the whole state.
+
+    :param hidden: is a part of the state hidden?
+    :raises CooperativeUnavailableError: if it is.
+    """
     if hidden:
         raise CooperativeUnavailableError("the progress of its loops cannot be followed")
 
 
 def _stopping_loop(node: ast.While, number: int, request: str) -> List[ast.stmt]:
-    """Loop ``node``, which gives ``request`` each time it stops."""
+    """Make a loop stop from time to time (see ``_STOPPING_LOOP``).
+
+    :param node: the loop, whose condition and body are moved to the new one.
+    :param number: number of the loop in its function, for the name of its variable.
+    :param request: code of the request that it gives each time it stops.
+    :return: the statements that replace it.
+    """
     text = _STOPPING_LOOP.format(pace=PACE_PREFIX, number=number, turns=_FIRST_TURNS,
                                  request=request)
     statements: List[Any] = _statements(text, node)
@@ -125,7 +155,12 @@ def _stopping_loop(node: ast.While, number: int, request: str) -> List[ast.stmt]
 
 
 def _statements(text: str, loop: ast.stmt) -> List[ast.stmt]:
-    """Statements of ``text``, at the line of ``loop``."""
+    """Parse statements, and place them at the line of a loop.
+
+    :param text: code of the statements.
+    :param loop: the loop.
+    :return: the new statements.
+    """
     module = ast.parse(text)
     for node in ast.walk(module):
         ast.copy_location(node, loop)
@@ -133,12 +168,21 @@ def _statements(text: str, loop: ast.stmt) -> List[ast.stmt]:
 
 
 def _stops(node: ast.AST) -> bool:
+    """Tell whether the thread can stop in a node.
+
+    :param node: any node of the rewritten function.
+    :return: true if it contains a ``yield``.
+    """
     return any(isinstance(child, _STOPS) for child in ast.walk(node))
 
 
 def _hides_a_value(node: ast.AST) -> bool:
-    """Does Python keep a value out of the variables while ``node``, an expression or an
-    assignment, stops? A value made of variables and constants hides nothing."""
+    """Tell whether Python keeps a value out of the variables while an expression or an assignment
+    stops. A value made of variables and constants hides nothing.
+
+    :param node: any node of the rewritten function.
+    :return: true if a value computed before the stop may change while the variables do not.
+    """
     if not isinstance(node, (ast.expr, ast.Assign, ast.AnnAssign, ast.AugAssign)):
         return False
     operands = list(ast.iter_child_nodes(node))
@@ -149,5 +193,9 @@ def _hides_a_value(node: ast.AST) -> bool:
 
 
 def _may_change(node: ast.AST) -> bool:
-    """May the value of ``node`` change while the variables do not?"""
+    """Tell whether the value of an expression may change while the variables do not.
+
+    :param node: the expression.
+    :return: true if it contains a call, an access to an array or a stop.
+    """
     return any(isinstance(child, (ast.Call, ast.Subscript, *_STOPS)) for child in ast.walk(node))

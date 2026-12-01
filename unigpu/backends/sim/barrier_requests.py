@@ -24,9 +24,11 @@ class BarrierRequest(ABC):
 
     @abstractmethod
     def reply(self, count: int, threads: int) -> Optional[int]:
-        """Value returned to the thread when the whole block has reached the barrier.
+        """Compute what the thread receives when the whole block has reached the barrier.
 
         :param count: sum of the contributions of the threads of the block.
+        :param threads: number of threads of the block.
+        :return: value of the primitive, ``None`` if it has none.
         """
 
 
@@ -39,6 +41,7 @@ class BarrierVote(BarrierRequest):
     line: int
 
     def reply(self, count: int, threads: int) -> Optional[int]:
+        """Choose the reply from the kind of the barrier."""
         if self.kind == "syncthreads_count":
             return count
         if self.kind == "syncthreads_and":
@@ -49,7 +52,14 @@ class BarrierVote(BarrierRequest):
 
 
 def barrier_request(kind: str, predicate: Any, line: int) -> BarrierRequest:
-    """Build the request emitted by ``yield`` in place of a barrier, or in a loop."""
+    """Build the request emitted by ``yield`` in place of a barrier, or in a loop.
+
+    :param kind: name of the primitive, or ``LOOP``.
+    :param predicate: value given to the primitives that count (ignored for the others).
+    :param line: line of the barrier or of the loop in its file.
+    :return: the request, whose contribution is 1 or 0.
+    :raises TypeError: if the predicate of a primitive that counts is not an integer.
+    """
     if kind in ("syncthreads", WARP_BARRIER, LOOP):
         return BarrierVote(kind, 0, line)
     check_predicate(kind, predicate)

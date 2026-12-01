@@ -17,10 +17,12 @@ class ProgressWatch(ABC):
 
     @abstractmethod
     def stalled(self, capture: Callable[[], Any]) -> bool:
-        """Is the current state, given by ``capture()``, one that it has already had since
-        the last change of the memory?
+        """Tell whether the current state has already been seen since the last change of the memory.
 
         A cycle may take a few turns to be found, but every answer ``True`` is a proof.
+
+        :param capture: gives the current state, only when it is needed.
+        :return: true if the watched threads can only repeat themselves.
         """
 
 
@@ -28,7 +30,11 @@ class WatchFactory(Protocol):
     """Makes the watch of a launch that reads and writes a memory (:class:`RepeatedState`)."""
 
     def __call__(self, memory: MemoryState) -> ProgressWatch:
-        """Watch that starts over each time ``memory`` changes."""
+        """Make a watch, which starts over each time the memory changes.
+
+        :param memory: what the watched threads read and write.
+        :return: the watch, without any state.
+        """
 
 
 class RepeatedState(ProgressWatch):
@@ -39,10 +45,12 @@ class RepeatedState(ProgressWatch):
     """
 
     def __init__(self, memory: MemoryState):
+        """Start without any state."""
         self._memory = memory
         self._restart()
 
     def stalled(self, capture: Callable[[], Any]) -> bool:
+        """Start over if the memory has changed, otherwise compare the state with the kept one."""
         if self._version != self._memory.version:
             self._restart()
             return False
@@ -59,7 +67,10 @@ class RepeatedState(ProgressWatch):
         self._turns, self._next_kept = 0, 1
 
     def _keep_from_time_to_time(self, state: Any) -> None:
-        """Keep the states of turns 1, 2, 4, 8..."""
+        """Keep the states of turns 1, 2, 4, 8...
+
+        :param state: state of the current turn.
+        """
         self._turns += 1
         if self._turns == self._next_kept:
             self._kept, self._next_kept = state, 2 * self._next_kept

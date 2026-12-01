@@ -23,7 +23,11 @@ class BarrierDetector(Protocol):
     """Does a kernel (or a device function it calls) use a barrier?"""
 
     def __call__(self, function: Callable[..., Any]) -> bool:
-        """True if ``function`` synchronizes its threads."""
+        """Look for the barriers of a function.
+
+        :param function: Python function.
+        :return: true if the function synchronizes its threads.
+        """
 
 
 class KernelPlanner(ABC):
@@ -31,7 +35,12 @@ class KernelPlanner(ABC):
 
     @abstractmethod
     def plan(self, kernel: Callable[..., Any]) -> Tuple[Callable[..., Any], BlockStrategy]:
-        """Function to run and block strategy suited to ``kernel``."""
+        """Choose how to run a kernel.
+
+        :param kernel: Python function of the kernel.
+        :return: function to run (the kernel or its generator version), and block strategy suited
+            to it.
+        """
 
 
 class ExecutionPlanner(KernelPlanner):
@@ -45,11 +54,14 @@ class ExecutionPlanner(KernelPlanner):
 
     def __init__(self, compilers: Sequence[BarrierCompiler],
                  strategies: Mapping[Execution, BlockStrategy], uses_barrier: BarrierDetector):
+        """Keep the compilers in their order of preference."""
         self._compilers = compilers
         self._strategies = strategies
         self._uses_barrier = uses_barrier
 
     def plan(self, kernel: Callable[..., Any]) -> Tuple[Callable[..., Any], BlockStrategy]:
+        """Try each compiler in turn. If they all refuse the kernel, only its barriers require one
+        system thread per GPU thread."""
         for compiler in self._compilers:
             with contextlib.suppress(CooperativeUnavailableError):
                 return compiler.compile(kernel), self._strategies[Execution.COOPERATIVE]

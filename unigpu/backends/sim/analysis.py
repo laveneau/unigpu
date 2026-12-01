@@ -12,5 +12,9 @@ BARRIER_PRIMITIVES = frozenset({"syncthreads", "syncthreads_count", "syncthreads
 
 
 def uses_barrier(function: Callable[..., Any]) -> bool:
-    """Does the kernel, or a device function it calls, use a barrier?"""
+    """Tell whether a kernel, or a device function that it calls, uses a barrier.
+
+    :param function: Python function of the kernel.
+    :return: true if one of the names that they use is that of a barrier.
+    """
     return bool(names_with_callees(function) & BARRIER_PRIMITIVES)
