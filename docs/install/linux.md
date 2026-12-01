@@ -144,6 +144,7 @@ independently of unigpu.
 |-------------------------------------------|------------|
 | `opencl`: PyOpenCL is not installed | `pip install -e ".[opencl]"` (or `[opencl-cpu]`) |
 | `opencl`: no OpenCL driver installed | install the OpenCL driver of the hardware (above); each driver puts a file in `/etc/OpenCL/vendors` |
+| `unknown target CPU 'generic'`, when a kernel is compiled by the POCL of pip (seen on an AMD EPYC 9V45) | its LLVM (2022) does not know this processor: `pip uninstall pocl-binary-distribution`, then `sudo apt install pocl-opencl-icd` (tried with POCL 6.0, of Debian 13) |
 | `cuda`: numba-cuda is not installed | `pip install -e ".[cuda]"`, in the activated environment |
 | `cuda`: CUDA unusable, or no GPU detected by the driver | `nvidia-smi` must work: driver missing or too old, or restart needed |
 | `hip`: numba-hip is not installed | `pip install -e ".[hip]"`, on a machine with ROCm |

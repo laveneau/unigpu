@@ -81,10 +81,17 @@ jobs:
     container: python:3.12
     steps:
       - uses: actions/checkout@v7
-      - run: apt-get update -qq && apt-get install -y -qq --no-install-recommends clang
+      # The POCL of Debian: the one of pip (3.0, 2022) compiles nothing on the
+      # processors that its LLVM does not know ("unknown target CPU 'generic'"
+      # on the AMD EPYC 9V45 of some runners)
+      - run: >-
+          apt-get update -qq && apt-get install -y -qq --no-install-recommends
+          clang pocl-opencl-icd
       # numba-cuda: the tests of the cuda and hip backends run on its simulator
-      - run: pip install -q -e ".[test,opencl-cpu,cuda]"
+      - run: pip install -q -e ".[test,opencl,cuda]"
       - run: python -m unigpu.selftest sim
+      # Without an OpenCL device, pytest would skip its tests: this fails
+      - run: python -m unigpu.selftest opencl
       - run: pytest -q
 
   # Unit tests alone (docs/architecture.md): each class tested with its
