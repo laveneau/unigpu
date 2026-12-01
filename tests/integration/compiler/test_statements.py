@@ -207,3 +207,23 @@ def k_attribute_augassign(a):
 def test_augmented_assignment_on_an_attribute():
     with pytest.raises(TranslationError, match="augmented assignment"):
         opencl(k_attribute_augassign, A())
+
+
+def k_matmul_variable(a):
+    x = a[0]
+    x @= a[1]
+
+
+def k_matmul_element(a):
+    a[0] @= a[1]
+
+
+def k_matmul_arrays(a):
+    a @= a
+
+
+@pytest.mark.parametrize("translate", [opencl, metal])
+@pytest.mark.parametrize("kernel", [k_matmul_variable, k_matmul_element, k_matmul_arrays])
+def test_augmented_matrix_product(kernel, translate):
+    with pytest.raises(TranslationError, match=r"unsupported operator \(@: matrix product\)"):
+        translate(kernel, A())

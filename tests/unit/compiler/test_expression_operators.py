@@ -6,7 +6,7 @@ import ast
 import pytest
 
 from unigpu.compiler.context import FunctionContext
-from unigpu.compiler.operations import OperatorVisitor
+from unigpu.compiler.operations import OperatorVisitor, binary_operator
 from unigpu.compiler.operators import Operators
 from unigpu.compiler.translators import Expressions
 from unigpu.errors import TranslationError
@@ -30,14 +30,24 @@ def expressions():
 
 
 @pytest.fixture
-def unit(operators):
+def ctx():
     ctx = mock_of(FunctionContext)
     ctx.error.side_effect = lambda message, node=None: TranslationError(message)
+    return ctx
+
+
+@pytest.fixture
+def unit(ctx, operators):
     return OperatorVisitor(ctx, operators)
 
 
 def expression(text):
     return ast.parse(text, mode="eval").body
+
+
+def operations(symbol):
+    """The operation and the augmented assignment with an operator."""
+    return [expression(f"1 {symbol} 2"), ast.parse(f"x {symbol}= 2").body[0]]
 
 
 def literal(value):
@@ -56,6 +66,20 @@ def test_each_operator_is_delegated(unit, operators, expressions, text, method, 
     delegate = getattr(operators, method)
     assert unit.visit(expression(text), expressions) is delegate.return_value
     delegate.assert_called_once_with(*arguments)
+
+
+@pytest.mark.parametrize("symbol", [
+    "+", "-", "*", "/", "//", "%", "**", "&", "|", "^", "<<", ">>"])
+def test_an_operator_is_found_by_its_symbol(ctx, symbol):
+    assert [binary_operator(node, ctx) for node in operations(symbol)] == [symbol] * 2
+    ctx.error.assert_not_called()
+
+
+@pytest.mark.parametrize("node", operations("@"))
+def test_a_matrix_product_is_an_error_at_its_node(ctx, node):
+    with pytest.raises(TranslationError, match=r"unsupported operator \(@: matrix product\)"):
+        binary_operator(node, ctx)
+    assert ctx.error.call_args.args[1] is node
 
 
 def test_a_chained_comparison_is_a_conjunction_of_comparisons(unit, operators, expressions):

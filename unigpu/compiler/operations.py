@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import ast
-from typing import List
+from typing import List, Union
 
 from .context import FunctionContext
 from .operators import Operators
@@ -17,13 +17,17 @@ _COMPARE = {ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">=", ast.Eq: "=="
             ast.NotEq: "!="}
 
 
-def binary_operator(op: ast.operator) -> str:
-    """Find the symbol of a Python binary operator (``+``, ``//``...).
+def binary_operator(node: Union[ast.BinOp, ast.AugAssign], ctx: FunctionContext) -> str:
+    """Find the symbol of the operator of ``a op b`` or of ``x op= v`` (``+``, ``//``...).
 
-    :param op: operator of the syntax tree, other than ``@``.
-    :return: its symbol in Python.
+    :param node: the operation or the augmented assignment.
+    :param ctx: context of the function.
+    :return: the symbol of the operator in Python.
+    :raises TranslationError: for a matrix product (``@``).
     """
-    return _BINARY[type(op)]
+    if type(node.op) not in _BINARY:
+        raise ctx.error("unsupported operator (@: matrix product)", node)
+    return _BINARY[type(node.op)]
 
 
 class OperatorVisitor(NodeVisitor):
@@ -64,9 +68,8 @@ class OperatorVisitor(NodeVisitor):
         :return: the result.
         :raises TranslationError: for a matrix product (``@``).
         """
-        if type(node.op) not in _BINARY:
-            raise self.ctx.error("unsupported operator (@: matrix product)", node)
-        return self.operators.binary(binary_operator(node.op), expressions.scalar(node.left),
+        op = binary_operator(node, self.ctx)
+        return self.operators.binary(op, expressions.scalar(node.left),
                                      expressions.scalar(node.right))
 
     def visit_Compare(self, node: ast.Compare, expressions: Expressions) -> Value:

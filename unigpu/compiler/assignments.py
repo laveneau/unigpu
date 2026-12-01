@@ -68,11 +68,12 @@ class AssignmentVisitor(StatementNodeVisitor):
 
         :param node: the assignment.
         :param statements: gives the translator of the target and of the value.
+        :raises TranslationError: for an unsupported target, or a matrix product (``@=``).
         """
         target = self._augmented_target(node)
+        op = binary_operator(node, self.ctx)
         current = statements.expressions.scalar(_loaded(target))
         operand = statements.expressions.scalar(node.value)
-        op = binary_operator(node.op)
         result = self.operators.binary(op, current, operand)
         if _compact(op, (current, operand), result):
             self._store_compact(target, op, (current, operand, result))

@@ -24,7 +24,8 @@ SYMBOLS = {ast.Add: "+", ast.Mult: "*", ast.FloorDiv: "//", ast.Div: "/"}
 
 @pytest.fixture(autouse=True)
 def symbols(monkeypatch):
-    patched(monkeypatch, assignments, "binary_operator", side_effect=lambda op: SYMBOLS[type(op)])
+    return patched(monkeypatch, assignments, "binary_operator",
+                   side_effect=lambda node, ctx: SYMBOLS[type(node.op)])
 
 
 @pytest.fixture
@@ -158,6 +159,16 @@ def test_the_target_is_read_before_the_operation(translate, operators):
     read = translator.expressions.scalar.call_args_list[0].args[0]
     assert isinstance(read, ast.Name) and isinstance(read.ctx, ast.Load) and read.lineno == 1
     operators.binary.assert_called_once_with("+", FLOAT, FLOAT)
+
+
+def test_the_operator_is_checked_before_the_operands(symbols, ctx, targets, operators, log):
+    symbols.side_effect = TranslationError("unsupported operator")
+    node, translator = statement("x @= f"), statements(log)
+    with pytest.raises(TranslationError, match="unsupported operator"):
+        AssignmentVisitor(ctx, targets, operators).visit(node, translator)
+    symbols.assert_called_once_with(node, ctx)
+    translator.expressions.scalar.assert_not_called()
+    targets.store.assert_not_called()
 
 
 def test_only_names_and_elements_are_augmented(translate):
