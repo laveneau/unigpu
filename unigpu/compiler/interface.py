@@ -141,6 +141,10 @@ class ProgramSource(TranslatedProgram):
     build_options: Tuple[str, ...] = ()
 
     def __str__(self) -> str:
+        """Show the program.
+
+        :return: its source.
+        """
         return self.source
 
 
@@ -153,4 +157,10 @@ class Translator(Protocol):
     def __call__(self, py_func: Callable[..., Any],
                  argtypes: Sequence[Union[ScalarType, ArrayType]],
                  dialect: Dialect) -> TranslatedProgram:
-        """Program of ``py_func``."""
+        """Translate a kernel.
+
+        :param py_func: Python function of the kernel.
+        :param argtypes: type of each argument.
+        :param dialect: target language.
+        :return: complete program.
+        """

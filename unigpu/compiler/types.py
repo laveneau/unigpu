@@ -80,29 +80,39 @@ class NumpyScalarType(ScalarType):
 
     @property
     def is_bool(self) -> bool:
+        """Read from the category."""
         return self.kind is ScalarKind.BOOL
 
     @property
     def is_int(self) -> bool:
+        """Read from the category."""
         return self.kind in (ScalarKind.SIGNED, ScalarKind.UNSIGNED)
 
     @property
     def is_signed(self) -> bool:
+        """Read from the category."""
         return self.kind is ScalarKind.SIGNED
 
     @property
     def is_unsigned(self) -> bool:
+        """Read from the category."""
         return self.kind is ScalarKind.UNSIGNED
 
     @property
     def is_float(self) -> bool:
+        """Read from the category."""
         return self.kind is ScalarKind.FLOAT
 
     @property
     def np_dtype(self) -> np.dtype:
+        """Made from the name, which is that of NumPy."""
         return np.dtype(self.name)
 
     def __str__(self) -> str:
+        """Name the type for the messages.
+
+        :return: for example ``float32``.
+        """
         return self.name
 
 
@@ -128,8 +138,10 @@ INT32_MIN, INT32_MAX = -2 ** 31, 2 ** 31 - 1
 
 
 def scalar_from_dtype(dtype) -> ScalarType:
-    """Scalar type matching a NumPy dtype.
+    """Find the scalar type matching a NumPy dtype.
 
+    :param dtype: the dtype, or anything that NumPy converts to a dtype.
+    :return: the scalar type.
     :raises TranslationError: for unsupported types (complex, objects...).
     """
     dt = np.dtype(dtype)
@@ -140,7 +152,12 @@ def scalar_from_dtype(dtype) -> ScalarType:
 
 
 def integer_type(signed: bool, bits: int) -> ScalarType:
-    """Integer type ``int{bits}`` or ``uint{bits}``."""
+    """Find an integer type (``int32``, ``uint8``...).
+
+    :param signed: is the type signed?
+    :param bits: size of the type: 8, 16, 32 or 64.
+    :return: the scalar type.
+    """
     return _BY_NAME[("int" if signed else "uint") + str(bits)]
 
 
@@ -167,7 +184,11 @@ class ArrayType(ABC):
 
     @abstractmethod
     def in_space(self, space: MemorySpace) -> ArrayType:
-        """Same array in another memory space."""
+        """Move the type to another memory space.
+
+        :param space: the other memory space.
+        :return: type with the same elements and dimensions.
+        """
 
 
 @dataclass(frozen=True)
@@ -180,27 +201,42 @@ class ContiguousArrayType(ArrayType):
 
     @property
     def read_only(self) -> bool:
+        """True in constant memory only."""
         return self.space is MemorySpace.CONSTANT
 
     def in_space(self, space: MemorySpace) -> ArrayType:
+        """Copy the type: it is never modified."""
         return replace(self, space=space)
 
     def __str__(self) -> str:
+        """Describe the type for the messages.
+
+        :return: for example ``float32[:, :] (shared)``.
+        """
         return f"{self.dtype}[{', '.join(':' * self.ndim)}] ({self.space.value})"
 
 
 def storage_type(dtype: ScalarType) -> ScalarType:
-    """Storage type of the elements of an array: booleans are bytes."""
+    """Find how the elements of an array are stored: booleans are bytes.
+
+    :param dtype: type of the elements for the kernel.
+    :return: type of the elements in memory.
+    """
     return UINT8 if dtype.is_bool else dtype
 
 
 def promote(a: ScalarType, b: ScalarType) -> ScalarType:
-    """Common type of two "strong" types.
+    """Find the common type of two "strong" types.
 
     * a float wins over an integer (``float32 + int32 -> float32``);
     * between two floats or two integers of the same signedness, the widest wins;
-    * signed + unsigned → signed, wide enough for both (``uint32 + int32 -> int64``);
-    * booleans behave like ``int32`` in computations.
+    * signed + unsigned → signed, wide enough for both up to 64 bits (``uint32 + int32 ->
+      int64``);
+    * booleans behave like ``int32`` in computations, except between two booleans.
+
+    :param a: type of a value.
+    :param b: type of the other value.
+    :return: type of the result.
     """
     if a == b:
         return a
@@ -215,7 +251,12 @@ def promote(a: ScalarType, b: ScalarType) -> ScalarType:
 
 
 def _of_both_signedness(a: ScalarType, b: ScalarType) -> ScalarType:
-    """Signed integer type holding the values of ``a`` and ``b``, one signed, one not."""
+    """Find the common type of a signed integer type and an unsigned one.
+
+    :param a: one of the types.
+    :param b: the other type.
+    :return: signed type holding the values of both, or ``int64`` for a ``uint64``.
+    """
     signed, unsigned = (a, b) if a.is_signed else (b, a)
     if signed.bits > unsigned.bits:
         return signed
@@ -231,6 +272,11 @@ def unify(a: Typing, b: Typing, default_float: ScalarType) -> Typing:
 
     A weak value (Python literal) adapts to a strong value; a float literal
     combined with a strong integer gives ``default_float``.
+
+    :param a: type and weakness of a value.
+    :param b: type and weakness of the other value.
+    :param default_float: type of a Python float.
+    :return: type and weakness of the result, weak only if both values are.
     """
     if a[1] and not b[1]:
         a, b = b, a
@@ -241,7 +287,13 @@ def unify(a: Typing, b: Typing, default_float: ScalarType) -> Typing:
 
 
 def _adapted(strong: ScalarType, weak: ScalarType, default_float: ScalarType) -> ScalarType:
-    """Type of the result of an operation between a strong and a weak value."""
+    """Adapt a weak value to a strong one.
+
+    :param strong: type of the strong value.
+    :param weak: type of the weak value.
+    :param default_float: type of a Python float.
+    :return: type of the result of an operation between both.
+    """
     if weak.is_float and not strong.is_float:
         return default_float
     if strong.is_bool and not weak.is_bool:
@@ -250,5 +302,10 @@ def _adapted(strong: ScalarType, weak: ScalarType, default_float: ScalarType) ->
 
 
 def unify_all(typed: Iterable[Typing], default_float: ScalarType) -> Typing:
-    """Unify a sequence of ``(type, weak)`` pairs (at least one element)."""
+    """Unify several values.
+
+    :param typed: type and weakness of each value (at least one).
+    :param default_float: type of a Python float.
+    :return: type and weakness of the result.
+    """
     return functools.reduce(lambda first, second: unify(first, second, default_float), typed)

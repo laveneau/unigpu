@@ -24,7 +24,11 @@ radians rsqrt any all isnan isinf isfinite mad fma saturate popcount clz ctz rot
 
 
 def c_identifier(name: str) -> str:
-    """Safe C identifier for a Python name (reserved words are renamed)."""
+    """Turn a Python name into a safe C identifier.
+
+    :param name: Python name.
+    :return: the same name, with a ``_`` at the end if it is reserved in C or by unigpu.
+    """
     if name in _RESERVED or name.startswith(RESERVED_PREFIX):
         return name + "_"
     return name
@@ -35,23 +39,33 @@ class UniqueNames(ABC):
 
     @abstractmethod
     def reserve(self, name: str) -> None:
-        """Mark ``name`` as used."""
+        """Mark a name as used.
+
+        :param name: C name.
+        """
 
     @abstractmethod
     def unique(self, base: str) -> str:
-        """Return ``base``, or ``base_2``, ``base_3``... if it is already taken."""
+        """Hand out a name, and mark it as used.
+
+        :param base: wished name.
+        :return: ``base``, or ``base_2``, ``base_3``... if it is already taken.
+        """
 
 
 class NameCounter(UniqueNames):
     """Names made unique by a numeric suffix."""
 
     def __init__(self) -> None:
+        """Start with all the names free."""
         self._taken: Set[str] = set()
 
     def reserve(self, name: str) -> None:
+        """Add the name to those already taken."""
         self._taken.add(name)
 
     def unique(self, base: str) -> str:
+        """Try the suffixes one after the other, from 2."""
         name, counter = base, 1
         while name in self._taken:
             counter += 1

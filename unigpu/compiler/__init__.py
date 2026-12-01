@@ -37,11 +37,13 @@ from .typeof import typeof
 
 def translate(py_func: Callable[..., Any], argtypes: Sequence[Any],
               dialect: Dialect) -> TranslatedProgram:
-    """Translate the kernel ``py_func`` for given argument types.
+    """Translate a kernel for given argument types.
 
-    :param argtypes: argument types (:class:`~unigpu.compiler.types.ScalarType`
-        or :class:`~unigpu.compiler.types.ArrayType`).
+    :param py_func: Python function of the kernel.
+    :param argtypes: argument types (:class:`~unigpu.compiler.types.ScalarType` or
+    :class:`~unigpu.compiler.types.ArrayType`).
     :param dialect: target language (:class:`OpenCLDialect`, :class:`MetalDialect`).
+    :return: complete program, with the device functions that the kernel calls.
     :raises TranslationError: if the kernel leaves the supported subset.
     """
     builder = ProgramBuilder(dialect, default_registry(), FunctionTranslatorFactory(translators_of))

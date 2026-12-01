@@ -59,6 +59,7 @@ class FunctionTranslation(ABC):
     def translate(self) -> TranslatedFunction:
         """Translate the function.
 
+        :return: its code, ready to be assembled.
         :raises TranslationError: if it leaves the supported subset.
         """
 
@@ -68,7 +69,14 @@ class FunctionTranslations(ABC):
 
     @abstractmethod
     def __call__(self, program: Program, spec: FunctionSpec) -> FunctionTranslation:
-        """Translation of the function ``spec`` for ``program``."""
+        """Create the translation of a function.
+
+        :param program: program to which the function belongs.
+        :param spec: function to translate.
+        :return: its translation, not done yet.
+        :raises TranslationError: if the source of the function cannot be read, or if its
+            parameters are not supported.
+        """
 
 
 class FunctionTranslatorFactory(FunctionTranslations):
@@ -82,21 +90,29 @@ class FunctionTranslatorFactory(FunctionTranslations):
         FunctionRole.KERNEL: KernelContext, FunctionRole.DEVICE: DeviceFunctionContext}
 
     def __init__(self, translators: PassTranslators):
+        """Keep the creation of the translators."""
         self.translators = translators
 
     def __call__(self, program: Program, spec: FunctionSpec) -> FunctionTranslation:
+        """Read the source, then create a scope and the context of the role."""
         scope = SymbolTable(program.dialect.default_float)
         ctx = self.CONTEXTS[spec.role](ParsedSource(spec.py_func), scope, program)
         return FunctionTranslator(spec, ctx, self.translators)
 
 
 class FunctionTranslator(FunctionTranslation):
-    """Translate a Python function for given parameter types, by inference passes."""
+    """Translate a Python function for given parameter types, by inference passes.
+
+    :param spec: function to translate.
+    :param ctx: its context.
+    :param translators: translators of its body, for each pass.
+    """
 
     CODES: ClassVar[Dict[FunctionRole, Type[FunctionCode]]] = {
         FunctionRole.KERNEL: KernelCode, FunctionRole.DEVICE: DeviceFunctionCode}
 
     def __init__(self, spec: FunctionSpec, ctx: FunctionContext, translators: PassTranslators):
+        """Keep the collaborators; nothing is translated yet."""
         self.spec = spec
         self.ctx = ctx
         self.translators = translators
@@ -104,8 +120,10 @@ class FunctionTranslator(FunctionTranslation):
     def translate(self) -> TranslatedFunction:
         """Translate the function (passes until the types reach a fixed point).
 
-        :raises TranslationError: if the arguments do not match the parameters, if a
-            variable is read before being defined or if the inference does not converge.
+        :return: code of the last pass.
+        :raises TranslationError: if the arguments do not match the parameters, if a variable is
+            read before being defined, if the function leaves the supported subset or if the
+            inference does not converge.
         """
         self._check_parameter_types()
         self.ctx.invariant_names = self._declare_parameters()
@@ -118,6 +136,11 @@ class FunctionTranslator(FunctionTranslation):
                              self.ctx.source.tree)
 
     def _check_parameter_types(self) -> None:
+        """Check the types given for the parameters.
+
+        :raises TranslationError: if there are not as many types as parameters, or if the dialect
+            does not support one of them.
+        """
         source = self.ctx.source
         if len(source.param_names) != len(self.spec.param_types):
             raise TranslationError(
@@ -127,7 +150,12 @@ class FunctionTranslator(FunctionTranslation):
             self._check_supported(name, ty)
 
     def _check_supported(self, name: str, ty: ParamType) -> None:
-        """:raises TranslationError: if the parameter ``name`` is a float64 the dialect lacks."""
+        """Check that the dialect has ``float64`` if a parameter needs it.
+
+        :param name: name of the parameter, for the message.
+        :param ty: its type.
+        :raises TranslationError: if the parameter is a ``float64`` that the dialect lacks.
+        """
         source, dialect = self.ctx.source, self.ctx.dialect
         scalar = ty.dtype if isinstance(ty, T.ArrayType) else ty
         if scalar == T.FLOAT64 and not dialect.supports_float64:
@@ -136,13 +164,23 @@ class FunctionTranslator(FunctionTranslation):
                 "does not support: convert it to float32", source.tree)
 
     def _declare_parameters(self) -> frozenset:
+        """Declare the parameters in the scope.
+
+        :return: C names that the function never modifies, as
+            :attr:`FunctionContext.invariant_names`.
+        """
         invariant = {DYNAMIC_SHARED_BYTES}
         for name, ty in zip(self.ctx.source.param_names, self.spec.param_types):
             invariant.update(self._declare_parameter(name, ty))
         return frozenset(invariant)
 
     def _declare_parameter(self, name: str, ty: ParamType) -> List[str]:
-        """Declare the parameter ``name``: the C names of its values that never change."""
+        """Declare a parameter; its dimensions follow an array.
+
+        :param name: name of the parameter.
+        :param ty: its type.
+        :return: the C names of its values that never change.
+        """
         cname, scope = c_identifier(name), self.ctx.scope
         if isinstance(ty, T.ArrayType):
             extents = tuple(CExpression(shape_name(cname, d), T.INT32) for d in range(ty.ndim))
@@ -152,10 +190,15 @@ class FunctionTranslator(FunctionTranslation):
         return [] if name in self.ctx.source.assigned_names else [cname]
 
     def _run_pass(self) -> None:
+        """Translate the body once, with the types known so far."""
         self.ctx.start_pass()
         self.translators(self.ctx).body(self.ctx.source.body)
 
     def _result(self) -> TranslatedFunction:
+        """Gather the code of the last pass, for the role of the function.
+
+        :return: the translated function.
+        """
         state, spec = self.ctx.state, self.spec
         return self.CODES[spec.role](
             cname=spec.cname, param_names=self.ctx.source.param_names,

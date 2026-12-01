@@ -45,13 +45,20 @@ CONSTANTS = ("pi", "e", "tau", "inf", "nan")
 
 
 class MathFunction(Intrinsic):
-    """Float function: arguments converted to float, float result."""
+    """Float function: arguments converted to float, float result.
+
+    :param cname: C name of the function.
+    :param arity: number of arguments.
+    """
 
     def __init__(self, cname: str, arity: int):
+        """Keep the name and the number of arguments."""
         self.cname = cname
         self.arity = arity
 
     def lower(self, site: CallSite) -> Value:
+        """Integers become floats of the default type, unless another argument is a float: they then
+        adapt to it."""
         site.expect_arity(self.arity)
         args = site.scalars()
         default = site.ctx.default_float
@@ -64,12 +71,17 @@ class MathFunction(Intrinsic):
 
 
 class IntegerRounding(Intrinsic):
-    """``math.floor(x)`` → ``(long)floor(x)``."""
+    """``math.floor(x)`` → ``(long)floor(x)``.
+
+    :param cname: C name of the function.
+    """
 
     def __init__(self, cname: str):
+        """Keep the name."""
         self.cname = cname
 
     def lower(self, site: CallSite) -> Value:
+        """Leave an integer as it is."""
         site.expect_arity(1)
         (arg,) = site.scalars()
         if not arg.ty.is_float:
@@ -78,12 +90,17 @@ class IntegerRounding(Intrinsic):
 
 
 class FloatPredicate(Intrinsic):
-    """``math.isnan(x)`` & co.; always false (or true for isfinite) on an integer."""
+    """``math.isnan(x)`` & co.; always false (or true for isfinite) on an integer.
+
+    :param cname: C name of the function.
+    """
 
     def __init__(self, cname: str):
+        """Keep the name."""
         self.cname = cname
 
     def lower(self, site: CallSite) -> Value:
+        """Give a constant for an integer."""
         site.expect_arity(1)
         (arg,) = site.scalars()
         if not arg.ty.is_float:
@@ -93,7 +110,10 @@ class FloatPredicate(Intrinsic):
 
 
 def register(registry: IntrinsicRegistry) -> None:
-    """Register the math functions."""
+    """Register the math functions.
+
+    :param registry: where they are registered.
+    """
     for cname, (arity, functions) in FLOAT_FUNCTIONS.items():
         for function in functions:
             registry.register(function, MathFunction(cname, arity))

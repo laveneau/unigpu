@@ -43,6 +43,7 @@ class CExpression(Expr):
 
     @property
     def is_const(self) -> bool:
+        """True if the expression holds a Python value."""
         return self.const is not None
 
 
@@ -79,14 +80,17 @@ class PointerArray(ArrayValue):
 
     @property
     def ndim(self) -> int:
+        """Read from the type of the array."""
         return self.aty.ndim
 
     @property
     def dtype(self) -> ScalarType:
+        """Read from the type of the array."""
         return self.aty.dtype
 
     @property
     def space(self) -> MemorySpace:
+        """Read from the type of the array."""
         return self.aty.space
 
 

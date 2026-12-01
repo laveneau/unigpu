@@ -38,6 +38,8 @@ class Dialect(TypeSpelling, ThreadSyntax):
 
     def __init__(self, default_float: T.ScalarType = T.FLOAT32,
                  supports_float64: Optional[bool] = None):
+        """Replace ``float64`` by ``float32`` for the Python floats if the language or the device
+        does not have it."""
         if supports_float64 is not None:
             self.supports_float64 = supports_float64
         if default_float == T.FLOAT64 and not self.supports_float64:
@@ -47,20 +49,39 @@ class Dialect(TypeSpelling, ThreadSyntax):
     # -- program structure --------------------------------------------------------------
     @abstractmethod
     def header(self, features: FrozenSet[str]) -> str:
-        """Header of the program (``features`` ⊂ {'float64', 'float16',
-        'warps'})."""
+        """Write the header of the program.
+
+        :param features: what the program uses, among ``float64``, ``float16`` and ``warps``.
+        :return: the header, with its last line feed.
+        """
 
     @abstractmethod
     def kernel_signature(self, name: str, declarations: Sequence[str]) -> str:
-        """C signature of the kernel, from the parameter declarations."""
+        """Write the signature of the kernel.
+
+        :param name: C name of the kernel.
+        :param declarations: declarations of its parameters.
+        :return: what precedes the brace of its body.
+        """
 
     def device_signature(self, return_ctype: str, name: str,
                          declarations: Sequence[str]) -> str:
-        """C signature of a device function."""
+        """Write the signature of a device function.
+
+        :param return_ctype: C type of the result.
+        :param name: C name of the function.
+        :param declarations: declarations of its parameters.
+        :return: what precedes the brace of its body.
+        """
         return f"{return_ctype} {name}({', '.join(declarations)})"
 
     def kernel_interface(self, params: Sequence[KernelParameter]) -> KernelInterface:
-        """Declarations, slots and prologue of a kernel's parameters (template method)."""
+        """Lay out the parameters of a kernel (template method).
+
+        :param params: the parameters, in order.
+        :return: their declarations (followed by the geometry), their slots and the prologue of
+            the kernel.
+        """
         counters: Dict[str, int] = {}
         entries = [self._parameter_entry(param, self._next_binding(param.kind, counters))
                    for param in params]
@@ -72,7 +93,12 @@ class Dialect(TypeSpelling, ThreadSyntax):
 
     def _parameter_entry(self, param: KernelParameter,
                          binding: int) -> Tuple[str, Optional[str], ParamSlot]:
-        """Declaration, possible local copy and slot of a kernel parameter."""
+        """Lay out a parameter of a kernel.
+
+        :param param: the parameter.
+        :param binding: its binding index.
+        :return: its declaration, its local copy (``None`` if it needs none) and its slot.
+        """
         declaration, copy = self._declare_parameter(param, binding)
         slot = DriverSlot(param.kind, binding, param.arg_index, param.dim,
                           self._transfer_dtype(param))
@@ -80,6 +106,11 @@ class Dialect(TypeSpelling, ThreadSyntax):
 
     @staticmethod
     def _transfer_dtype(param: KernelParameter):
+        """Choose the NumPy type with which a driver passes a parameter.
+
+        :param param: the parameter.
+        :return: the type (``int32`` for a boolean), ``None`` for a memory.
+        """
         if param.kind is SlotKind.SCALAR:
             ty = param.scalar_type
             return (T.INT32 if ty.is_bool else ty).np_dtype
@@ -89,18 +120,41 @@ class Dialect(TypeSpelling, ThreadSyntax):
 
     @abstractmethod
     def _next_binding(self, kind: SlotKind, counters: Dict[str, int]) -> int:
-        """Binding index of the next parameter of kind ``kind``."""
+        """Number the next parameter.
+
+        :param kind: kind of the parameter.
+        :param counters: number of parameters of each table, updated by this method.
+        :return: binding index of the parameter.
+        """
 
     @abstractmethod
     def _declare_parameter(self, param: KernelParameter,
                            binding: int) -> Tuple[str, Optional[str]]:
-        """C declaration of the parameter and possible local copy (prologue)."""
+        """Declare a parameter of a kernel.
+
+        :param param: the parameter.
+        :param binding: its binding index.
+        :return: its declaration, and its local copy for the prologue (``None`` if it needs
+            none).
+        """
 
     # -- miscellaneous -------------------------------------------------------------------
     @abstractmethod
     def printf(self, fmt: str, args: Sequence[str]) -> str:
-        """C call of formatted printing (without semicolon)."""
+        """Write a formatted printing.
+
+        :param fmt: format, as a C string literal.
+        :param args: C code of the values.
+        :return: the call (without semicolon).
+        :raises TranslationError: if the language has no such function.
+        """
 
     def math_call(self, cname: str, args: Sequence[str]) -> str:
-        """Call of a math function of the language's standard library."""
+        """Write the call of a math function of the language's standard library.
+
+        :param cname: C name of the function.
+        :param args: C code of its arguments.
+        :return: the call, or an equivalent expression.
+        :raises TranslationError: if the language does not have the function.
+        """
         return f"{cname}({', '.join(args)})"

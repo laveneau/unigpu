@@ -36,34 +36,62 @@ class CallSite(ABC):
 
     @abstractmethod
     def keyword_args(self) -> Dict[str, ast.expr]:
-        """Keyword arguments of the call.
+        """Read the keyword arguments of the call.
 
+        :return: expression of each one, by name.
         :raises TranslationError: for unpacked arguments (``**options``).
         """
 
     @abstractmethod
     def error(self, message: str) -> TranslationError:
-        """Error located on the call."""
+        """Build an error located on the call.
+
+        :param message: text of the error.
+        :return: the error, to be raised by the caller.
+        """
 
     @abstractmethod
     def expect_arity(self, *counts: int) -> None:
-        """Check the number of positional arguments (and the absence of keyword arguments)."""
+        """Check the number of positional arguments (and the absence of keyword arguments).
+
+        :param counts: the accepted numbers.
+        :raises TranslationError: for another number, or a keyword argument.
+        """
 
     @abstractmethod
     def value(self, index: int) -> Value:
-        """Value of the ``index``-th argument."""
+        """Translate a positional argument.
+
+        :param index: its position.
+        :return: its value.
+        """
 
     @abstractmethod
     def scalar(self, index: int) -> Expr:
-        """Scalar value of the ``index``-th argument."""
+        """Translate a positional argument that must be a scalar.
+
+        :param index: its position.
+        :return: its value.
+        :raises TranslationError: if it is not a scalar.
+        """
 
     @abstractmethod
     def scalars(self) -> Tuple[Expr, ...]:
-        """Scalar values of every positional argument."""
+        """Translate all the positional arguments, which must be scalars.
+
+        :return: their values.
+        :raises TranslationError: if one of them is not a scalar.
+        """
 
     @abstractmethod
     def const_int(self, index: int, what: str) -> int:
-        """Integer constant of the ``index``-th argument."""
+        """Find the integer given by a positional argument.
+
+        :param index: its position.
+        :param what: what is expected, for the message.
+        :return: the Python integer.
+        :raises TranslationError: if it is not known at compile time.
+        """
 
 
 @dataclass
@@ -77,17 +105,21 @@ class IntrinsicCall(CallSite):
 
     @property
     def args(self) -> Tuple[ast.expr, ...]:
+        """Read from the node of the call."""
         return tuple(self.node.args)
 
     def keyword_args(self) -> Dict[str, ast.expr]:
+        """Read the node of the call."""
         if any(k.arg is None for k in self.node.keywords):
             raise self.error(f"{self.name}() does not accept **arguments")
         return {k.arg: k.value for k in self.node.keywords if k.arg is not None}
 
     def error(self, message: str) -> TranslationError:
+        """Locate the error on the node of the call."""
         return self.ctx.error(message, self.node)
 
     def expect_arity(self, *counts: int) -> None:
+        """Name the primitive in the messages."""
         if self.node.keywords:
             raise self.error(f"{self.name}() does not accept keyword arguments")
         if len(self.node.args) not in counts:
@@ -96,16 +128,20 @@ class IntrinsicCall(CallSite):
                              f"{len(self.node.args)} given")
 
     def value(self, index: int) -> Value:
+        """Delegate to the translator of the expressions."""
         return self.expressions.value(self.node.args[index])
 
     def scalar(self, index: int) -> Expr:
+        """Name the primitive in the message."""
         return self.expressions.scalar(self.node.args[index],
                                        f"a scalar value (argument of {self.name})")
 
     def scalars(self) -> Tuple[Expr, ...]:
+        """Translate the arguments from left to right."""
         return tuple(self.scalar(i) for i in range(len(self.node.args)))
 
     def const_int(self, index: int, what: str) -> int:
+        """Delegate to the translator of the expressions."""
         return self.expressions.const_int(self.node.args[index], what)
 
 
@@ -114,7 +150,12 @@ class Intrinsic(ABC):
 
     @abstractmethod
     def lower(self, site: CallSite) -> Value:
-        """C value of the call."""
+        """Translate a call of the primitive.
+
+        :param site: the call.
+        :return: its value.
+        :raises TranslationError: if the arguments are not those of the primitive.
+        """
 
 
 class AttributeIntrinsic(ABC):
@@ -122,7 +163,14 @@ class AttributeIntrinsic(ABC):
 
     @abstractmethod
     def lower_attribute(self, obj: Any, ctx: FunctionContext, node: ast.Attribute) -> Value:
-        """C value of the attribute ``node.attr`` of ``obj``."""
+        """Translate an attribute of the primitive.
+
+        :param obj: the primitive.
+        :param ctx: context of the function.
+        :param node: the attribute (``node.attr`` is its name).
+        :return: its value.
+        :raises TranslationError: if the primitive does not have this attribute.
+        """
 
 
 class ValueIntrinsic(ABC):
@@ -130,7 +178,12 @@ class ValueIntrinsic(ABC):
 
     @abstractmethod
     def lower_value(self, ctx: FunctionContext, node: ast.expr) -> Value:
-        """C value of the primitive, which ``node`` names."""
+        """Translate the primitive itself.
+
+        :param ctx: context of the function.
+        :param node: expression that names the primitive.
+        :return: its value.
+        """
 
 
 class IntrinsicRegistry(ABC):
@@ -138,54 +191,85 @@ class IntrinsicRegistry(ABC):
 
     @abstractmethod
     def register(self, obj: Any, intrinsic: Intrinsic) -> None:
-        """Register the translator of the calls of ``obj``."""
+        """Register the translator of the calls of an object.
+
+        :param obj: the Python object.
+        :param intrinsic: its translator.
+        """
 
     @abstractmethod
     def register_attribute(self, obj: Any, intrinsic: AttributeIntrinsic) -> None:
-        """Register the translator of the attribute accesses of ``obj``."""
+        """Register the translator of the attributes of an object.
+
+        :param obj: the Python object.
+        :param intrinsic: its translator.
+        """
 
     @abstractmethod
     def register_value(self, obj: Any, intrinsic: ValueIntrinsic) -> None:
-        """Register the translator of the value of ``obj``."""
+        """Register the translator of the value of an object.
+
+        :param obj: the Python object.
+        :param intrinsic: its translator.
+        """
 
     @abstractmethod
     def call(self, obj: Any) -> Optional[Intrinsic]:
-        """Translator of the calls of ``obj`` (or ``None``)."""
+        """Find the translator of the calls of an object.
+
+        :param obj: any Python object.
+        :return: its translator, ``None`` if there is none.
+        """
 
     @abstractmethod
     def attribute(self, obj: Any) -> Optional[AttributeIntrinsic]:
-        """Translator of the attributes of ``obj`` (or ``None``)."""
+        """Find the translator of the attributes of an object.
+
+        :param obj: any Python object.
+        :return: its translator, ``None`` if there is none.
+        """
 
     @abstractmethod
     def value(self, obj: Any) -> Optional[ValueIntrinsic]:
-        """Translator of the value of ``obj`` (or ``None``)."""
+        """Find the translator of the value of an object.
+
+        :param obj: any Python object.
+        :return: its translator, ``None`` if there is none.
+        """
 
 
 class IntrinsicTable(IntrinsicRegistry):
     """Translators found by the identity of their Python object."""
 
     def __init__(self) -> None:
+        """Start without any translator."""
         self._calls: Dict[int, Tuple[Any, Intrinsic]] = {}
         self._attributes: Dict[int, Tuple[Any, AttributeIntrinsic]] = {}
         self._values: Dict[int, Tuple[Any, ValueIntrinsic]] = {}
 
     def register(self, obj: Any, intrinsic: Intrinsic) -> None:
+        """Keep the object with its translator, so that its ``id`` is never used by another one."""
         self._calls[id(obj)] = (obj, intrinsic)
 
     def register_attribute(self, obj: Any, intrinsic: AttributeIntrinsic) -> None:
+        """Keep the object, as :meth:`register` does."""
         self._attributes[id(obj)] = (obj, intrinsic)
 
     def register_value(self, obj: Any, intrinsic: ValueIntrinsic) -> None:
+        """Keep the object, as :meth:`register` does."""
         self._values[id(obj)] = (obj, intrinsic)
 
     def call(self, obj: Any) -> Optional[Intrinsic]:
+        """Look for the identity of the object: it may have no hash, or be equal to another one."""
         entry = self._calls.get(id(obj))
         return entry[1] if entry is not None and entry[0] is obj else None
 
     def attribute(self, obj: Any) -> Optional[AttributeIntrinsic]:
+        """Look for the identity of the object, as :meth:`call` does."""
         entry = self._attributes.get(id(obj))
         return entry[1] if entry is not None and entry[0] is obj else None
 
     def value(self, obj: Any) -> Optional[ValueIntrinsic]:
+        """Look for the identity of the object, as :meth:`call` does."""
         entry = self._values.get(id(obj))
         return entry[1] if entry is not None and entry[0] is obj else None

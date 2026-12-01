@@ -31,13 +31,25 @@ class LoopCounter(ABC):
     stop: str
 
     def header(self, init: str, step: Optional[Expr], increment: str) -> str:
-        """``for`` header starting with ``init``, adding ``step`` (of C code ``increment``)."""
+        """Write what precedes the brace of the loop.
+
+        :param init: first part of the ``for``, in C.
+        :param step: step of the ``range``, ``None`` for 1.
+        :param increment: C code of the step, in the type of the variable.
+        :return: header of the ``for``.
+        """
         if step is None or step.const == 1:
             return f"for ({init}; {self.var} < {self.stop}; {self.var}++)"
         return f"for ({init}; {self._condition(step, increment)}; {self.var} += {increment})"
 
     def _condition(self, step: Expr, increment: str) -> str:
-        """Condition of continuation: its direction depends on the sign of ``step``."""
+        """Write the condition of continuation: its direction depends on the sign of the step.
+
+        :param step: step of the ``range``.
+        :param increment: its C code.
+        :return: C condition, which tests the sign during the execution if it is not known
+            before.
+        """
         if step.is_const:
             return f"{self.var} {'<' if step.const > 0 else '>'} {self.stop}"
         return f"({increment} > 0) ? ({self.var} < {self.stop}) : ({self.var} > {self.stop})"
@@ -53,14 +65,24 @@ class RangeCounter(LoopCounter):
 
 
 class RangeLoopVisitor(StatementNodeVisitor):
-    """``for`` loops over a ``range``."""
+    """``for`` loops over a ``range``.
+
+    :param ctx: context of the function.
+    """
 
     node_types = (ast.For,)
 
     def __init__(self, ctx: FunctionContext):
+        """Keep the context."""
         self.ctx = ctx
 
     def visit_For(self, node: ast.For, statements: Statements) -> None:
+        """Translate ``for i in range(...)``.
+
+        :param node: the loop.
+        :param statements: translates its body, and gives the translator of its bounds.
+        :raises TranslationError: for ``for ... else``, or a loop that is not supported.
+        """
         if node.orelse:
             raise self.ctx.error("for ... else is not supported", node)
         bounds = self._bounds(node, statements.expressions)
@@ -72,6 +94,13 @@ class RangeLoopVisitor(StatementNodeVisitor):
             statements.loop(self._header(counter, start, step), node.body)
 
     def _bounds(self, node: ast.For, expressions: Expressions) -> Bounds:
+        """Find the bounds of a loop.
+
+        :param node: the loop.
+        :param expressions: translates the arguments of ``range``.
+        :return: start (0 by default), stop and step.
+        :raises TranslationError: if the loop is not over a ``range`` of integers.
+        """
         call = self._range_call(node, expressions)
         args = [expressions.integer(a, "an integer (bound of range)") for a in call.args]
         if len(args) == 1:
@@ -79,7 +108,13 @@ class RangeLoopVisitor(StatementNodeVisitor):
         return args[0], args[1], (args[2] if len(args) == 3 else None)
 
     def _range_call(self, node: ast.For, expressions: Expressions) -> ast.Call:
-        """:raises TranslationError: if the loop does not iterate over ``range(...)``."""
+        """Check what a loop iterates over.
+
+        :param node: the loop.
+        :param expressions: finds the called function.
+        :return: the call of ``range``.
+        :raises TranslationError: if the loop does not iterate over ``range(...)``.
+        """
         call = node.iter
         if not (isinstance(call, ast.Call) and _is_range(expressions.value(call.func))):
             raise self.ctx.error("only \"for i in range(...)\" loops are supported", node)
@@ -88,7 +123,12 @@ class RangeLoopVisitor(StatementNodeVisitor):
         return call
 
     def _loop_variable(self, node: ast.For) -> str:
-        """:raises TranslationError: if the loop variable is not a name, or is a parameter."""
+        """Check the variable of a loop.
+
+        :param node: the loop.
+        :return: Python name of the variable.
+        :raises TranslationError: if the loop variable is not a name, or is a parameter.
+        """
         if not isinstance(node.target, ast.Name):
             raise self.ctx.error("the loop variable must be a plain name", node)
         variable = self.ctx.scope.variable(node.target.id)
@@ -97,15 +137,25 @@ class RangeLoopVisitor(StatementNodeVisitor):
         return node.target.id
 
     def _declare(self, name: str, bounds: Bounds) -> T.ScalarType:
-        """Type of the loop variable ``name``, wide enough for the bounds."""
+        """Declare the variable of a loop, wide enough for the bounds.
+
+        :param name: Python name of the variable.
+        :param bounds: bounds of the loop.
+        :return: type of the variable.
+        """
         ty, weak = T.unify_all(((b.ty, b.weak) for b in bounds if b is not None),
                                self.ctx.default_float)
         return self.ctx.assign(name, T.INT32 if ty.is_bool else ty, weak)
 
     @contextmanager
     def _stop_bound(self, stop: Expr, ty: T.ScalarType) -> Iterator[str]:
-        """C code of the stop bound: range() evaluates it once, so a bound that may
-        change is stored in a temporary, in a block around the loop."""
+        """Prepare the stop bound: ``range()`` evaluates it once, so a bound that may change is
+        stored in a temporary, in a block around the loop.
+
+        :param stop: the stop bound.
+        :param ty: type of the variable of the loop.
+        :return: C code of the bound; the loop must be written inside the ``with``.
+        """
         code = self.ctx.coerce(stop, ty)
         if self._is_invariant(stop):
             yield code
@@ -117,11 +167,23 @@ class RangeLoopVisitor(StatementNodeVisitor):
             yield temporary
 
     def _is_invariant(self, expr: Expr) -> bool:
+        """Tell whether an expression keeps its value during the whole function.
+
+        :param expr: the expression.
+        :return: true for a constant, or for a name that the function never modifies.
+        """
         return expr.is_const or (is_identifier(expr.code)
                                  and expr.code in self.ctx.invariant_names)
 
     def _header(self, counter: LoopCounter, start: Expr, step: Optional[Expr]) -> str:
-        """:raises TranslationError: if the step is zero."""
+        """Write what precedes the brace of the loop.
+
+        :param counter: variable and stop bound of the loop.
+        :param start: start bound.
+        :param step: step of the ``range``, ``None`` for 1.
+        :return: header of the ``for``.
+        :raises TranslationError: if the step is zero.
+        """
         if step is not None and step.is_const and step.const == 0:
             raise self.ctx.error("the step of range() cannot be zero")
         init = f"{counter.var} = {strip_parens(self.ctx.coerce(start, counter.ty))}"
@@ -130,4 +192,9 @@ class RangeLoopVisitor(StatementNodeVisitor):
 
 
 def _is_range(callee: object) -> bool:
+    """Recognize the built-in ``range``.
+
+    :param callee: what the kernel calls.
+    :return: true for ``range`` itself, whatever its name in the kernel.
+    """
     return isinstance(callee, StaticValue) and callee.obj is builtins.range

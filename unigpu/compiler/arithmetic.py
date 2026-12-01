@@ -60,6 +60,11 @@ _IPOW = """\
 
 
 def _power_of_two_exponent(value) -> Optional[int]:
+    """Find the exponent of a power of two.
+
+    :param value: value of a constant, ``None`` if it is not known.
+    :return: ``n`` if ``value`` is the integer ``2**n``, ``None`` otherwise.
+    """
     if isinstance(value, int) and not isinstance(value, bool) and value > 0 \
             and value & (value - 1) == 0:
         return value.bit_length() - 1
@@ -78,7 +83,11 @@ class BinaryOperation(ABC):
     weak: bool
 
     def result(self, code: str) -> Expr:
-        """Expression ``code``, of the type of the result."""
+        """Make the result of the operation.
+
+        :param code: its C code.
+        :return: expression that has the type of the result.
+        """
         return CExpression(code, self.ty, self.weak)
 
 
@@ -98,19 +107,28 @@ class BinaryOperators(ABC):
 
     @abstractmethod
     def lower(self, op: str, a: Expr, b: Expr) -> Expr:
-        """Expression ``a op b``.
+        """Lower ``a op b``.
 
+        :param op: symbol of the operator in Python.
+        :param a: left operand.
+        :param b: right operand.
+        :return: the result.
         :raises TranslationError: for a bitwise operator on floats.
         """
 
 
 class BinaryLowering(BinaryOperators):
-    """Binary operators lowered to C, in the dialect of the function."""
+    """Binary operators lowered to C, in the dialect of the function.
+
+    :param ctx: context of the function.
+    """
 
     def __init__(self, ctx: FunctionContext):
+        """Keep the context."""
         self.ctx = ctx
 
     def lower(self, op: str, a: Expr, b: Expr) -> Expr:
+        """Compute constants directly; ``&``, ``|`` and ``^`` keep the type of two booleans."""
         ty, weak = T.unify((a.ty, a.weak), (b.ty, b.weak), self.ctx.default_float)
         operation = TypedOperation(op, a, b, T.INT32 if ty.is_bool else ty, weak)
         folded = self._fold(operation)
@@ -121,7 +139,11 @@ class BinaryLowering(BinaryOperators):
         return self._LOWERINGS.get(op, BinaryLowering._bitwise)(self, operation)
 
     def _fold(self, operation: BinaryOperation) -> Optional[Expr]:
-        """Constant folding (essential for the sizes of shared arrays)."""
+        """Compute an operation between constants (essential for the sizes of shared arrays).
+
+        :param operation: the operation.
+        :return: constant result, ``None`` if it must be computed by the kernel.
+        """
         a, b, op, ty = operation.a, operation.b, operation.op, operation.ty
         if not (a.is_const and b.is_const) or op not in _FOLDABLE:
             return None
@@ -133,20 +155,38 @@ class BinaryLowering(BinaryOperators):
         return CExpression(self.ctx.dialect.literal(value, ty), ty, operation.weak, const=value)
 
     def _coerced(self, operation: BinaryOperation) -> Tuple[str, str]:
-        """C code of both operands, in the type of the result."""
+        """Convert both operands to the type of the result.
+
+        :param operation: the operation.
+        :return: C code of each operand.
+        """
         return (self.ctx.coerce(operation.a, operation.ty),
                 self.ctx.coerce(operation.b, operation.ty))
 
     def _simple(self, operation: BinaryOperation) -> Expr:
+        """Lower an operator that is the same in C.
+
+        :param operation: the operation.
+        :return: the result.
+        """
         ca, cb = self._coerced(operation)
         return operation.result(f"({ca} {operation.op} {cb})")
 
     def _true_division(self, operation: BinaryOperation) -> Expr:
+        """Lower ``/``, which divides integers as floats.
+
+        :param operation: the operation.
+        :return: the result, a float.
+        """
         ty = operation.ty if operation.ty.is_float else self.ctx.default_float
         return self._simple(TypedOperation("/", operation.a, operation.b, ty, operation.weak))
 
     def _division(self, operation: BinaryOperation) -> Expr:
-        """``//`` and ``%``."""
+        """Lower ``//`` and ``%``; on unsigned integers, they are the same as in C.
+
+        :param operation: the operation.
+        :return: the result.
+        """
         if operation.ty.is_unsigned:
             ca, cb = self._coerced(operation)
             return operation.result(f"({ca} {'/' if operation.op == '//' else '%'} {cb})")
@@ -155,12 +195,23 @@ class BinaryLowering(BinaryOperators):
         return self._signed_division(operation)
 
     def _float_division(self, operation: BinaryOperation) -> Expr:
+        """Lower ``//`` and ``%`` on floats, with ``floor`` or a helper function.
+
+        :param operation: the operation.
+        :return: the result.
+        """
         ca, cb = self._coerced(operation)
         if operation.op == "//":
             return operation.result(f"floor({ca} / {cb})")
         return operation.result(f"{self._helper('_ug_mod', operation.ty, _FLOAT_MOD)}({ca}, {cb})")
 
     def _signed_division(self, operation: BinaryOperation) -> Expr:
+        """Lower ``//`` and ``%`` on signed integers, with a helper function unless the divisor is a
+        constant power of two.
+
+        :param operation: the operation.
+        :return: the result.
+        """
         ca, cb = self._coerced(operation)
         floor, divisor = operation.op == "//", operation.b.const
         shift = _power_of_two_exponent(divisor)
@@ -171,6 +222,12 @@ class BinaryLowering(BinaryOperators):
         return operation.result(f"{helper}({ca}, {cb})")
 
     def _power(self, operation: BinaryOperation) -> Expr:
+        """Lower ``**``: the square of a float variable is a product, integers use a helper
+        function, and the other floats use ``pow``.
+
+        :param operation: the operation.
+        :return: the result.
+        """
         a, b = operation.a, operation.b
         if operation.ty.is_float and b.const == 2 and not a.is_const and a.code.isidentifier():
             return operation.result(f"({a.code} * {a.code})")
@@ -180,6 +237,12 @@ class BinaryLowering(BinaryOperators):
         return operation.result(f"{self._helper('_ug_ipow', operation.ty, _IPOW)}({ca}, {cb})")
 
     def _bitwise(self, operation: BinaryOperation) -> Expr:
+        """Lower a bitwise operator or a shift, whose right operand keeps its own type.
+
+        :param operation: the operation.
+        :return: the result.
+        :raises TranslationError: for floats.
+        """
         if not operation.ty.is_int:
             raise self.ctx.error(f"operator {operation.op} only applies to integers")
         left = self.ctx.coerce(operation.a, operation.ty)
@@ -188,7 +251,13 @@ class BinaryLowering(BinaryOperators):
         return operation.result(f"({left} {operation.op} {right})")
 
     def _helper(self, prefix: str, ty: T.ScalarType, template: str) -> str:
-        """Name of the helper function ``prefix`` for ``ty``, whose code is ``template``."""
+        """Add to the program the helper function of an operation, for a type.
+
+        :param prefix: start of its name.
+        :param ty: type of its parameters and of its result.
+        :param template: its code, where ``{cty}`` stands for the type.
+        :return: its name.
+        """
         cty = self.ctx.dialect.ctype(ty)
         return self.ctx.require_helper(f"{prefix}_{cty}", template.format(cty=cty))
 

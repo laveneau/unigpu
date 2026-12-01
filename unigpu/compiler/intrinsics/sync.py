@@ -15,6 +15,7 @@ class Syncthreads(Intrinsic):
     """``syncthreads()`` → block barrier."""
 
     def lower(self, site: CallSite) -> Value:
+        """Write the barrier of the dialect."""
         site.expect_arity(0)
         return VoidCall(site.ctx.dialect.barrier())
 
@@ -29,9 +30,11 @@ class SyncthreadsCount(Intrinsic):
     """
 
     def __init__(self, finish: Callable[[str, str], str]):
+        """Keep what tells the three primitives apart."""
         self._finish = finish
 
     def lower(self, site: CallSite) -> Value:
+        """Count the threads whose predicate is not 0, in the kernel itself only."""
         site.expect_arity(1)
         ctx = site.ctx
         ctx.require_kernel(f"{site.name}()", site.node)
@@ -45,7 +48,10 @@ class SyncthreadsCount(Intrinsic):
 
 
 def register(registry: IntrinsicRegistry) -> None:
-    """Register the synchronization primitives."""
+    """Register the synchronization primitives.
+
+    :param registry: where they are registered.
+    """
     registry.register(lang.syncthreads, Syncthreads())
     registry.register(lang.syncthreads_count, SyncthreadsCount(lambda count, size: count))
     registry.register(lang.syncthreads_and,

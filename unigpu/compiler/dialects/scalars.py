@@ -16,12 +16,21 @@ C_TYPES: Mapping[str, str] = {
 
 
 def c_name(ty: T.ScalarType) -> str:
-    """C name of ``ty`` (whether the device supports it or not)."""
+    """Find the C name of a scalar type.
+
+    :param ty: the type, whether the device supports it or not.
+    :return: its C name.
+    """
     return C_TYPES[ty.name]
 
 
 def c_literal(value: Any, ty: T.ScalarType) -> str:
-    """C literal of value ``value`` and type ``ty``."""
+    """Write a literal.
+
+    :param value: Python value.
+    :param ty: type of the literal.
+    :return: C code; a negative number is between parentheses.
+    """
     if ty.is_bool:
         return "true" if value else "false"
     if ty.is_float:
@@ -30,6 +39,12 @@ def c_literal(value: Any, ty: T.ScalarType) -> str:
 
 
 def _float_literal(value: float, ty: T.ScalarType) -> str:
+    """Write a float.
+
+    :param value: Python value, which can be infinite or not a number.
+    :param ty: type of the literal.
+    :return: C code, with the suffix or the conversion that its type needs.
+    """
     if math.isnan(value):
         return "NAN"
     if math.isinf(value):
@@ -43,6 +58,12 @@ def _float_literal(value: float, ty: T.ScalarType) -> str:
 
 
 def _int_literal(value: int, ty: T.ScalarType) -> str:
+    """Write an integer.
+
+    :param value: Python value.
+    :param ty: type of the literal.
+    :return: C code, with the suffix or the conversion that its type needs.
+    """
     if ty.is_unsigned:
         text = f"{value}u" if ty.bits <= 32 else f"{value}ul"
     elif ty.bits == 64:

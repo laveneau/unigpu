@@ -13,18 +13,24 @@ ArgType = Union[T.ScalarType, T.ArrayType]
 
 
 def is_array_like(value: Any) -> bool:
-    """True for NumPy arrays and device arrays (duck typing)."""
+    """Recognize NumPy arrays and device arrays (duck typing).
+
+    :param value: argument of a launch.
+    :return: true for an array, false for a scalar, even a NumPy one.
+    """
     return (not isinstance(value, np.generic) and hasattr(value, "shape")
             and hasattr(value, "dtype") and hasattr(value, "ndim"))
 
 
 def typeof(value: Any, default_float: T.ScalarType) -> ArgType:
-    """Type of a kernel argument.
+    """Find the type of a kernel argument.
 
-    As in numba: a Python integer is an ``int64`` and a Python float a
-    ``float64``, unless the device does not support double precision
-    (``default_float`` is then ``float32``).
+    As in numba: a Python integer is an ``int64`` and a Python float a ``float64``, unless the
+    device does not support double precision (``default_float`` is then ``float32``).
 
+    :param value: argument of the launch.
+    :param default_float: type of a Python float.
+    :return: type of the argument; an array is in global memory.
     :raises UnigpuError: for an unsupported argument type.
     """
     if is_array_like(value):
@@ -33,9 +39,11 @@ def typeof(value: Any, default_float: T.ScalarType) -> ArgType:
 
 
 def _array_type(array: Any) -> T.ArrayType:
-    """Type of an array (NumPy or device) argument.
+    """Find the type of an array argument.
 
-    :raises UnigpuError: for a 0-dimensional array.
+    :param array: NumPy or device array.
+    :return: its type, in global memory.
+    :raises UnigpuError: for a 0-dimensional array, or elements of an unsupported type.
     """
     if array.ndim == 0:
         raise UnigpuError("0-dimensional arrays are not supported")
@@ -43,8 +51,11 @@ def _array_type(array: Any) -> T.ArrayType:
 
 
 def _scalar_type(value: Any, default_float: T.ScalarType) -> T.ScalarType:
-    """Type of a scalar argument.
+    """Find the type of a scalar argument.
 
+    :param value: Python or NumPy scalar.
+    :param default_float: type of a Python float.
+    :return: its type.
     :raises UnigpuError: for an unsupported argument type.
     """
     if isinstance(value, (bool, np.bool_)):

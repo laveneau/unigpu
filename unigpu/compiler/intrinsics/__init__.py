@@ -16,7 +16,10 @@ _MODULES = (indexing, sync, warps, memory, atomics, mathlib, builtins)
 
 @cache
 def default_registry() -> IntrinsicRegistry:
-    """Registry holding every primitive of the common core."""
+    """Build the registry of all the primitives.
+
+    :return: the same registry at each call.
+    """
     registry = IntrinsicTable()
     for module in _MODULES:
         module.register(registry)

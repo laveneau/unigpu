@@ -40,18 +40,32 @@ class AtomicSyntax(ABC):
 
     @abstractmethod
     def native(self, op: str, target: AtomicTarget, value: str) -> Optional[str]:
-        """Native atomic call of ``op`` on ``target``, or ``None`` if it must be emulated."""
+        """Write an atomic operation with a function of the language.
+
+        :param op: name of the operation (``add``, ``max``...).
+        :param target: element to modify.
+        :param value: C code of the operand.
+        :return: the call, or ``None`` if the operation must be emulated.
+        """
 
     @abstractmethod
     def update_helper(self, name: str, update: str, aty: T.ArrayType) -> str:
-        """Helper function ``name`` performing ``*p = update(old, v)`` with compare-and-swap.
+        """Write a helper function performing ``*p = update(old, v)`` with compare-and-swap.
 
-        ``update`` is a C expression of ``old`` and ``v``.
+        :param name: C name of the helper function.
+        :param update: C expression of ``old`` and ``v``.
+        :param aty: type of the array to which the element belongs.
+        :return: code of the helper function, which gives the old value.
         """
 
     @abstractmethod
     def cas_helper(self, name: str, aty: T.ArrayType) -> str:
-        """Helper function ``name(p, expected, value)`` (semantics of ``atomicCAS``)."""
+        """Write a helper function ``name(p, expected, value)`` (semantics of ``atomicCAS``).
+
+        :param name: C name of the helper function.
+        :param aty: type of the array to which the element belongs.
+        :return: code of the helper function, which gives the old value.
+        """
 
 
 class CasAtomics(AtomicSyntax):
@@ -63,25 +77,45 @@ class CasAtomics(AtomicSyntax):
 
     def __init__(self, functions: Mapping[str, str],
                  qualifiers: Mapping[T.MemorySpace, str]):
+        """Keep what depends on the language."""
         self._functions = functions
         self._qualifiers = qualifiers
 
     def native(self, op: str, target: AtomicTarget, value: str) -> Optional[str]:
+        """Use the function of the operation, if there is one, for ``int32`` and ``uint32``."""
         function = self._functions.get(op)
         if function is None or target.aty.dtype not in (T.INT32, T.UINT32):
             return None
         return self._native_call(function, target, value)
 
     def update_helper(self, name: str, update: str, aty: T.ArrayType) -> str:
+        """Convert the new value to the type of the elements, for the compare-and-swap loop."""
         return self._cas_loop(name, aty, f"({c_name(aty.dtype)})({update})")
 
     def _qualifier(self, aty: T.ArrayType) -> str:
+        """Find the qualifier of the pointers to an array.
+
+        :param aty: type of the array.
+        :return: qualifier of its memory space.
+        """
         return self._qualifiers[aty.space]
 
     @abstractmethod
     def _native_call(self, function: str, target: AtomicTarget, value: str) -> str:
-        """Call of the native atomic ``function``."""
+        """Write the call of a native atomic function.
+
+        :param function: name of the function.
+        :param target: element to modify.
+        :param value: C code of the operand.
+        :return: the call, which gives the old value.
+        """
 
     @abstractmethod
     def _cas_loop(self, name: str, aty: T.ArrayType, new_value: str) -> str:
-        """32-bit compare-and-swap loop storing ``new_value`` (code of the helper function)."""
+        """Write a helper function with a compare-and-swap loop on 32 bits.
+
+        :param name: C name of the helper function.
+        :param aty: type of the array to which the element belongs.
+        :param new_value: C code of the value to store.
+        :return: code of the helper function.
+        """

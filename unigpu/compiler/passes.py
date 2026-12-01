@@ -22,13 +22,23 @@ from .translators import Expressions, Statements, StatementVisitor
 
 
 def translators_of(ctx: FunctionContext) -> Statements:
-    """Translators of statements, expressions and operators, sharing ``ctx``."""
+    """Create the translators of statements, expressions and operators.
+
+    :param ctx: context of the function, that they share.
+    :return: translator of the statements, which uses the others.
+    """
     operators = OperatorLowering(ctx, BinaryLowering(ctx))
     expressions = _expressions(ctx, operators)
     return StatementTranslator(ctx, expressions, _statements(ctx, expressions, operators))
 
 
 def _expressions(ctx: FunctionContext, operators: Operators) -> Expressions:
+    """Create the translator of the expressions, and its visitors.
+
+    :param ctx: context of the function.
+    :param operators: translator of the operators.
+    :return: the translator.
+    """
     visitors = (ReferenceVisitor(ctx), SubscriptVisitor(ctx), OperatorVisitor(ctx, operators),
                 CallVisitor(ctx))
     return ExpressionTranslator(ctx, visitors)
@@ -36,6 +46,13 @@ def _expressions(ctx: FunctionContext, operators: Operators) -> Expressions:
 
 def _statements(ctx: FunctionContext, expressions: Expressions,
                 operators: Operators) -> Tuple[StatementVisitor, ...]:
+    """Create the visitors of the statements.
+
+    :param ctx: context of the function.
+    :param expressions: translator of the expressions.
+    :param operators: translator of the operators.
+    :return: the visitors.
+    """
     targets = TargetStore(ctx, expressions)
     return (SimpleStatementVisitor(ctx), ConditionVisitor(ctx), RangeLoopVisitor(ctx),
             AssignmentVisitor(ctx, targets, operators))

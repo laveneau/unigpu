@@ -17,34 +17,62 @@ class WarpSyntax(ABC):
 
     @abstractmethod
     def barrier(self) -> str:
-        """C call of the barrier of the warp (without semicolon)."""
+        """Write the barrier of the warp.
+
+        :return: C call (without semicolon).
+        :raises TranslationError: if the device has no warps.
+        """
 
     @abstractmethod
     def size(self) -> str:
-        """C expression (``int``) of ``warpsize``."""
+        """Write ``warpsize``.
+
+        :return: C expression (``int``).
+        :raises TranslationError: if the device has no warps.
+        """
 
     @abstractmethod
     def lane(self) -> str:
-        """C expression (``int``) of ``laneid``."""
+        """Write ``laneid``.
+
+        :return: C expression (``int``).
+        :raises TranslationError: if the device has no warps.
+        """
 
     def kernel_parameters(self) -> List[str]:
-        """Implicit kernel parameters giving the position of the thread in its warp."""
+        """Declare the implicit kernel parameters giving the position of the thread in its warp.
+
+        :return: declarations; none by default.
+        """
         return []
 
     def device_parameters(self) -> List[str]:
-        """Hidden device function parameters giving the position of the thread in its warp."""
+        """Declare the hidden device function parameters giving the position of the thread in its
+        warp.
+
+        :return: declarations; none by default.
+        """
         return []
 
     def device_arguments(self) -> List[str]:
-        """Arguments matching :meth:`device_parameters`."""
+        """Write the arguments matching :meth:`device_parameters`.
+
+        :return: C expressions; none by default.
+        """
         return []
 
     def header(self) -> List[str]:
-        """Lines added to the header of the program."""
+        """Write what the warps add to the header of the program.
+
+        :return: lines; none by default.
+        """
         return []
 
     def build_options(self) -> Tuple[str, ...]:
-        """Options that the compiler of the language needs."""
+        """Give the options that the compiler of the language needs.
+
+        :return: options; none by default.
+        """
         return ()
 
 
@@ -58,18 +86,27 @@ class MissingWarps(WarpSyntax):
     """
 
     def __init__(self, reason: str):
+        """Keep the reason, for the messages."""
         self._reason = reason
 
     def barrier(self) -> str:
+        """Always raise the error."""
         self._refuse()
 
     def size(self) -> str:
+        """Always raise the error."""
         self._refuse()
 
     def lane(self) -> str:
+        """Always raise the error."""
         self._refuse()
 
     def _refuse(self) -> NoReturn:
+        """Explain why the warps cannot be used, and when ``syncthreads()`` can replace
+        ``syncwarp()``.
+
+        :raises TranslationError: always.
+        """
         raise TranslationError(
             f"syncwarp(), warpsize and laneid cannot be used: {self._reason} (syncthreads() "
             "replaces syncwarp() only if the whole block must synchronize)")

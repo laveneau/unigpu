@@ -18,30 +18,63 @@ class Expressions(ABC):
 
     @abstractmethod
     def value(self, node: ast.expr) -> Value:
-        """Value of any expression."""
+        """Translate any expression.
+
+        :param node: the expression.
+        :return: its value.
+        :raises TranslationError: if the expression is not supported in a kernel.
+        """
 
     @abstractmethod
     def scalar(self, node: ast.expr, what: str = "a scalar value") -> Expr:
-        """Non-void scalar value.
+        """Translate an expression that must be a scalar.
 
+        :param node: the expression.
+        :param what: what is expected, for the message.
+        :return: its value.
         :raises TranslationError: if the expression is not a scalar.
         """
 
     @abstractmethod
     def integer(self, node: ast.expr, what: str = "an integer") -> Expr:
-        """Integer (or boolean) scalar value."""
+        """Translate an expression that must be an integer (or a boolean).
+
+        :param node: the expression.
+        :param what: what is expected, for the message.
+        :return: its value.
+        :raises TranslationError: if the expression is not a scalar, or is a float.
+        """
 
     @abstractmethod
     def const_int(self, node: ast.expr, what: str) -> int:
-        """Integer constant known at compile time."""
+        """Find an integer known at compile time.
+
+        :param node: the expression.
+        :param what: what is expected, for the message.
+        :return: the Python integer.
+        :raises TranslationError: if the expression is not such a constant.
+        """
 
     @abstractmethod
     def dtype(self, node: ast.expr) -> T.ScalarType:
-        """Scalar type designated by an expression (``gpu.float32``, ``np.int32``, ``'f4'``...)."""
+        """Find the scalar type designated by an expression (``gpu.float32``, ``np.int32``,
+        ``'f4'``...).
+
+        :param node: the expression.
+        :return: the scalar type.
+        :raises TranslationError: if the expression does not designate a type.
+        """
 
     @abstractmethod
     def element(self, array: ArrayValue, index: ast.expr, node: ast.AST) -> Expr:
-        """Element ``array[index]`` (linearized access in C order)."""
+        """Translate ``array[index]`` (linearized access in C order).
+
+        :param array: the array.
+        :param index: its index, or the tuple of its indices.
+        :param node: the whole access, for the messages.
+        :return: the element, which can be assigned unless the array is read-only.
+        :raises TranslationError: for a slice, or if the number of indices is wrong.
+        """
 
 
 class ExpressionVisitor(ABC):
@@ -52,13 +85,20 @@ class ExpressionVisitor(ABC):
 
     @abstractmethod
     def visit(self, node: ast.expr, expressions: Expressions) -> Value:
-        """Value of ``node``; ``expressions`` translates its sub-expressions."""
+        """Translate an expression of one of the kinds of :attr:`node_types`.
+
+        :param node: the expression.
+        :param expressions: translates its sub-expressions.
+        :return: its value.
+        :raises TranslationError: if it is not supported in a kernel.
+        """
 
 
 class NodeVisitor(ExpressionVisitor):
     """Visitor whose method ``visit_<kind of node>`` translates each kind of node."""
 
     def visit(self, node: ast.expr, expressions: Expressions) -> Value:
+        """Call the method of the kind of node."""
         return dispatch(self, node, expressions)
 
 
@@ -70,11 +110,20 @@ class Statements(ABC):
 
     @abstractmethod
     def body(self, statements: Sequence[ast.stmt]) -> None:
-        """Translate a sequence of statements."""
+        """Translate a sequence of statements.
+
+        :param statements: the statements, in order.
+        :raises TranslationError: if one of them is not supported in a kernel.
+        """
 
     @abstractmethod
     def loop(self, header: str, statements: Sequence[ast.stmt]) -> None:
-        """Translate the body of a loop, in the block ``header { ... }``."""
+        """Translate the body of a loop, in the block ``header { ... }``.
+
+        :param header: what precedes the brace, in C.
+        :param statements: the statements of the body.
+        :raises TranslationError: if one of them is not supported in a kernel.
+        """
 
 
 class StatementVisitor(ABC):
@@ -85,18 +134,30 @@ class StatementVisitor(ABC):
 
     @abstractmethod
     def visit(self, node: ast.stmt, statements: Statements) -> None:
-        """Translate ``node``; ``statements`` translates its body and its expressions."""
+        """Translate a statement of one of the kinds of :attr:`node_types`.
+
+        :param node: the statement.
+        :param statements: translates its body, and gives the translator of its expressions.
+        :raises TranslationError: if it is not supported in a kernel.
+        """
 
 
 class StatementNodeVisitor(StatementVisitor):
     """Visitor whose method ``visit_<kind of statement>`` translates each kind of statement."""
 
     def visit(self, node: ast.stmt, statements: Statements) -> None:
+        """Call the method of the kind of statement."""
         dispatch(self, node, statements)
 
 
 def dispatch(visitor: object, node: ast.AST, translator: object) -> Any:
-    """Result of the method ``visit_<kind of node>`` of ``visitor``."""
+    """Call the method ``visit_<kind of node>`` of a visitor.
+
+    :param visitor: object that has the method.
+    :param node: node to translate.
+    :param translator: second argument of the method, after the node.
+    :return: result of the method.
+    """
     return getattr(visitor, "visit_" + type(node).__name__)(node, translator)
 
 
@@ -104,4 +165,8 @@ class PassTranslators(Protocol):
     """Translators of the body of a function for one pass, sharing its context."""
 
     def __call__(self, ctx: FunctionContext) -> Statements:
-        """Translator of the statements of ``ctx``'s function."""
+        """Create the translators of a pass.
+
+        :param ctx: context of the function.
+        :return: translator of its statements.
+        """

@@ -19,12 +19,17 @@ if TYPE_CHECKING:  # pragma: no cover
 
 
 class MinMax(Intrinsic):
-    """``min(a, b, ...)`` / ``max(a, b, ...)`` (and ``np.minimum`` / ``np.maximum``)."""
+    """``min(a, b, ...)`` / ``max(a, b, ...)`` (and ``np.minimum`` / ``np.maximum``).
+
+    :param function: ``min`` or ``max``.
+    """
 
     def __init__(self, function: str):
+        """Keep the name of the C function for integers."""
         self.function = function
 
     def lower(self, site: CallSite) -> Value:
+        """Nest the calls in the common type: ``fmin(fmin(a, b), c)`` for floats."""
         if len(site.args) < 2 or site.node.keywords:
             raise site.error(f"{site.name}() expects at least two scalar arguments")
         args = site.scalars()
@@ -41,6 +46,7 @@ class Absolute(Intrinsic):
     """``abs(x)`` → ``fabs`` (floats) or ``abs`` (signed integers)."""
 
     def lower(self, site: CallSite) -> Value:
+        """Leave an unsigned integer as it is."""
         site.expect_arity(1)
         (arg,) = site.scalars()
         if arg.ty.is_float:
@@ -55,6 +61,7 @@ class Length(Intrinsic):
     """``len(array)`` → first dimension."""
 
     def lower(self, site: CallSite) -> Value:
+        """Give the number of items of a tuple, as a constant."""
         site.expect_arity(1)
         value = site.value(0)
         if isinstance(value, ArrayValue):
@@ -72,9 +79,12 @@ class Conversion(Intrinsic):
     """
 
     def __init__(self, target: Callable[[FunctionContext], T.ScalarType]):
+        """Keep the function, called for each conversion."""
         self._target = target
 
     def lower(self, site: CallSite) -> Value:
+        """Convert a constant directly, with NumPy; a boolean tells whether the value differs from
+        0."""
         site.expect_arity(1)
         ty = self._target(site.ctx)
         (arg,) = site.scalars()
@@ -90,6 +100,7 @@ class RangeOutsideLoop(Intrinsic):
     """``range()`` only makes sense in ``for ... in range(...)``."""
 
     def lower(self, site: CallSite) -> Value:
+        """Always raise an error: the loops translate their own ``range``."""
         raise site.error("range() can only be used in a \"for ... in range(...)\" loop")
 
 
@@ -99,6 +110,7 @@ class Print(Intrinsic):
     _OPTIONS = ("sep", "end")
 
     def lower(self, site: CallSite) -> Value:
+        """Put the text of the arguments in the format of ``printf``; its values are the scalars."""
         dialect = site.ctx.dialect
         if not dialect.supports_printf:
             dialect.printf("", ())  # raises an explanatory error
@@ -107,8 +119,10 @@ class Print(Intrinsic):
         return VoidCall(dialect.printf('"' + sep.join(formats) + end + '"', arguments))
 
     def _options(self, site: CallSite) -> Tuple[str, str]:
-        """The separator and the end of the line, escaped for C.
+        """Read the separator and the end of the line.
 
+        :param site: call of ``print``.
+        :return: both texts, escaped for C.
         :raises TranslationError: for another keyword argument, or one that is not a string.
         """
         options = {"sep": " ", "end": "\n"}
@@ -121,7 +135,11 @@ class Print(Intrinsic):
         return self._escape(options["sep"]), self._escape(options["end"])
 
     def _formats(self, site: CallSite) -> Tuple[List[str], List[str]]:
-        """The format of each argument, and the C values of those that are not text."""
+        """Read the positional arguments.
+
+        :param site: call of ``print``.
+        :return: the format of each argument, and the C values of those that are not text.
+        """
         formats: List[str] = []
         arguments: List[str] = []
         for node in site.args:
@@ -131,8 +149,11 @@ class Print(Intrinsic):
         return formats, arguments
 
     def _piece(self, site: CallSite, value: Value) -> Tuple[str, List[str]]:
-        """Format of an argument, and its C value unless it is text.
+        """Format an argument.
 
+        :param site: call of ``print``.
+        :param value: the argument.
+        :return: its format, and its C value unless it is text.
         :raises TranslationError: for an argument neither scalar nor string.
         """
         text = self._text(value)
@@ -145,18 +166,32 @@ class Print(Intrinsic):
 
     @staticmethod
     def _text(value: Value) -> Optional[str]:
-        """The string ``value``, if it is one."""
+        """Recognize a string.
+
+        :param value: any value.
+        :return: the string, ``None`` for anything else.
+        """
         if isinstance(value, StaticValue) and isinstance(value.obj, str):
             return value.obj
         return None
 
     @staticmethod
     def _escape(text: str) -> str:
+        """Escape a text for a format of ``printf``.
+
+        :param text: the text.
+        :return: the text, without the quotes of the C literal.
+        """
         return (text.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
                 .replace("%", "%%"))
 
     @staticmethod
     def _format(value: Expr):
+        """Choose the format of a scalar, and convert it if needed.
+
+        :param value: the scalar.
+        :return: the format, and the C value to print.
+        """
         ty, code = value.ty, strip_parens(value.code)
         if ty.is_float:
             return "%f", (f"(float)({code})" if ty == T.FLOAT16 else code)
@@ -168,17 +203,28 @@ class Print(Intrinsic):
 
 
 def _fixed(ty: T.ScalarType) -> Callable[[FunctionContext], T.ScalarType]:
-    """Target type ``ty``, whatever the dialect."""
+    """Make the target of a conversion to a type that does not depend on the dialect.
+
+    :param ty: the type.
+    :return: function giving this type for any context.
+    """
     return lambda ctx: ty
 
 
 def _default_float(ctx: FunctionContext) -> T.ScalarType:
-    """Type of a Python float in the dialect of ``ctx``."""
+    """Find the type of a Python float: target of the conversion ``float(x)``.
+
+    :param ctx: context of the function.
+    :return: the type, which depends on the dialect.
+    """
     return ctx.default_float
 
 
 def builtin_functions() -> Sequence[Tuple[object, Intrinsic]]:
-    """The built-in functions (and their NumPy equivalents), with their lowering."""
+    """List the built-in functions (and their NumPy equivalents).
+
+    :return: each function with its translator.
+    """
     return ((builtins.min, MinMax("min")), (np.minimum, MinMax("min")),
             (builtins.max, MinMax("max")), (np.maximum, MinMax("max")),
             (builtins.abs, Absolute()), (np.abs, Absolute()), (np.absolute, Absolute()),
@@ -189,7 +235,10 @@ def builtin_functions() -> Sequence[Tuple[object, Intrinsic]]:
 
 
 def register(registry: IntrinsicRegistry) -> None:
-    """Register the built-in functions and the type conversions."""
+    """Register the built-in functions and the type conversions.
+
+    :param registry: where they are registered.
+    """
     for function, intrinsic in builtin_functions():
         registry.register(function, intrinsic)
     for scalar in T.SCALAR_TYPES:

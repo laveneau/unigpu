@@ -24,8 +24,10 @@ class TypeSpelling(ABC):
         """Memory space qualifier of each :class:`~unigpu.compiler.types.MemorySpace`."""
 
     def ctype(self, ty: T.ScalarType) -> str:
-        """C name of a scalar type.
+        """Find the C name of a scalar type.
 
+        :param ty: the type.
+        :return: its C name.
         :raises TranslationError: for ``float64`` on a device without double precision.
         """
         if ty == T.FLOAT64 and not self.supports_float64:
@@ -34,41 +36,86 @@ class TypeSpelling(ABC):
         return c_name(ty)
 
     def storage_ctype(self, ty: T.ScalarType) -> str:
-        """C name of the element type of an array."""
+        """Find the C name of the elements of an array.
+
+        :param ty: type of the elements for the kernel.
+        :return: C name of the type that stores them.
+        """
         return self.ctype(T.storage_type(ty))
 
     def qualified(self, space: T.MemorySpace, text: str) -> str:
-        """Prefix ``text`` with the memory space qualifier (if there is one)."""
+        """Write the qualifier of a memory space before a text, if it has one.
+
+        :param space: the memory space.
+        :param text: type or declaration.
+        :return: the text, with the qualifier.
+        """
         qualifier = self.qualifiers[space]
         return f"{qualifier} {text}" if qualifier else text
 
     def pointer_type(self, aty: T.ArrayType) -> str:
-        """C pointer type designating an array (function parameter)."""
+        """Find the type of the pointer to an array (function parameter).
+
+        :param aty: type of the array.
+        :return: C type, with the qualifier of the memory space.
+        """
         return self.qualified(aty.space, f"{self.storage_ctype(aty.dtype)}*")
 
     def literal(self, value, ty: T.ScalarType) -> str:
-        """C literal of value ``value`` and type ``ty``."""
+        """Write a literal.
+
+        :param value: Python value.
+        :param ty: type of the literal.
+        :return: C code.
+        """
         return c_literal(value, ty)
 
     def cast(self, code: str, ty: T.ScalarType) -> str:
-        """Explicit C conversion: ``((type)(code))``."""
+        """Write an explicit conversion: ``((type)(code))``.
+
+        :param code: C expression.
+        :param ty: type of the result.
+        :return: the converted expression, between parentheses.
+        """
         return f"(({self.ctype(ty)})({strip_parens(code)}))"
 
     # -- memory declarations ------------------------------------------------------------
     def shared_declaration(self, cty: str, name: str, size: int) -> str:
-        """Declaration of an array in shared memory (kernel scope)."""
+        """Declare an array in shared memory (kernel scope).
+
+        :param cty: C type of its elements.
+        :param name: C name of the array.
+        :param size: number of elements.
+        :return: the declaration, with its semicolon.
+        """
         return self.qualified(T.MemorySpace.SHARED, f"{cty} {name}[{size}];")
 
     def local_declaration(self, cty: str, name: str, size: int) -> str:
-        """Declaration of an array private to the thread (default space of variables)."""
+        """Declare an array private to the thread (default space of variables).
+
+        :param cty: C type of its elements.
+        :param name: C name of the array.
+        :param size: number of elements.
+        :return: the declaration, with its semicolon.
+        """
         return f"{cty} {name}[{size}];"
 
     def constant_declaration(self, cty: str, name: str, values: Sequence[str]) -> str:
-        """Declaration (program scope) of an array in constant memory."""
+        """Declare an array in constant memory (program scope).
+
+        :param cty: C type of its elements.
+        :param name: C name of the array.
+        :param values: literals of its elements; an empty array gets a zero.
+        :return: the declaration, with its semicolon.
+        """
         body = ", ".join(values) if values else "0"
         size = max(len(values), 1)
         return self.qualified(T.MemorySpace.CONSTANT, f"{cty} {name}[{size}] = {{{body}}};")
 
     def dynamic_shared_view(self, cty: str) -> str:
-        """Typed pointer to the dynamic shared memory."""
+        """Write a typed pointer to the dynamic shared memory.
+
+        :param cty: C type of its elements.
+        :return: C expression.
+        """
         return f"(({self.qualified(T.MemorySpace.SHARED, cty)}*){DYNAMIC_SHARED})"

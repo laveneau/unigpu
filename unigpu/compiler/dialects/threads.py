@@ -16,62 +16,107 @@ class ThreadSyntax(ABC):
 
     @abstractmethod
     def geometry(self, kind: Geometry, axis: int) -> str:
-        """C expression (``int``) of a component of ``threadIdx``, ``blockIdx``..."""
+        """Write a component of ``threadIdx``, ``blockIdx``...
+
+        :param kind: the primitive.
+        :param axis: 0, 1 or 2, for x, y or z.
+        :return: C expression (``int``).
+        """
 
     def global_index(self, axis: int) -> str:
-        """Global index ``blockIdx * blockDim + threadIdx`` along an axis."""
+        """Write the global index ``blockIdx * blockDim + threadIdx`` along an axis.
+
+        :param axis: 0, 1 or 2, for x, y or z.
+        :return: C expression (``int``).
+        """
         terms = (self.geometry(kind, axis)
                  for kind in (Geometry.BLOCK_IDX, Geometry.BLOCK_DIM, Geometry.THREAD_IDX))
         return "({} * {} + {})".format(*terms)
 
     def global_size(self, axis: int) -> str:
-        """Global size ``gridDim * blockDim`` along an axis."""
+        """Write the global size ``gridDim * blockDim`` along an axis.
+
+        :param axis: 0, 1 or 2, for x, y or z.
+        :return: C expression (``int``).
+        """
         g = self.geometry(Geometry.GRID_DIM, axis)
         b = self.geometry(Geometry.BLOCK_DIM, axis)
         return f"({g} * {b})"
 
     def linear_thread_index(self) -> str:
-        """Linear index of the thread within its block (0 ... block size - 1)."""
+        """Write the linear index of the thread within its block (0 ... block size - 1).
+
+        :return: C expression (``int``).
+        """
         t = [self.geometry(Geometry.THREAD_IDX, k) for k in range(3)]
         d = [self.geometry(Geometry.BLOCK_DIM, k) for k in range(3)]
         return f"(({t[2]} * {d[1]} + {t[1]}) * {d[0]} + {t[0]})"
 
     def block_size(self) -> str:
-        """Number of threads of the block."""
+        """Write the number of threads of the block.
+
+        :return: C expression (``int``).
+        """
         d = [self.geometry(Geometry.BLOCK_DIM, k) for k in range(3)]
         return f"({d[0]} * {d[1]} * {d[2]})"
 
     @staticmethod
     def axis_name(axis: int) -> str:
-        """Name ``x``, ``y`` or ``z`` of an axis."""
+        """Name an axis.
+
+        :param axis: 0, 1 or 2.
+        :return: ``x``, ``y`` or ``z``.
+        """
         return _AXES[axis]
 
     def geometry_parameters(self) -> List[str]:
-        """Implicit kernel parameters giving the position of the thread."""
+        """Declare the implicit kernel parameters giving the position of the thread.
+
+        :return: declarations; none by default.
+        """
         return []
 
     def device_geometry_parameters(self) -> List[str]:
-        """Hidden device function parameters giving the position of the thread."""
+        """Declare the hidden device function parameters giving the position of the thread.
+
+        :return: declarations; none by default.
+        """
         return []
 
     def device_geometry_arguments(self) -> List[str]:
-        """Arguments matching :meth:`device_geometry_parameters`."""
+        """Write the arguments matching :meth:`device_geometry_parameters`.
+
+        :return: C expressions; none by default.
+        """
         return []
 
     # -- synchronization ------------------------------------------------------------
     @abstractmethod
     def barrier(self) -> str:
-        """C call of the block barrier (without semicolon)."""
+        """Write the block barrier.
+
+        :return: C call (without semicolon).
+        """
 
     @abstractmethod
     def sync_counter_declaration(self) -> str:
-        """Declaration (kernel scope) of the hidden counter of ``syncthreads_count``."""
+        """Declare the hidden counter of ``syncthreads_count`` (kernel scope).
+
+        :return: the declaration, with its semicolon.
+        """
 
     @abstractmethod
     def syncthreads_count_helper(self) -> str:
-        """Code of the helper function :data:`SYNC_COUNT_HELPER`."""
+        """Write the helper function :data:`SYNC_COUNT_HELPER`.
+
+        :return: its code; it gives the number of threads whose predicate is true.
+        """
 
     def syncthreads_count_call(self, predicate: str) -> str:
-        """Call of :data:`SYNC_COUNT_HELPER`."""
+        """Write the call of :data:`SYNC_COUNT_HELPER`.
+
+        :param predicate: C condition.
+        :return: the call, with the counter and the index of the thread.
+        """
         return (f"{SYNC_COUNT_HELPER}(&{SYNC_COUNTER}, {predicate}, "
                 f"{self.linear_thread_index()})")

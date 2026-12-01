@@ -35,10 +35,13 @@ class Signature(ABC):
 
     @abstractmethod
     def accepts(self, argtypes: Sequence[ArgType]) -> bool:
-        """True if arguments of types ``argtypes`` can be passed.
+        """Tell whether arguments can be passed to the function.
 
-        Arrays must have exactly the declared type and number of dimensions;
-        scalars are converted (as in numba).
+        Arrays must have exactly the declared type and number of dimensions; scalars are
+        converted (as in numba).
+
+        :param argtypes: types of the arguments.
+        :return: true if there are as many as declared, and if each one is accepted.
         """
 
 
@@ -50,28 +53,50 @@ class DeclaredSignature(Signature):
     return_type: Optional[T.ScalarType] = None
 
     def accepts(self, argtypes: Sequence[ArgType]) -> bool:
+        """Compare the number of arguments, then each type with the declared one."""
         if len(argtypes) != len(self.args):
             return False
         return all(_compatible(declared, actual) for declared, actual in zip(self.args, argtypes))
 
     def __str__(self) -> str:
+        """Write the signature as numba does.
+
+        :return: for example ``void(float32[:], int32)``.
+        """
         ret = self.return_type.name if self.return_type else "void"
         return f"{ret}({', '.join(_format(a) for a in self.args)})"
 
 
 def _compatible(declared: ArgType, actual: ArgType) -> bool:
+    """Compare a declared type with that of an argument.
+
+    :param declared: type of the signature.
+    :param actual: type of the argument.
+    :return: true for equal array types, or for two scalars.
+    """
     if isinstance(declared, T.ArrayType) or isinstance(actual, T.ArrayType):
         return declared == actual
     return True
 
 
 def _format(ty: ArgType) -> str:
+    """Write a type as numba does.
+
+    :param ty: type of an argument.
+    :return: for example ``float32[:, :]``, without the memory space.
+    """
     if isinstance(ty, T.ArrayType):
         return f"{ty.dtype}[{', '.join(':' * ty.ndim)}]"
     return ty.name
 
 
 def _scalar(name: str) -> T.ScalarType:
+    """Find a scalar type by name.
+
+    :param name: name of the type, or one of its aliases (``f4``...).
+    :return: the scalar type.
+    :raises SignatureError: if there is no such type.
+    """
     canonical = _ALIASES.get(name, name)
     try:
         return T.scalar_from_dtype(canonical)
@@ -80,7 +105,11 @@ def _scalar(name: str) -> T.ScalarType:
 
 
 def _split_arguments(text: str) -> List[str]:
-    """The arguments of ``text``, split at the commas outside the brackets."""
+    """Split the arguments of a signature at the commas outside the brackets.
+
+    :param text: what is written between the parentheses.
+    :return: text of each argument; a comma after the last one is accepted.
+    """
     parts, depth, start = [], 0, 0
     for position, char in enumerate(text):
         depth += (char == "[") - (char == "]")
@@ -92,6 +121,12 @@ def _split_arguments(text: str) -> List[str]:
 
 
 def _argument(text: str) -> ArgType:
+    """Parse an argument of a signature.
+
+    :param text: text of the argument (``float32[:, ::1]``).
+    :return: its type.
+    :raises SignatureError: if it is malformed, or if its type does not exist.
+    """
     match = _ARGUMENT.match(text)
     if match is None:
         raise SignatureError(f"malformed argument in the signature: {text.strip()!r}")
@@ -103,7 +138,12 @@ def _argument(text: str) -> ArgType:
 
 
 def _dimensions(dims: str) -> int:
-    """Number of dimensions of an array written ``[dims]`` (``:, ::1``...)."""
+    """Count the dimensions of an array.
+
+    :param dims: what is written between the brackets (``:, ::1``...).
+    :return: number of dimensions.
+    :raises SignatureError: if a dimension is not ``:`` or ``::1``.
+    """
     axes = dims.split(",")
     if not all(_DIMENSION.match(axis) for axis in axes):
         raise SignatureError(f"malformed array dimensions: [{dims}] "
@@ -114,6 +154,8 @@ def _dimensions(dims: str) -> int:
 def parse_signature(text: str) -> Signature:
     """Parse a numba signature (``"void(float32[:], int32)"``).
 
+    :param text: the signature, with or without the type of the result.
+    :return: types of the arguments and of the result.
     :raises SignatureError: if the signature is malformed.
     """
     if not isinstance(text, str):
@@ -129,7 +171,12 @@ def parse_signature(text: str) -> Signature:
 
 
 def parse_signatures(signatures: Union[str, Iterable[str], None]) -> Tuple[Signature, ...]:
-    """Parse a signature or a list of signatures (``None`` → none)."""
+    """Parse a signature or several ones.
+
+    :param signatures: a signature, several ones, or ``None``.
+    :return: the parsed signatures, in the same order; none for ``None``.
+    :raises SignatureError: if one of them is malformed.
+    """
     if signatures is None:
         return ()
     if isinstance(signatures, str):

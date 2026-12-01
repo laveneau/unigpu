@@ -37,8 +37,10 @@ _WRITABLE_SPACES = (T.MemorySpace.GLOBAL, T.MemorySpace.SHARED)
 
 
 def _target(site: CallSite) -> ArrayValue:
-    """The array of the atomic operation (first argument).
+    """Find the array of an atomic operation (first argument).
 
+    :param site: call of the operation.
+    :return: the array.
     :raises TranslationError: if it is not an array, in a writable space, of a supported type.
     """
     array = site.value(0)
@@ -52,7 +54,12 @@ def _target(site: CallSite) -> ArrayValue:
 
 
 def _check_type(site: CallSite, dtype: T.ScalarType) -> None:
-    """:raises TranslationError: if the atomics do not support ``dtype``."""
+    """Check the type of the elements.
+
+    :param site: call of the operation.
+    :param dtype: type of the elements.
+    :raises TranslationError: if the atomics do not support ``dtype``.
+    """
     if dtype not in ATOMIC_TYPES:
         supported = ", ".join(str(t) for t in ATOMIC_TYPES)
         raise site.error(f"{site.name}() is not supported for {dtype} on this backend "
@@ -60,21 +67,38 @@ def _check_type(site: CallSite, dtype: T.ScalarType) -> None:
 
 
 def _address(site: CallSite, array: ArrayValue) -> str:
+    """Write the address of the element (second argument: its index).
+
+    :param site: call of the operation.
+    :param array: the array.
+    :return: C expression.
+    """
     element = site.expressions.element(array, site.args[1], site.node)
     return f"&{element.code}"
 
 
 def _helper_name(op: str, aty: T.ArrayType) -> str:
+    """Name the helper function of an operation: one per type and memory space.
+
+    :param op: name of the operation.
+    :param aty: type of the array.
+    :return: C name.
+    """
     return f"_ug_atomic_{op.rstrip('_')}_{aty.dtype}_{aty.space.value}"
 
 
 class AtomicOperation(Intrinsic):
-    """``atomic.<op>(array, index, value)``; returns the old value."""
+    """``atomic.<op>(array, index, value)``; returns the old value.
+
+    :param op: name of the operation in ``unigpu.atomic``.
+    """
 
     def __init__(self, op: str):
+        """Keep the name of the operation."""
         self.op = op
 
     def lower(self, site: CallSite) -> Value:
+        """Use the native function of the language, or otherwise emulate it."""
         site.expect_arity(3)
         array = _target(site)
         op = self._operation(site, array.dtype)
@@ -86,8 +110,12 @@ class AtomicOperation(Intrinsic):
         return self._emulated(site, op, (target, value))
 
     def _operation(self, site: CallSite, dtype: T.ScalarType) -> str:
-        """The operation to perform on elements of ``dtype``.
+        """Choose the operation to perform: for integers, ``nanmax`` is ``max`` and ``nanmin`` is
+        ``min``.
 
+        :param site: call of the operation.
+        :param dtype: type of the elements.
+        :return: name of the operation.
         :raises TranslationError: for an integer operation on floats.
         """
         if self.op in _INTEGER_ONLY and not dtype.is_int:
@@ -96,7 +124,13 @@ class AtomicOperation(Intrinsic):
 
     @staticmethod
     def _emulated(site: CallSite, op: str, operands: Tuple[ElementAddress, str]) -> Value:
-        """Call of the helper function emulating ``op`` with compare-and-swap."""
+        """Write the call of the helper function emulating an operation with compare-and-swap.
+
+        :param site: call of the operation.
+        :param op: name of the operation.
+        :param operands: element to modify, and C code of the operand.
+        :return: the old value.
+        """
         target, value = operands
         name = _helper_name(op, target.aty)
         site.ctx.require_helper(name, site.ctx.dialect.atomics.update_helper(
@@ -108,6 +142,7 @@ class AtomicCompareAndSwap(Intrinsic):
     """``atomic.cas(array, index, expected, value)``; returns the value read."""
 
     def lower(self, site: CallSite) -> Value:
+        """Always use a helper function, even if the language has a native one."""
         site.expect_arity(4)
         array = _target(site)
         ctx = site.ctx
@@ -120,7 +155,10 @@ class AtomicCompareAndSwap(Intrinsic):
 
 
 def register(registry: IntrinsicRegistry) -> None:
-    """Register the atomic operations."""
+    """Register the atomic operations.
+
+    :param registry: where they are registered.
+    """
     for op in UPDATE_EXPRESSIONS:
         registry.register(getattr(lang.atomic, op), AtomicOperation(op))
     registry.register(lang.atomic.cas, AtomicCompareAndSwap())
