@@ -429,8 +429,10 @@ page says where the code stands.
 
 * The functional tests run each kernel on every detected device. The CUDA
   backend is tested by default with numba's simulator
-  (`NUMBA_ENABLE_CUDASIM=1`). On an NVIDIA machine, run
-  `UNIGPU_TEST_CUDA=real pytest`.
+  (`NUMBA_ENABLE_CUDASIM=1`), which also prevents numba-hip from starting. On
+  a machine with an NVIDIA or AMD GPU, run `UNIGPU_TEST_CUDA=real pytest`
+  (with numba-hip, some tests fail:
+  [list](https://laveneau.github.io/unigpu/docs/install/linux.html#amd-gpu)).
 * Every kernel of the project (tests, self-test, examples, benchmarks) is
   compiled to PTX by numba-cuda's real compiler, without a GPU, when
   numba-cuda is installed (`tests/tools/check_cuda_ptx.py`). Likewise, they

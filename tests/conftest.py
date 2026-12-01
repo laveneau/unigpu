@@ -1,8 +1,9 @@
 """Common configuration of the tests.
 
 By default, the CUDA backend is tested with numba's simulator
-(``NUMBA_ENABLE_CUDASIM=1``), which needs no NVIDIA GPU. On an equipped
-machine, ``UNIGPU_TEST_CUDA=real pytest`` tests the real GPU.
+(``NUMBA_ENABLE_CUDASIM=1``), which needs no NVIDIA GPU, but numba-hip refuses
+to start with it. On a machine with an NVIDIA or AMD GPU,
+``UNIGPU_TEST_CUDA=real pytest`` tests the real GPU.
 """
 
 import os

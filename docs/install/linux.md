@@ -105,6 +105,30 @@ pip install -e ".[opencl]"
     another one uses the `cuda` option. It does not provide atomics on arrays,
     dynamic shared memory, `print()` in a kernel nor `float16`; unigpu says so.
 
+    The Python bindings of ROCm must have the version of the installed ROCm
+    (`ls /opt/rocm*`). On PyPI, `rocm-bindings-hip` and `rocm-bindings-compiler`
+    only exist for ROCm 10.0 (December 2026), the version with which the CI
+    compiles the kernels. Older versions of ROCm have not been tried.
+
+    To try the backend on the GPU, from a copy of the repository:
+
+    ```bash
+    pip install -e ".[test,hip]"
+    python -m unigpu.selftest hip
+    UNIGPU_TEST_CUDA=real pytest tests/functional -k "hip:0:0"
+    ```
+
+    Because of the limitations above, **8 checks out of 11** must pass in the
+    self-test: both `atomic.add` checks and the one on dynamic shared memory
+    fail. For the same reason, 10 tests fail, with
+    `numba-hip does not support...` in their message: the benchmarks of both
+    histograms and of the smoothing, the histograms, the four tests of the
+    atomics, dynamic shared memory, and the self-test. Any other failure is a
+    problem to report. This list comes from numba's simulator, in the place of
+    numba-hip: it remains to be confirmed on an AMD GPU. Without
+    `UNIGPU_TEST_CUDA=real`, the tests enable numba's simulator, numba-hip
+    refuses to start, and **the AMD GPU is not tested**.
+
 3. OpenCL on the same GPU, which also supports these features: install
     ROCm's OpenCL runtime (`amdgpu-install --usecase=opencl`), then:
 
