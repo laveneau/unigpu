@@ -67,7 +67,8 @@ CUDA_SIMULATOR_LIMITATIONS = PackageLimitations(
     library="numba's CUDA simulator", features={"syncwarp": "syncwarp()"},
     advice="The simulator of unigpu supports it: gpu.select_device(\"sim\").")
 
-#: Limitations listed by numba-hip itself (README, "Numba HIP: Limitations").
+#: Limitations listed by numba-hip itself (README, "Numba HIP: Limitations"), and dynamic shared
+#: memory, which is not in this list: numba-hip 0.2.1 raises ``NotImplementedError`` for it.
 HIP_LIMITATIONS = PackageLimitations(
     library="numba-hip",
     features={"atomic": "atomic operations on arrays (gpu.atomic...)",
