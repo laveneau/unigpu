@@ -134,6 +134,11 @@ Used like ``numba.cuda.jit`` ::
     @unigpu.jit(device=True)
     def square(x): return x * x
 
+* `func_or_sig`: the function, or a (list of) type signature(s).
+* `device`: ``True`` for a device function.
+* `options`: compilation options (``fastmath``, ``debug``, ``lineinfo``...).
+* Raises `TypeError`: for an unknown option.
+
 ### `Kernel`
 
 GPU kernel (``__global__`` in CUDA).
@@ -176,6 +181,9 @@ scalars); without arguments, the first declared signature is used ::
 
 Copy a NumPy array to device memory (``cudaMemcpy`` host → GPU).
 
+* `copy`: if false, only allocate an array of the same shape and type.
+* `to`: existing device array to copy into.
+
 ### `device_array(shape, dtype=np.float64, strides=None, order='C', stream=0)`
 
 Allocate an uninitialized array on the device (``cudaMalloc``).
@@ -204,7 +212,11 @@ Array in device memory (numba's ``DeviceNDArray``), with the properties of NumPy
 * `device` — Owning device.
 * `is_c_contiguous()` — Are the elements contiguous, in C order?
 * `copy_to_host(ary=None, stream=0)` — Device → host copy.
+    * `ary`: destination NumPy array (same shape and type), or ``None`` to allocate one.
+    * `stream`: stream on which to copy (0: default stream).
+    * :returns: the filled host array.
 * `copy_to_device(ary, stream=0)` — Host → device copy (NumPy array) or device → device copy.
+    * Raises `ValueError`: if the shape or the type differs.
 * `reshape(*newshape)` — Same data, another shape (a ``-1`` dimension is inferred).
 * `ravel()` — One-dimensional view.
 * `view(dtype)` — Reinterpret the bytes with another type (the last dimension adapts).
@@ -235,6 +247,8 @@ Duration in milliseconds between two events (``cuda.event_elapsed_time``).
 
 Command queue of a device.
 
+* `driver`: stream manager that created it.
+
 * `synchronize()` — Wait until every command of the stream has completed.
 * `auto_synchronize()` — Context manager that synchronizes the stream on exit (as numba does).
 
@@ -242,8 +256,12 @@ Command queue of a device.
 
 Marker in a stream.
 
+* `driver`: stream manager that created it.
+* `timing`: is the event used to measure durations?
+
 * `record(stream=0)` — Place the event after the current commands of ``stream``.
 * `elapsed_time(end)` — Duration in milliseconds between this event and ``end`` (waits for ``end``).
+    * Raises `UnigpuError`: if the events are not recorded, cannot time, or do not belong to the same device.
 * `synchronize()` — Wait until the event is reached.
 * `query()` — True if the event is reached (without waiting).
 * `wait(stream=0)` — Make ``stream`` wait until the event is reached.
@@ -263,7 +281,8 @@ Available devices, across all platforms.
 Choose the current device.
 
 ``spec``: a :class:`Device`, its rank in :func:`list_devices`, a
-``"opencl:0:1"``, ``"sim"``...
+
+* :class:`DeviceType`, or a string ``"opencl"``, ``"cuda:1"``, ``"opencl:0:1"``, ``"sim"``...
 
 ### `get_current_device()`
 
@@ -298,6 +317,10 @@ Close the open drivers and forget the chosen device.
 
 A vendor's implementation, grouping devices.
 
+* `backend`: backend name (``"opencl"``, ``"cuda"``...).
+* `index`: rank of the platform within its backend.
+* `description`: name, vendor and version of the platform.
+
 * `get_devices(device_type=DeviceType.ALL)` — Devices of the platform, filtered by type (like ``clGetDeviceIDs``).
 
 ### `Device`
@@ -310,7 +333,8 @@ Compute device (``with gpus[1]:`` makes it current: :class:`DeviceScope`).
 * `backend`
 * `key` — Identifier ``backend:platform:device`` (e.g. ``"opencl:0:1"``).
 * `create_driver()` — Create the driver (execution context) of this device.
-* `check_allocation(nbytes)` — OpenCL drivers often limit a buffer to a quarter of the memory of the GPU (``CL_DEVICE_MAX_MEM_ALLOC_SIZE``), Metal to ``maxBufferLength``.
+* `check_allocation(nbytes)`
+    * Raises `DeviceMemoryError`: if the driver refuses buffers of ``nbytes`` bytes. OpenCL drivers often limit a buffer to a quarter of the memory of the GPU (``CL_DEVICE_MAX_MEM_ALLOC_SIZE``), Metal to ``maxBufferLength``.
 
 ### `DeviceInfo`
 
@@ -355,6 +379,9 @@ The device cannot allocate the array: too large for one buffer, or memory full.
 ### `TranslationError(message, location=None)`
 
 The kernel uses a Python construct that is not supported on GPUs.
+
+* `message`: explanation of the problem.
+* `location`: position in the source code, when known.
 
 * `with_location(location)` — Return the error completed with ``location`` (if it had none, and if ``location`` is known).
 

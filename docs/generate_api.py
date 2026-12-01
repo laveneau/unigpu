@@ -5,6 +5,7 @@
 
 import inspect
 import numbers
+import re
 import sys
 from abc import ABC
 from pathlib import Path
@@ -33,10 +34,48 @@ SECTIONS = {
 }
 
 
+#: Beginning of a field of a docstring, and its Markdown equivalent.
+FIELDS = ((re.compile(r"^:(?:param|ivar) (\w+):"), r"`\1`:"),
+          (re.compile(r"^:return:"), "Returns:"),
+          (re.compile(r"^:raises (\w+):"), r"Raises `\1`:"))
+
+
+def _sections(obj) -> list:
+    """Split the docstring of an object.
+
+    :param obj: object to document.
+    :return: the text, then each field (``:param``, ``:return``...).
+    """
+    return re.split(r"^(?=:\w)", inspect.getdoc(obj) or "", flags=re.MULTILINE)
+
+
 def summary(obj) -> str:
-    """Docstring of the object (without the Sphinx ``:param`` lines)."""
-    doc = inspect.getdoc(obj) or ""
-    return "\n".join(line for line in doc.splitlines() if not line.startswith(":")).strip()
+    """Read the docstring of an object.
+
+    :param obj: object to document.
+    :return: its text, without its fields.
+    """
+    return _sections(obj)[0].strip()
+
+
+def fields(obj) -> list:
+    """Read the fields of the docstring of an object.
+
+    :param obj: object to document.
+    :return: items of a Markdown list: the parameters, the value and the errors.
+    """
+    return [f"* {_markdown(' '.join(field.split()))}" for field in _sections(obj)[1:]]
+
+
+def _markdown(field: str) -> str:
+    """Convert a field to Markdown.
+
+    :param field: field, on a single line.
+    :return: the same text, whose beginning is easier to read.
+    """
+    for beginning, markdown in FIELDS:
+        field = beginning.sub(markdown, field)
+    return field
 
 
 def signature(name: str, obj) -> str:
@@ -88,16 +127,19 @@ def document(name: str, obj) -> list:
         # an abstract class is obtained from unigpu, never constructed: no signature
         lines.append(f"### `{name if is_interface(obj) else signature(name, obj)}`\n")
         lines.append(summary(obj) + "\n")
+        lines += [*fields(obj), ""] if fields(obj) else []
         for member_name, member in public_members(obj):
             target = member.fget if isinstance(member, property) else member
             label = member_name if isinstance(member, property) else signature(member_name,
                                                                                 target)
             text = summary(target).split("\n\n")[0].replace("\n", " ")
             lines.append(f"* `{label}` — {text}" if text else f"* `{label}`")
+            lines += [f"    {field}" for field in fields(target)]
         lines.append("")
     elif callable(obj):
         lines.append(f"### `{signature(name, obj)}`\n")
         lines.append(summary(obj) + "\n")
+        lines += [*fields(obj), ""] if fields(obj) else []
     elif isinstance(obj, numbers.Integral):  # its members are those of any integer
         lines.append(f"### `{name}`\n")
         lines.append(summary(obj) + "\n")

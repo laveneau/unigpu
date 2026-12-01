@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 import unigpu
-from docs.generate_api import document
+from docs.generate_api import document, fields, summary
 from docs.site_hooks import archive
 from unigpu import lang
 
@@ -113,6 +113,62 @@ def test_every_primitive_is_exported_and_documented(name):
 def test_the_integers_are_described_by_what_they_read(name, text):
     (title, description) = document(name, getattr(lang, name))
     assert title == f"### `{name}`\n" and text in description
+
+
+def documented(a, *others):
+    """Do something
+
+    on two paragraphs.
+
+    :param a: first value,
+        on two lines.
+    :param others: all the others (``0``: none).
+    :return: the result.
+    :raises ValueError: if it fails.
+    """
+
+
+class Documented:
+    """Class.
+
+    :ivar size: its size.
+    """
+
+    def run(self, a):
+        """Run.
+
+        :param a: first value.
+        """
+
+    @property
+    def size(self):
+        """Size."""
+
+
+def test_the_summary_stops_before_the_fields():
+    assert summary(documented) == "Do something\n\non two paragraphs."
+
+
+def test_the_fields_describe_the_parameters_the_value_and_the_errors():
+    assert fields(documented) == [
+        "* `a`: first value, on two lines.",
+        "* `others`: all the others (``0``: none).",
+        "* Returns: the result.",
+        "* Raises `ValueError`: if it fails."]
+    assert fields(Documented) == ["* `size`: its size."]
+    assert fields(Documented.size.fget) == []
+
+
+def test_the_reference_shows_the_fields_of_the_functions():
+    assert document("documented", documented) == [
+        "### `documented(a, *others)`\n", "Do something\n\non two paragraphs.\n",
+        *fields(documented), ""]
+
+
+def test_the_reference_shows_the_fields_of_the_classes_and_of_their_methods():
+    assert document("Documented", Documented) == [
+        "### `Documented()`\n", "Class.\n", "* `size`: its size.", "",
+        "* `run(a)` — Run.", "    * `a`: first value.", "* `size` — Size.", ""]
 
 
 def test_the_links_by_address_are_checked_too():
