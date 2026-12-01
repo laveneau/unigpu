@@ -12,7 +12,8 @@ each entry being ``"path:line name (measure)"``:
   the standard library (``Sequence``, ``AbstractContextManager``...). The
   errors and the enumerations follow the language: their contract is their
   base class;
-* the classes longer than ``MAX_CLASS_LINES`` lines;
+* the classes longer than ``MAX_CLASS_LINES`` lines (their docstrings and
+  those of their methods excluded);
 * the functions whose body (docstring excluded) is longer than
   ``MAX_FUNCTION_LINES`` lines;
 * the functions with more than ``MAX_PARAMETERS`` parameters (``self`` and
@@ -49,6 +50,9 @@ _ENUMERATIONS = {name for name, value in vars(enum).items()
 _LANGUAGE_INTERFACES = {name for module in (collections.abc, contextlib, numbers)
                         for name, value in vars(module).items()
                         if isinstance(value, type) and inspect.isabstract(value)}
+
+#: Nodes that can have a docstring, the modules excluded.
+_DOCUMENTABLE = (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
 
 #: Functions whose signature is that of numba-cuda, by file.
 NUMBA_API = {
@@ -114,13 +118,26 @@ def _is_builtin_exception(name):
     return isinstance(value, type) and issubclass(value, BaseException)
 
 
+def _is_documented(node):
+    """Can ``node`` have a docstring, and does it have one?"""
+    return isinstance(node, _DOCUMENTABLE) and ast.get_docstring(node) is not None
+
+
+def _lines(first, last):
+    """Lines from the beginning of the node ``first`` to the end of ``last``."""
+    return last.end_lineno - first.lineno + 1
+
+
+def class_lines(node):
+    """Lines of a class, its docstrings and those of its methods excluded."""
+    docstrings = [item.body[0] for item in ast.walk(node) if _is_documented(item)]
+    return _lines(node, node) - sum(_lines(text, text) for text in docstrings)
+
+
 def body_lines(node):
     """Lines of the body of a function, its docstring excluded."""
-    body = node.body
-    if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant) \
-            and isinstance(body[0].value.value, str):
-        body = body[1:]
-    return body[-1].end_lineno - body[0].lineno + 1 if body else 0
+    body = node.body[1:] if _is_documented(node) else node.body
+    return _lines(body[0], body[-1]) if body else 0
 
 
 def parameters(node):
@@ -156,7 +173,7 @@ def findings(node, classes, numba_api):
 
 
 def _class_findings(node, classes):
-    length = node.end_lineno - node.lineno + 1
+    length = class_lines(node)
     return [*([("without_interface", node.name)]
               if not realizes_an_interface(node, classes) else []),
             *([("long_classes", f"{node.name} ({length} lines)")]

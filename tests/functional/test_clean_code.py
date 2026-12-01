@@ -50,6 +50,32 @@ def test_long_classes_are_reported(tmp_path):
     assert names(report["long_classes"]) == [f"Long ({checker.MAX_CLASS_LINES + 1} lines)"]
 
 
+def test_classes_are_measured_without_any_of_their_docstrings(tmp_path):
+    body = "\n".join(f"    a{i} = {i}" for i in range(checker.MAX_CLASS_LINES - 3))
+    report = report_of(tmp_path, f'''
+class Fits:
+    """A docstring
+    on two lines."""
+    def method(self):
+        """A docstring
+
+        :return: on three lines.
+        """
+        return 0
+{body}
+
+class TooLong:
+    """A docstring."""
+    def method(self):
+        """A docstring."""
+        return 0
+    "Not a docstring."
+{body}
+''')
+    assert names(report["long_classes"]) == [
+        f"TooLong ({checker.MAX_CLASS_LINES + 1} lines)"]
+
+
 def test_the_body_of_functions_is_measured_without_the_docstring(tmp_path):
     lines = "\n".join(f"    a{i} = {i}" for i in range(checker.MAX_FUNCTION_LINES))
     report = report_of(tmp_path, f'''

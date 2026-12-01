@@ -262,8 +262,8 @@ what can be checked automatically.
 
 The rules of *Clean Code* (Robert C. Martin), single responsibility first:
 
-* **Small classes**: one responsibility, at most 100 lines. A longer class
-  does several things: it is split.
+* **Small classes**: one responsibility, at most 100 lines (docstrings
+  excluded). A longer class does several things: it is split.
 * **Small functions**: one thing, at one level of abstraction, a body of at
   most 10 lines (docstring excluded), at most 3 parameters (`self` and `cls`
   excluded). Beyond that, a parameter object or a new class. The public
