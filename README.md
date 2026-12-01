@@ -416,8 +416,8 @@ handy on iPad.
 pip install -e ".[dev,opencl-cpu]"
 pytest --cov=unigpu            # unit + functional tests, on each detected device
 ruff check .
-mypy unigpu                    # not at zero errors yet
-python tests/tools/check_clean_code.py   # rules of clean code, not all followed yet
+mypy unigpu                    # types
+python tests/tools/check_clean_code.py   # rules of clean code
 ```
 
 Every change follows the rules of
